@@ -1,13 +1,13 @@
 ; Battery station. Store the surplus now, give it back when the sun has gone.
 ;
-; Two dwells, one target, and a gauge that fills and empties. The charge level is
+; Four solar-to-battery trips, then one battery-to-city trip. The charge level is
 ; a count of blocks and never a number, a bar or a colour, so it is readable with
 ; no colour vision at all. That is the whole reason BatteryGauge exists.
 ;
 ; The containers are all one model on purpose. Kenney ships three colours of
 ; shipping container and mixing them looks busier without meaning anything; one
 ; colour reads as one installation.
-[gd_scene load_steps=20 format=3]
+[gd_scene load_steps=23 format=3]
 
 [ext_resource type="Script" path="res://minigames/battery/battery_storage_controller.gd" id="s_controller"]
 [ext_resource type="Resource" path="res://data/minigames/battery_storage.tres" id="r_definition"]
@@ -26,6 +26,9 @@
 [ext_resource type="PackedScene" path="res://assets/models/commercial/building-a.glb" id="m_com_a"]
 [ext_resource type="PackedScene" path="res://assets/models/suburban/building-type-a.glb" id="m_sub_a"]
 [ext_resource type="Texture2D" path="res://assets/ui/symbols/sun.svg" id="t_sun"]
+[ext_resource type="Texture2D" path="res://assets/ui/symbols/icon_solar.svg" id="t_route_solar"]
+[ext_resource type="Texture2D" path="res://assets/ui/symbols/icon_battery.svg" id="t_route_battery"]
+[ext_resource type="Texture2D" path="res://assets/ui/symbols/icon_city.svg" id="t_route_city"]
 
 [sub_resource type="PlaneMesh" id="mesh_plane"]
 size = Vector2(1, 1)
@@ -58,6 +61,102 @@ city_root_path = NodePath("Site/City")
 give_back_audio = &"instruction_battery_give_back"
 
 [node name="Stage" parent="." instance=ExtResource("p_stage")]
+
+[node name="RouteLayer" type="CanvasLayer" parent="."]
+layer = 12
+
+[node name="Route" type="HBoxContainer" parent="RouteLayer"]
+layout_mode = 3
+anchor_left = 0.05
+anchor_top = 0.3
+anchor_right = 0.95
+anchor_bottom = 0.41
+mouse_filter = 2
+theme_override_constants/separation = 24
+
+[node name="Solar" type="PanelContainer" parent="RouteLayer/Route"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="Content" type="HBoxContainer" parent="RouteLayer/Route/Solar"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 16
+
+[node name="Icon" type="TextureRect" parent="RouteLayer/Route/Solar/Content"]
+custom_minimum_size = Vector2(76, 76)
+layout_mode = 2
+mouse_filter = 2
+texture = ExtResource("t_route_solar")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Label" type="Label" parent="RouteLayer/Route/Solar/Content"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.04, 0.1, 0.12, 1)
+theme_override_font_sizes/font_size = 30
+text = "Solar"
+vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="Battery" type="PanelContainer" parent="RouteLayer/Route"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="Content" type="HBoxContainer" parent="RouteLayer/Route/Battery"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 16
+
+[node name="Icon" type="TextureRect" parent="RouteLayer/Route/Battery/Content"]
+custom_minimum_size = Vector2(76, 76)
+layout_mode = 2
+mouse_filter = 2
+texture = ExtResource("t_route_battery")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Label" type="Label" parent="RouteLayer/Route/Battery/Content"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.04, 0.1, 0.12, 1)
+theme_override_font_sizes/font_size = 30
+text = "Battery"
+vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="City" type="PanelContainer" parent="RouteLayer/Route"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="Content" type="HBoxContainer" parent="RouteLayer/Route/City"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 16
+
+[node name="Icon" type="TextureRect" parent="RouteLayer/Route/City/Content"]
+custom_minimum_size = Vector2(76, 76)
+layout_mode = 2
+mouse_filter = 2
+texture = ExtResource("t_route_city")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Label" type="Label" parent="RouteLayer/Route/City/Content"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.04, 0.1, 0.12, 1)
+theme_override_font_sizes/font_size = 30
+text = "City"
+vertical_alignment = 1
+autowrap_mode = 3
 
 [node name="SolarProducer" type="Node" parent="."]
 script = ExtResource("s_producer")

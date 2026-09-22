@@ -260,10 +260,15 @@ in this game is an enemy and the art must not let anyone think otherwise.
 | --- | --- |
 | `roads/road-straight.glb` | One road running the length of the map, 64 tiles. |
 | `roads/light-square.glb` | Ten street lights, five each side, and nine in the smart-lighting activity through `scenes/minigames/street_lamp.tscn`. |
+| `industrial/building-c.glb` | Three large control cabinets, one per lighting district. |
 | `commercial/building-a/b/c/d/f/h.glb` | Tower, offices, shops, school, apartments, library. |
 | `suburban/building-type-a/b/d.glb` | Three houses on the south side. |
 | `vehicles/sedan.glb` | Two cars on the road. |
 | `vehicles/van.glb` | The electric bus. |
+
+The cabinets reuse the existing Kenney industrial model. Only the current
+district's cabinet pulses. Its nearby lamps turn off as the player reaches it;
+all three districts light again when night automation takes over.
 
 **Substitution: the van stands in for the electric bus.** Kenney's Car Kit has no
 bus. `vehicles/van.glb` is used as an electric city shuttle, wearing the

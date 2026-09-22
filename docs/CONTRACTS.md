@@ -866,6 +866,19 @@ other is the pulse-or-stop pair that the one-task-at-a-time rule turns into.
 `success_hold` is a pause to watch the water start flowing, not a clock. Nothing
 is measured during it and nothing can be lost.
 
+The battery activity reads `InputManager.get_normalized_hand_position().x` and
+accepts visits to broad Solar, Battery, and City zones. Four Solar-to-Battery
+trips fill the four gauge blocks; a Battery-to-City trip delivers power after
+sunset. `visit_hand_x(x)` is gated by active, tracked input, so a paused or lost
+player cannot complete a trip. Parking a hand in one zone adds nothing.
+
+Smart lighting exports `switch_paths: Array[NodePath]` for three district
+cabinets. Only the current cabinet's large `DwellTarget` is enabled, and each
+activation switches off only its own street lamps. The existing day/night
+controller relights all lamps after the third district is complete. Hydro logs
+and the turbine branch move a fixed step per swipe and show partial output
+before the last step; their step count does not depend on hand speed or range.
+
 ### minigames/base, two shared presentation nodes
 
 ```gdscript

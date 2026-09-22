@@ -6,14 +6,14 @@
 ## docs/ARCHITECTURE.md lays them out, and the completion screen with the right
 ## number of stars, with no sensor, no bridge and nothing stubbed.
 ##
-## [b]It drives the two gestures and nothing else.[/b] Every frame it looks at
+## Every frame it looks at
 ## whatever scene is on screen and asks one question: is there something here
 ## the player could act on? A live [DwellTarget] gets the hand parked on its
 ## projected screen position until the shared dwell clock fires. A
 ## [RotatableTarget] gets the hand moved to the position that aims it. A live
-## [SwipeReceiver] gets a swipe. There is no per-activity script, which is the
-## point: if the session can be finished by a driver that only knows "aim, hold,
-## sweep", then so can a player who only knows that.
+## [SwipeReceiver] gets a swipe. The battery route gets comfortable travel
+## between its three zones. The driver uses the same normalized hand input as
+## the mouse and sensor adapters; it never reports an objective directly.
 ##
 ## The driver reparents itself onto the tree root, because every scene change
 ## frees the scene that asked for it.
@@ -138,10 +138,12 @@ func _drive_calibration(scene: Node) -> void:
 # --- Steps 1 to 8 ------------------------------------------------------------
 
 
-## Aim, hold, sweep. In that order, because an activity that offers a dwell
-## wants the dwell, and the base only ever leaves one thing live at a time.
+## Route, aim, hold, sweep. Only one action is live at a time.
 func _drive_minigame(game: MinigameController, delta: float) -> void:
 	if game.state != MinigameController.State.ACTIVE:
+		return
+	if game.has_method("visit_hand_x"):
+		_drive_route(game)
 		return
 
 	var dwell := _live_dwell(game)
@@ -172,6 +174,13 @@ func _drive_minigame(game: MinigameController, delta: float) -> void:
 		return
 	_swipe_clock = 0.0
 	swipe.receive(1)
+
+
+func _drive_route(game: MinigameController) -> void:
+	var carrying := bool(game.get("carrying_energy"))
+	var delivering := int(game.get("phase")) == 1
+	var x := 0.85 if carrying and delivering else 0.5 if carrying or delivering else 0.15
+	_adapter.set_normalized_for_test(Vector2(x, 0.5))
 
 
 # --- Step 9 ------------------------------------------------------------------

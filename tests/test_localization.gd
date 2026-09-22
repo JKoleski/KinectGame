@@ -58,7 +58,10 @@ const KEY_PREFIXES: PackedStringArray = ["ui", "gameplay", "calibration", "compl
 
 ## Leaf kinds allowed under gameplay.<site>.<id>. Anything else is a typo'd
 ## key that no code path will ever read.
-const GAMEPLAY_LEAVES: PackedStringArray = ["instruction", "completion", "give_back", "night"]
+const GAMEPLAY_LEAVES: PackedStringArray = [
+	"instruction", "completion", "give_back", "night",
+	"zone_solar", "zone_battery", "zone_city",
+]
 
 var _passed: int = 0
 var _failed: int = 0

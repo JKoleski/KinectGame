@@ -1,5 +1,5 @@
 ## Three logs in the tailrace on day one, one more for every day after, up to
-## six. One swipe each.
+## six. Two small swipes ease each log out of the intake.
 ##
 ## The controller does not move anything, does not time anything and does not
 ## know what a swipe is. [MovableTarget] guarantees that every push travels the
@@ -36,6 +36,7 @@ func _on_intro() -> void:
 	for piece: Node3D in root.get_children():
 		_pieces.append(piece)
 		_movable(piece).departed.connect(_on_piece_gone)
+		_movable(piece).moved.connect(_on_piece_moved)
 		_swipe(piece).swiped.connect(_on_swiped)
 
 	# Day one is three pieces and the tutorial pacing the session was built
@@ -44,6 +45,12 @@ func _on_intro() -> void:
 	set_required_actions(_active)
 	for i in _pieces.size():
 		_pieces[i].visible = i < _active
+	var river := get_node_or_null(river_water_path) as FlowingWater
+	if river != null:
+		river.flowing = false
+	var producer := get_node_or_null(producer_path) as EnergyProducer
+	if producer != null:
+		producer.current_efficiency = 0.0
 
 
 func _on_activate() -> void:
@@ -63,10 +70,25 @@ func _on_swiped(_direction: int) -> void:
 		_movable(piece).push(1)
 
 
+func _on_piece_moved(step: int) -> void:
+	var piece := _current()
+	if piece == null:
+		return
+	var steps := maxi(1, _movable(piece).steps_to_clear)
+	var share := (float(_index) + float(step) / float(steps)) / float(maxi(1, _active))
+	var river := get_node_or_null(river_water_path) as FlowingWater
+	if river != null:
+		river.flowing = true
+		river.flow_speed = lerpf(0.12, 0.45, share)
+	var producer := get_node_or_null(producer_path) as EnergyProducer
+	if producer != null:
+		producer.current_efficiency = share
+	feedback().emit_progress(share)
+
+
 func _on_piece_gone() -> void:
 	_index += 1
 	_point_at_current()
-	feedback().emit_progress(progress())
 	AudioManager.play_sfx(&"debris_cleared")
 	complete_objective()
 

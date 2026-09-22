@@ -53,9 +53,18 @@ func _build_contents() -> void:
 	word.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(word)
 
-	LocalizationManager.locale_changed.connect(
-		func(_code: String) -> void: word.text = LocalizationManager.text(&"ui.pause.open_tile")
-	)
+	LocalizationManager.locale_changed.connect(_on_locale_changed)
+
+
+func _exit_tree() -> void:
+	if LocalizationManager.locale_changed.is_connected(_on_locale_changed):
+		LocalizationManager.locale_changed.disconnect(_on_locale_changed)
+
+
+func _on_locale_changed(_code: String) -> void:
+	var word := get_node_or_null(^"Column/Word") as Label
+	if word != null:
+		word.text = LocalizationManager.text(&"ui.pause.open_tile")
 
 
 func _on_activated() -> void:

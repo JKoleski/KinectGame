@@ -1,12 +1,23 @@
 # City Power
 
-A Kinect game where you keep a small city's renewable energy running. Water gets
-blocked, panels point the wrong way, clouds roll in, a branch jams a turbine. You
-fix them with small hand movements, and the lights come back on.
+A Kinect game where hand movement keeps a small city's renewable energy running.
+Water gets blocked, panels point the wrong way, clouds roll in, and a branch
+jams a turbine. You restore generation, store solar power, and stop daylight
+lighting waste. The story connects [clean energy (UN Goal 7)](https://sdgs.un.org/goals/goal7)
+with [sustainable cities (UN Goal 11)](https://sdgs.un.org/goals/goal11).
 
 Built for players with intellectual disabilities, limited range of movement,
 seated play, and one-arm play. The City Power story has no lives, no timers by
 default, and no game over. The optional Energy Slice game has a score and lives.
+
+The main story asks for repeatable, comfortable movement: two swipes ease each
+log from the hydro intake, four hand journeys move surplus solar power into a
+battery, three swipes loosen a turbine branch, and three large district controls
+switch off lights that are wasting power in daylight. Water, storage, turbine
+speed, and district lights change as the player acts. The solar and wind farms
+use gentle aiming; clouds and stored power show how the city adapts when a
+renewable source produces less. Progress depends on completed actions, not
+movement speed or range.
 
 ## Requirements
 
@@ -128,4 +139,6 @@ Four gestures, reused everywhere, nothing else:
 Either hand works. Nothing asks you to grab, close your hand, raise both arms,
 crouch, or reach. Hand open/closed detection is Kinect v2 only and has no v1
 equivalent, so it is absent from the design entirely and dwell does that job.
-Energy Slice also uses a continuous one-hand sweep through a target.
+Energy Slice also uses a continuous one-hand sweep through a target. In the
+battery activity, moving between the illustrated Solar, Battery, and City zones
+carries energy; the zones use the player's calibrated reach.

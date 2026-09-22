@@ -1,13 +1,12 @@
 ; Smart city lighting. Switch the daytime lights off, then watch them come back
 ; on by themselves when night falls.
 ;
-; One dwell on the control cabinet is the whole interaction. Everything after it
-; happens without the player: DayNightController swings the sun down and the
-; lamps light themselves, which is the point being made.
+; Three cabinet dwells switch off the waste district by district. The cabinets
+; are spread across the screen to invite comfortable one-hand movement. Once
+; all three are off, DayNightController brings night and automation relights them.
 ;
 ; The lamps are stamped by ModelRow from street_lamp.tscn, so the controller
-; switches them through ModelRow.get_copies() and this file carries no list of
-; ten node paths.
+; switches them through ModelRow.get_copies().
 [gd_scene load_steps=18 format=3]
 
 [ext_resource type="Script" path="res://minigames/smart_city/smart_lighting_controller.gd" id="s_controller"]
@@ -50,7 +49,7 @@ emission_energy_multiplier = 1.4
 script = ExtResource("s_controller")
 definition = ExtResource("r_definition")
 success_hold = 7.0
-switch_path = NodePath("Site/Switch")
+switch_paths = Array[NodePath]([NodePath("Site/SwitchWest"), NodePath("Site/SwitchCentre"), NodePath("Site/SwitchEast")])
 lamp_rows = Array[NodePath]([NodePath("Site/LampsNorth"), NodePath("Site/LampsSouth")])
 day_night_path = NodePath("Stage/DayNight")
 city_root_path = NodePath("Site/City")
@@ -107,14 +106,14 @@ model_scale = 1.0
 centred = true
 shape_seed = 42
 
-[node name="Switch" type="Node3D" parent="Site"]
-position = Vector3(-9, 0, -5)
+[node name="SwitchWest" type="Node3D" parent="Site"]
+position = Vector3(-6.5, 0, -5)
 
-[node name="Model" parent="Site/Switch" instance=ExtResource("m_cabinet")]
+[node name="Model" parent="Site/SwitchWest" instance=ExtResource("m_cabinet")]
 rotation_degrees = Vector3(0, 26, 0)
 scale = Vector3(2.2, 2.2, 2.2)
 
-[node name="Halo" type="MeshInstance3D" parent="Site/Switch"]
+[node name="Halo" type="MeshInstance3D" parent="Site/SwitchWest"]
 position = Vector3(0, 0.3, 0)
 scale = Vector3(3, 1, 3)
 mesh = SubResource("mesh_halo")
@@ -122,14 +121,70 @@ surface_material_override/0 = SubResource("mat_halo")
 visible = false
 cast_shadow = 0
 
-[node name="Dwell" type="Node3D" parent="Site/Switch"]
+[node name="Dwell" type="Node3D" parent="Site/SwitchWest"]
 position = Vector3(0, 1.6, 0)
 script = ExtResource("s_dwell")
-target_id = &"lighting_switch"
+target_id = &"lighting_west"
 radius = 185.0
 enabled = false
 
-[node name="Highlight" type="Node" parent="Site/Switch"]
+[node name="Highlight" type="Node" parent="Site/SwitchWest"]
+script = ExtResource("s_highlight")
+visual_path = NodePath("../Model")
+halo_path = NodePath("../Halo")
+highlight_energy = 0.55
+
+[node name="SwitchCentre" type="Node3D" parent="Site"]
+position = Vector3(0, 0, -5)
+
+[node name="Model" parent="Site/SwitchCentre" instance=ExtResource("m_cabinet")]
+rotation_degrees = Vector3(0, 26, 0)
+scale = Vector3(2.2, 2.2, 2.2)
+
+[node name="Halo" type="MeshInstance3D" parent="Site/SwitchCentre"]
+position = Vector3(0, 0.3, 0)
+scale = Vector3(3, 1, 3)
+mesh = SubResource("mesh_halo")
+surface_material_override/0 = SubResource("mat_halo")
+visible = false
+cast_shadow = 0
+
+[node name="Dwell" type="Node3D" parent="Site/SwitchCentre"]
+position = Vector3(0, 1.6, 0)
+script = ExtResource("s_dwell")
+target_id = &"lighting_centre"
+radius = 185.0
+enabled = false
+
+[node name="Highlight" type="Node" parent="Site/SwitchCentre"]
+script = ExtResource("s_highlight")
+visual_path = NodePath("../Model")
+halo_path = NodePath("../Halo")
+highlight_energy = 0.55
+
+[node name="SwitchEast" type="Node3D" parent="Site"]
+position = Vector3(6.5, 0, -5)
+
+[node name="Model" parent="Site/SwitchEast" instance=ExtResource("m_cabinet")]
+rotation_degrees = Vector3(0, 26, 0)
+scale = Vector3(2.2, 2.2, 2.2)
+
+[node name="Halo" type="MeshInstance3D" parent="Site/SwitchEast"]
+position = Vector3(0, 0.3, 0)
+scale = Vector3(3, 1, 3)
+mesh = SubResource("mesh_halo")
+surface_material_override/0 = SubResource("mat_halo")
+visible = false
+cast_shadow = 0
+
+[node name="Dwell" type="Node3D" parent="Site/SwitchEast"]
+position = Vector3(0, 1.6, 0)
+script = ExtResource("s_dwell")
+target_id = &"lighting_east"
+radius = 185.0
+enabled = false
+
+[node name="Highlight" type="Node" parent="Site/SwitchEast"]
 script = ExtResource("s_highlight")
 visual_path = NodePath("../Model")
 halo_path = NodePath("../Halo")

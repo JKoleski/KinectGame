@@ -69,6 +69,7 @@ func _run() -> void:
 	await _test_every_minigame_has_a_scene()
 	await _test_every_scene_carries_a_matching_definition()
 	await _test_no_scene_carries_a_timer()
+	await _test_movement_cues_fit_the_screen()
 
 	await _test_hydro_blockage_completes()
 	await _test_solar_alignment_completes()
@@ -131,11 +132,54 @@ func _test_no_scene_carries_a_timer() -> void:
 		_close(game)
 
 
+func _test_movement_cues_fit_the_screen() -> void:
+	_begin("battery route and city cabinets remain distinct, readable targets")
+	var battery := _open(&"battery_storage")
+	if battery == null:
+		return
+	await _wait_frames(4)
+	var screen := get_viewport().get_visible_rect()
+	var instruction := battery.get_node(^"Stage/UILayer/InstructionPanel/Panel") as Control
+	var previous_right := 0.0
+	var old_locale := LocalizationManager.get_locale()
+	for code in ["en", "de", "pt-br"]:
+		LocalizationManager.set_locale(code)
+		await _wait_frames(2)
+		previous_right = 0.0
+		for name in ["Solar", "Battery", "City"]:
+			var card := battery.get_node("RouteLayer/Route/%s" % name) as PanelContainer
+			var box := card.get_global_rect()
+			var label := card.get_node(^"Content/Label") as Label
+			_expect(screen.encloses(box), "%s route card fits the viewport in %s" % [name, code])
+			_expect(box.position.x >= previous_right, "%s route card follows the previous zone" % name)
+			_expect(box.end.y < instruction.get_global_rect().position.y, "%s cue stays above instructions" % name)
+			_expect(not label.text.is_empty(), "%s has a translated label in %s" % [name, code])
+			previous_right = box.end.x
+	LocalizationManager.set_locale(old_locale)
+	await _close(battery)
+
+	var lighting := _open(&"smart_lighting")
+	if lighting == null:
+		return
+	await _wait_frames(3)
+	var camera := lighting.get_node(^"Stage/Camera") as Camera3D
+	var last_x := -INF
+	for name in ["SwitchWest", "SwitchCentre", "SwitchEast"]:
+		var target := lighting.get_node("Site/%s/Dwell" % name) as DwellTarget
+		var point := target.screen_position(camera)
+		_expect(screen.has_point(point), "%s projects on screen at %s within %s" % [name, point, screen])
+		_expect(point.x - target.radius >= 0.0 and point.x + target.radius <= screen.size.x,
+			"%s has its full generous target area inside the viewport" % name)
+		_expect(point.x - last_x > target.radius * 1.5, "%s is visibly separated from the previous cabinet" % name)
+		last_x = point.x
+	await _close(lighting)
+
+
 # --- Each activity, completed the way a player completes it ------------------
 
 
 func _test_hydro_blockage_completes() -> void:
-	_begin("hydro_blockage: three swipes clear three logs and the river runs")
+	_begin("hydro_blockage: two swipes per log gradually restore water and power")
 	var game := _open(&"hydro_blockage")
 	if game == null:
 		return
@@ -149,17 +193,24 @@ func _test_hydro_blockage_completes() -> void:
 			visible += 1
 	_expect(visible == 3, "day one puts three in the water")
 	_expect(_live_swipe_count(pieces) == 1, "exactly one is live at a time")
+	var river := game.get_node(^"Site/RiverWater") as FlowingWater
+	var producer := game.get_node(^"Producer") as EnergyProducer
+	_expect(not river.flowing, "blocked intake stops the downstream water")
 
-	for i in pieces.size():
+	for i in visible:
 		var live := _live_swipe(pieces)
 		if live == null:
 			break
 		live.receive(-1)
 		await _wait_frames(4)
+		if i == 0:
+			_expect(river.flowing, "water begins moving after the first push")
+			_expect(producer.current_efficiency > 0.0 and producer.current_efficiency < 1.0, "the first push restores some power")
+		live.receive(1)
+		await _wait_frames(4)
 
 	await _wait_for_state(game, MinigameController.State.COMPLETE)
 	_expect(game.state == MinigameController.State.COMPLETE, "reaches COMPLETE")
-	var river := game.get_node(^"Site/RiverWater") as FlowingWater
 	_expect(river.flowing, "the river below the dam is moving afterwards")
 	_expect(
 		(game.get_node(^"Producer") as EnergyProducer).output() > 0.0,
@@ -247,7 +298,7 @@ func _test_solar_clouds_battery_completes() -> void:
 
 
 func _test_battery_storage_completes() -> void:
-	_begin("battery_storage: fill the battery, then give the power back")
+	_begin("battery_storage: hand trips carry solar power into storage, then to the city")
 	var game := _open(&"battery_storage")
 	if game == null:
 		return
@@ -259,15 +310,26 @@ func _test_battery_storage_completes() -> void:
 	var gauge := battery.get_node(^"Gauge") as BatteryGauge
 	_expect(storage.is_empty(), "the battery starts empty")
 	_expect(gauge.blocks() == 0, "and the gauge shows no blocks")
+	_expect(not dwell.enabled, "the old passive dwell cannot charge the battery")
 
-	await _dwell_on(game, dwell)
-	await _wait_until(func() -> bool: return storage.is_full(), "the battery fills")
+	for trip in 4:
+		_point_at(Vector2(0.15, 0.5))
+		await _wait_frames(4)
+		_expect(bool(game.get("carrying_energy")), "solar zone picks up power for trip %d" % (trip + 1))
+		_point_at(Vector2(0.5, 0.5))
+		await _wait_frames(4)
+		_expect(storage.block_count() == trip + 1, "battery gains one block after trip %d" % (trip + 1))
+		_expect(int(game.get("completed_trips")) == trip + 1, "only the completed hand journey counts")
+		if trip == 0:
+			await _wait_frames(12)
+			_expect(storage.block_count() == 1, "parking the hand on the battery cannot fill it")
+	_expect(storage.is_full(), "four journeys fill the battery")
 	_expect(gauge.blocks() == 4, "the gauge shows four blocks when full")
 	_expect(game.progress() > 0.0 and game.state == MinigameController.State.ACTIVE,
 		"one of the two actions is done and the activity is still running")
 
-	await _wait_until(func() -> bool: return dwell.enabled, "the target comes back for the second hold")
-	await _dwell_on(game, dwell)
+	_expect(int(game.get("phase")) == 1, "full storage changes the route to the city")
+	_point_at(Vector2(0.85, 0.5))
 	await _wait_for_state(game, MinigameController.State.COMPLETE)
 	_expect(game.state == MinigameController.State.COMPLETE, "reaches COMPLETE")
 	_close(game)
@@ -322,7 +384,7 @@ func _test_wind_alignment_completes() -> void:
 
 
 func _test_wind_obstruction_completes() -> void:
-	_begin("wind_obstruction: holding on the branch clears it and the rotor runs")
+	_begin("wind_obstruction: three swipes ease the branch out and restart the rotor")
 	var game := _open(&"wind_obstruction")
 	if game == null:
 		return
@@ -332,28 +394,46 @@ func _test_wind_obstruction_completes() -> void:
 	var rotor := game.get_node(^"Site/Rotor") as TurbineAnimation
 	_expect(is_zero_approx(rotor.current_speed()), "the jammed rotor is stopped")
 
-	await _dwell_on(game, branch.get_node(^"Dwell") as DwellTarget)
+	var swipe := branch.get_node(^"Swipe") as SwipeReceiver
+	var movable := branch.get_node(^"Movable") as MovableTarget
+	for i in 3:
+		swipe.receive(-1 if i % 2 == 0 else 1)
+		await _wait_frames(4)
+		if i == 0:
+			_expect(movable.steps_taken() == 1, "the first sweep moves the branch one step")
+			_expect(not movable.has_departed(), "the branch still needs two more sweeps")
 	await _wait_for_state(game, MinigameController.State.COMPLETE)
 
 	_expect(game.state == MinigameController.State.COMPLETE, "reaches COMPLETE")
-	_expect((branch.get_node(^"Movable") as MovableTarget).has_departed(), "the branch has gone")
+	_expect(movable.has_departed(), "the branch has gone")
 	_expect(rotor.current_speed() > 0.0, "and the rotor is turning again")
 	_close(game)
 
 
 func _test_smart_lighting_completes() -> void:
-	_begin("smart_lighting: the lights go off, then come back on by themselves")
+	_begin("smart_lighting: three districts save daylight power, then night automation relights them")
 	var game := _open(&"smart_lighting")
 	if game == null:
 		return
 	await _activate(game)
 
 	var lamps := (game.get_node(^"Site/LampsNorth") as ModelRow).get_copies()
+	lamps.append_array((game.get_node(^"Site/LampsSouth") as ModelRow).get_copies())
 	_expect(lamps.size() > 0, "the row stamped some lamps")
 	_expect(_lamps_lit(lamps), "they are burning in daylight, which is the waste")
 
-	await _dwell_on(game, (game.get_node(^"Site/Switch") as Node3D).get_node(^"Dwell") as DwellTarget)
-	await _wait_until(func() -> bool: return not _lamps_lit(lamps), "the lights go out")
+	var previous_lit := _lit_count(lamps)
+	var cabinets := [^"Site/SwitchWest", ^"Site/SwitchCentre", ^"Site/SwitchEast"]
+	for i in cabinets.size():
+		var dwell := (game.get_node(cabinets[i]) as Node3D).get_node(^"Dwell") as DwellTarget
+		_expect(dwell.enabled, "district %d is active in sequence" % (i + 1))
+		await _dwell_on(game, dwell)
+		var lit := _lit_count(lamps)
+		_expect(lit < previous_lit, "district %d switches off its own lamps" % (i + 1))
+		if i < cabinets.size() - 1:
+			_expect(lit > 0, "other districts stay lit until their turn")
+		previous_lit = lit
+	_expect(not _lamps_lit(lamps), "every district saves power after the third cabinet")
 
 	var day_night := game.get_node(^"Stage/DayNight") as DayNightController
 	await _wait_until(func() -> bool: return day_night.is_night(), "night comes in on its own")
@@ -427,6 +507,8 @@ func _test_losing_the_player_pauses_rather_than_fails() -> void:
 	var pieces := game.get_node(^"Site/Debris").get_children()
 	_live_swipe(pieces).receive(-1)
 	await _wait_frames(4)
+	_live_swipe(pieces).receive(1)
+	await _wait_frames(4)
 	var banked := game.progress()
 	_expect(banked > 0.0, "one log is clear")
 
@@ -452,13 +534,15 @@ func _test_completion_happens_once() -> void:
 	game.completed.connect(func(id: StringName) -> void: fired.append(id))
 	await _activate(game)
 
-	var dwell := (game.get_node(^"Site/Branch") as Node3D).get_node(^"Dwell") as DwellTarget
-	await _dwell_on(game, dwell)
+	var swipe := (game.get_node(^"Site/Branch") as Node3D).get_node(^"Swipe") as SwipeReceiver
+	for i in 3:
+		swipe.receive(1)
+		await _wait_frames(4)
 	await _wait_for_state(game, MinigameController.State.COMPLETE)
 
 	# Everything an over-enthusiastic player or a buggy caller might do after.
 	game.complete_objective(5)
-	dwell.activated.emit()
+	swipe.receive(1)
 	game.finish_minigame()
 	await _wait_frames(3)
 
@@ -472,7 +556,8 @@ func _test_input_is_off_outside_active() -> void:
 	var game := _open(&"smart_lighting", false)
 	if game == null:
 		return
-	var dwell := (game.get_node(^"Site/Switch") as Node3D).get_node(^"Dwell") as DwellTarget
+	var cabinets := [^"Site/SwitchWest", ^"Site/SwitchCentre", ^"Site/SwitchEast"]
+	var dwell := (game.get_node(cabinets[0]) as Node3D).get_node(^"Dwell") as DwellTarget
 	_expect(not dwell.enabled, "before the start, the switch is off")
 	_expect(not game.is_input_enabled(), "and input reports itself off")
 
@@ -480,13 +565,15 @@ func _test_input_is_off_outside_active() -> void:
 	await _wait_until(func() -> bool: return game.state == MinigameController.State.ACTIVE, "it starts")
 	_expect(dwell.enabled, "once running, the switch is live")
 
-	await _dwell_on(game, dwell)
+	for path in cabinets:
+		await _dwell_on(game, (game.get_node(path) as Node3D).get_node(^"Dwell") as DwellTarget)
 	await _wait_until(
 		func() -> bool: return game.state != MinigameController.State.ACTIVE,
 		"the activity leaves ACTIVE"
 	)
 	_expect(not game.is_input_enabled(), "after success, input is off again")
-	_expect(not dwell.enabled, "and the switch cannot be held a second time")
+	for path in cabinets:
+		_expect(not ((game.get_node(path) as Node3D).get_node(^"Dwell") as DwellTarget).enabled, "the district switch cannot be held a second time")
 	_close(game)
 
 
@@ -501,6 +588,9 @@ func _test_retry_is_always_available() -> void:
 
 	var piece := game.get_node(^"Site/Debris").get_child(0)
 	var movable := piece.get_node(^"Movable") as MovableTarget
+	(piece.get_node(^"Swipe") as SwipeReceiver).receive(-1)
+	await _wait_frames(3)
+	_expect(movable.steps_taken() == 1 and not movable.has_departed(), "one push makes progress without clearing the log")
 	(piece.get_node(^"Swipe") as SwipeReceiver).receive(-1)
 	await _wait_frames(3)
 	_expect(movable.has_departed(), "the log went")
@@ -648,6 +738,14 @@ func _lamps_lit(lamps: Array) -> bool:
 		if not (lamp.get_node(^"Head") as Node3D).visible:
 			return false
 	return lamps.size() > 0
+
+
+func _lit_count(lamps: Array) -> int:
+	var count := 0
+	for lamp: Node3D in lamps:
+		if (lamp.get_node(^"Head") as Node3D).visible:
+			count += 1
+	return count
 
 
 func _count_timers(node: Node) -> int:

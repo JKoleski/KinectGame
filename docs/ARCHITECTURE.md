@@ -81,36 +81,46 @@ a Kinect is a bug.
 
 ## Interaction vocabulary
 
-The City Power story uses four gestures. Energy Slice adds a continuous
-one-hand sweep through a moving target.
+The City Power story uses three core hand actions. Energy Slice adds a
+continuous one-hand sweep through a moving target.
 
-1. **Small hand movement left/right** — rotate and aim. Solar panels, wind turbines.
-2. **Small swipe left/right** — push things away. Hydro debris, clouds.
-3. **Hold hand still over a large target** — select, activate, remove. Everything else.
-4. **Small torso lean** — optional binary choice. Never required for progression.
+1. **Comfortable hand travel left/right** — aim solar panels and wind turbines;
+   carry energy between the Solar, Battery, and City zones.
+2. **Small swipe left/right** — ease logs and a branch out in visible steps;
+   clear clouds. Direction and movement speed do not change the step size.
+3. **Hold hand still over a large target** — select a district cabinet or use
+   stored power. The active cabinet glows.
+
+A small torso lean remains an optional binary choice and is never required.
 
 No grabbing, no closed hand, no both arms, no crouching, no jumping, no reaching.
 Hand open/closed is Kinect v2 only with no v1 equivalent, so it is absent from the
 protocol entirely and dwell does its job everywhere. The standalone Energy
 Slice game uses score and lives; those rules do not affect the story session.
+All main-story movement uses the player's calibrated range. There is no
+deadline or speed score. Small, slow movements count as fully as large ones.
 
 ## Session script
 
 `GameManager` drives a fixed sequence. Roughly five minutes. The camera moves the
 player between activities; the player never navigates a menu to get anywhere.
 
-| Step | Site | Minigame | Concept introduced |
+| Step | Site | Minigame | Action and idea |
 | --- | --- | --- | --- |
-| 0 | — | calibration | the player's own comfortable range |
-| 1 | Hydro plant | `hydro_blockage` | flowing water turns turbines |
-| 2 | Solar farm | `solar_alignment` | panels facing the sun make more power |
-| 3 | Solar farm | `solar_clouds` | clouds cut solar output |
-| 4 | Battery station | `battery_storage` | surplus power can be stored |
-| 5 | Solar farm | `solar_clouds_battery` | when the sun goes, storage covers the gap |
-| 6 | Wind farm | `wind_alignment` | turbines face the wind |
-| 7 | Wind farm | `wind_obstruction` | maintenance keeps generation up |
-| 8 | Smart city | `smart_lighting` | automation avoids waste |
-| 9 | — | completion | the systems working together |
+| 0 | — | calibration | set the player's comfortable movement range |
+| 1 | Hydro plant | `hydro_blockage` | ease logs out; flowing water turns turbines |
+| 2 | Solar farm | `solar_alignment` | point panels at the sun for more power |
+| 3 | Solar farm | `solar_clouds` | clear clouds and see solar output rise |
+| 4 | Battery station | `battery_storage` | carry surplus solar power into storage, then to homes |
+| 5 | Solar farm | `solar_clouds_battery` | draw on storage when sunlight falls |
+| 6 | Wind farm | `wind_alignment` | aim three turbines into the wind |
+| 7 | Wind farm | `wind_obstruction` | ease a branch free and restart generation |
+| 8 | Smart city | `smart_lighting` | switch off daytime waste in three districts; watch night automation |
+| 9 | — | completion | see the connected clean-energy city |
+
+These actions connect affordable clean energy (SDG 7) to efficient, reliable
+city services (SDG 11). The player sees generation, storage, and demand affect
+the same city instead of receiving a score for physical performance.
 
 Steps 3 and 5 share a scene and differ only by their `MinigameDefinition`: the
 first lets the clouds be swept away, the second does not and routes the player to

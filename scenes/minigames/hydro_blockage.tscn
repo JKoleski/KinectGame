@@ -1,7 +1,8 @@
 ; Hydro plant, tailrace blocked by logs: three on day one, more on later days.
 ;
 ; The scene carries six pieces; the controller shows as many as the day asks
-; for (see HydroBlockageController.pieces_for_day). Each log carries its own
+; for (see HydroBlockageController.pieces_for_day). Two swipes move each log
+; out in visible steps. Each log carries its own
 ; SwipeReceiver, MovableTarget and Highlightable, so the controller only has
 ; to say which one is current and count the ones that have gone.
 ;
@@ -237,9 +238,9 @@ scale = Vector3(2.3, 2.3, 2.3)
 [node name="Movable" type="Node" parent="Site/Debris/Piece0"]
 script = ExtResource("s_movable")
 visual_path = NodePath("../Model")
-step_distance = 18.0
+step_distance = 9.0
 push_axis = Vector3(-1, 0, 0.3)
-steps_to_clear = 1
+steps_to_clear = 2
 travel_time = 0.7
 
 [node name="Swipe" type="Node" parent="Site/Debris/Piece0"]
@@ -262,9 +263,9 @@ scale = Vector3(6.5, 6.5, 6.5)
 [node name="Movable" type="Node" parent="Site/Debris/Piece1"]
 script = ExtResource("s_movable")
 visual_path = NodePath("../Model")
-step_distance = 18.0
+step_distance = 9.0
 push_axis = Vector3(1, 0, 0.3)
-steps_to_clear = 1
+steps_to_clear = 2
 travel_time = 0.7
 
 [node name="Swipe" type="Node" parent="Site/Debris/Piece1"]
@@ -287,9 +288,9 @@ scale = Vector3(4.2, 4.2, 4.2)
 [node name="Movable" type="Node" parent="Site/Debris/Piece2"]
 script = ExtResource("s_movable")
 visual_path = NodePath("../Model")
-step_distance = 18.0
+step_distance = 9.0
 push_axis = Vector3(1, 0, 0.3)
-steps_to_clear = 1
+steps_to_clear = 2
 travel_time = 0.7
 
 [node name="Swipe" type="Node" parent="Site/Debris/Piece2"]
@@ -313,9 +314,9 @@ scale = Vector3(3.8, 3.8, 3.8)
 [node name="Movable" type="Node" parent="Site/Debris/Piece3"]
 script = ExtResource("s_movable")
 visual_path = NodePath("../Model")
-step_distance = 18.0
+step_distance = 9.0
 push_axis = Vector3(-1, 0, 0.3)
-steps_to_clear = 1
+steps_to_clear = 2
 travel_time = 0.7
 
 [node name="Swipe" type="Node" parent="Site/Debris/Piece3"]
@@ -339,9 +340,9 @@ scale = Vector3(5.8, 5.8, 5.8)
 [node name="Movable" type="Node" parent="Site/Debris/Piece4"]
 script = ExtResource("s_movable")
 visual_path = NodePath("../Model")
-step_distance = 18.0
+step_distance = 9.0
 push_axis = Vector3(1, 0, 0.3)
-steps_to_clear = 1
+steps_to_clear = 2
 travel_time = 0.7
 
 [node name="Swipe" type="Node" parent="Site/Debris/Piece4"]
@@ -365,9 +366,9 @@ scale = Vector3(2.1, 2.1, 2.1)
 [node name="Movable" type="Node" parent="Site/Debris/Piece5"]
 script = ExtResource("s_movable")
 visual_path = NodePath("../Model")
-step_distance = 18.0
+step_distance = 9.0
 push_axis = Vector3(1, 0, 0.3)
-steps_to_clear = 1
+steps_to_clear = 2
 travel_time = 0.7
 
 [node name="Swipe" type="Node" parent="Site/Debris/Piece5"]

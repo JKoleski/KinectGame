@@ -57,7 +57,7 @@
     },
     "menu": {
       "title": "City Power",
-      "subtitle": "Keep the city's lights on.",
+      "subtitle": "Move to power a cleaner, smarter city.",
       "play": "Play City Power",
       "energy_slice": "Energy Slice",
       "settings": "Settings",
@@ -103,7 +103,7 @@
   "gameplay": {
     "hydro": {
       "hydro_blockage": {
-        "instruction": "Sweep the branches out of the water.",
+        "instruction": "Sweep each branch twice to clear the water. Watch the river flow.",
         "completion": "The water is flowing. The turbine is turning."
       }
     },
@@ -119,9 +119,12 @@
     },
     "battery": {
       "battery_storage": {
-        "instruction": "Hold your hand on the battery to store the extra power.",
+        "instruction": "Move your hand from the solar panels to the battery. Repeat until four blocks glow.",
         "completion": "The battery kept the power and gave it back.",
-        "give_back": "The sun has gone. Hold your hand on the battery to give the power back."
+        "give_back": "The sun has gone. Move your hand from the battery to the city to light the homes.",
+        "zone_solar": "Solar",
+        "zone_battery": "Battery",
+        "zone_city": "City"
       },
       "solar_clouds_battery": {
         "instruction": "These clouds will not move. Hold your hand on the battery.",
@@ -134,13 +137,13 @@
         "completion": "The blades face the wind. They are spinning fast."
       },
       "wind_obstruction": {
-        "instruction": "Hold your hand on the branch to clear the blades.",
+        "instruction": "Sweep your hand three times to loosen the branch.",
         "completion": "The blades are clear and turning again."
       }
     },
     "smart_city": {
       "smart_lighting": {
-        "instruction": "Hold your hand on the switch to turn off the daytime lights.",
+        "instruction": "Hold your hand on each glowing cabinet to turn off wasted daytime lights.",
         "completion": "The lights turn themselves on when it gets dark.",
         "night": "Night is coming. Watch the lights turn themselves on."
       }

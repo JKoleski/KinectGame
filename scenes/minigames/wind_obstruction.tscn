@@ -1,9 +1,8 @@
 ; Wind farm maintenance. A branch is caught in one rotor and the blades have
 ; stopped.
 ;
-; One target, one gesture: hold a hand over the branch. The DwellTarget is 190
-; screen pixels, well over the 140 px floor, because it is the only thing on
-; screen the player has to hit and there is no reason to make it tight.
+; Three small swipes in either direction ease the branch clear. Each push moves
+; it a fixed step, independent of the player's speed or range.
 ;
 ; The stopped rotor is the whole of the "broken" state: the producer sits at
 ; zero efficiency and TurbineAnimation, which reads that producer, holds the
@@ -13,7 +12,7 @@
 [ext_resource type="Script" path="res://minigames/wind/wind_obstruction_controller.gd" id="s_controller"]
 [ext_resource type="Resource" path="res://data/minigames/wind_obstruction.tres" id="r_definition"]
 [ext_resource type="PackedScene" path="res://scenes/minigames/stage.tscn" id="p_stage"]
-[ext_resource type="Script" path="res://components/dwell_target.gd" id="s_dwell"]
+[ext_resource type="Script" path="res://components/swipe_receiver.gd" id="s_swipe"]
 [ext_resource type="Script" path="res://components/movable_target.gd" id="s_movable"]
 [ext_resource type="Script" path="res://components/highlightable.gd" id="s_highlight"]
 [ext_resource type="Script" path="res://components/energy_producer.gd" id="s_producer"]
@@ -85,19 +84,17 @@ surface_material_override/0 = SubResource("mat_halo")
 visible = false
 cast_shadow = 0
 
-[node name="Dwell" type="Node3D" parent="Site/Branch"]
-script = ExtResource("s_dwell")
-target_id = &"wind_branch"
-radius = 190.0
+[node name="Swipe" type="Node" parent="Site/Branch"]
+script = ExtResource("s_swipe")
 enabled = false
 
 [node name="Movable" type="Node" parent="Site/Branch"]
 script = ExtResource("s_movable")
 visual_path = NodePath("../Model")
-step_distance = 14.0
+step_distance = 4.7
 push_axis = Vector3(0.8, -0.55, 0.3)
-steps_to_clear = 1
-travel_time = 0.8
+steps_to_clear = 3
+travel_time = 0.45
 
 [node name="Highlight" type="Node" parent="Site/Branch"]
 script = ExtResource("s_highlight")

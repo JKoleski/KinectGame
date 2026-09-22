@@ -57,7 +57,7 @@
     },
     "menu": {
       "title": "City Power",
-      "subtitle": "Halte die Lichter der Stadt an.",
+      "subtitle": "Bewege dich für eine saubere, kluge Stadt.",
       "play": "City Power spielen",
       "energy_slice": "Energie-Schnitt",
       "settings": "Einstellungen",
@@ -103,7 +103,7 @@
   "gameplay": {
     "hydro": {
       "hydro_blockage": {
-        "instruction": "Wisch die Äste aus dem Wasser.",
+        "instruction": "Wisch jeden Ast zweimal weg. Sieh zu, wie das Wasser fließt.",
         "completion": "Das Wasser fließt. Die Turbine dreht sich."
       }
     },
@@ -119,9 +119,12 @@
     },
     "battery": {
       "battery_storage": {
-        "instruction": "Halte deine Hand auf der Batterie, um den zusätzlichen Strom zu speichern.",
+        "instruction": "Bewege deine Hand von den Solarpanels zur Batterie. Wiederhole es, bis vier Blöcke leuchten.",
         "completion": "Die Batterie hat den Strom gespeichert und wieder abgegeben.",
-        "give_back": "Die Sonne ist weg. Halte deine Hand auf der Batterie, um den Strom zurückzugeben."
+        "give_back": "Die Sonne ist weg. Bewege deine Hand von der Batterie zur Stadt, damit die Häuser Licht haben.",
+        "zone_solar": "Solar",
+        "zone_battery": "Batterie",
+        "zone_city": "Stadt"
       },
       "solar_clouds_battery": {
         "instruction": "Diese Wolken gehen nicht weg. Halte deine Hand auf der Batterie.",
@@ -134,13 +137,13 @@
         "completion": "Die Rotorblätter zeigen in den Wind. Sie drehen sich schnell."
       },
       "wind_obstruction": {
-        "instruction": "Halte deine Hand auf dem Ast, damit die Rotorblätter frei werden.",
+        "instruction": "Wisch dreimal mit deiner Hand, um den Ast zu lösen.",
         "completion": "Die Rotorblätter sind frei und drehen sich wieder."
       }
     },
     "smart_city": {
       "smart_lighting": {
-        "instruction": "Halte deine Hand auf dem Schalter, um die Lichter am Tag auszuschalten.",
+        "instruction": "Halte deine Hand auf jeden leuchtenden Schaltkasten, um unnötige Lichter am Tag auszuschalten.",
         "completion": "Die Lichter gehen von selbst an, wenn es dunkel wird.",
         "night": "Es wird Nacht. Sieh zu, wie die Lichter von selbst angehen."
       }

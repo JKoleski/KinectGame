@@ -57,7 +57,7 @@
     },
     "menu": {
       "title": "City Power",
-      "subtitle": "Mantenha as luzes da cidade acesas.",
+      "subtitle": "Mova-se para dar energia limpa a uma cidade inteligente.",
       "play": "Jogar City Power",
       "energy_slice": "Corte a energia suja",
       "settings": "Ajustes",
@@ -103,7 +103,7 @@
   "gameplay": {
     "hydro": {
       "hydro_blockage": {
-        "instruction": "Empurre os galhos para fora da água.",
+        "instruction": "Mova a mão duas vezes para tirar cada galho. Veja a água correr.",
         "completion": "A água está correndo. A turbina está girando."
       }
     },
@@ -119,9 +119,12 @@
     },
     "battery": {
       "battery_storage": {
-        "instruction": "Segure a mão na bateria para guardar a energia que sobrou.",
+        "instruction": "Mova a mão dos painéis solares até a bateria. Repita até quatro blocos acenderem.",
         "completion": "A bateria guardou a energia e devolveu.",
-        "give_back": "O sol foi embora. Segure a mão na bateria para devolver a energia."
+        "give_back": "O sol foi embora. Mova a mão da bateria até a cidade para acender as casas.",
+        "zone_solar": "Solar",
+        "zone_battery": "Bateria",
+        "zone_city": "Cidade"
       },
       "solar_clouds_battery": {
         "instruction": "Estas nuvens não vão sair. Segure a mão na bateria.",
@@ -134,13 +137,13 @@
         "completion": "As pás estão viradas para o vento. Elas estão girando rápido."
       },
       "wind_obstruction": {
-        "instruction": "Segure a mão no galho para soltar as pás.",
+        "instruction": "Mova a mão três vezes para soltar o galho.",
         "completion": "As pás estão soltas e girando de novo."
       }
     },
     "smart_city": {
       "smart_lighting": {
-        "instruction": "Segure a mão no interruptor para apagar as luzes do dia.",
+        "instruction": "Segure a mão em cada caixa brilhante para apagar as luzes desnecessárias de dia.",
         "completion": "As luzes acendem sozinhas quando escurece.",
         "night": "A noite está chegando. Veja as luzes acenderem sozinhas."
       }
