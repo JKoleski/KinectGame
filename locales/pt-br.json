@@ -1,0 +1,202 @@
+{
+  "ui": {
+    "count": "%d de %d",
+    "done": "Pronto.",
+    "energy_meter": {
+      "title": "Energia da cidade"
+    },
+    "cursor": {
+      "hint": "Volte para o campo de visão"
+    },
+    "accessibility": {
+      "title": "Como o jogo deve funcionar",
+      "subtitle_settings": "Segure a mão sobre uma caixa para mudar",
+      "subtitle_actions": "Segure a mão sobre uma caixa para escolher",
+      "on": "Ligado",
+      "off": "Desligado",
+      "sitting_down": "Sentado",
+      "standing_up": "Em pé",
+      "dwell": {
+        "quick": "Rápido",
+        "standard": "Padrão",
+        "slow": "Devagar",
+        "slowest": "Mais devagar"
+      },
+      "swipe": {
+        "small_movement": "Movimento pequeno",
+        "standard": "Padrão",
+        "big_movement": "Movimento grande"
+      },
+      "smoothing": {
+        "off": "Desligado",
+        "light": "Leve",
+        "medium": "Médio",
+        "heavy": "Forte"
+      },
+      "hand": {
+        "either": "Qualquer mão",
+        "left": "Mão esquerda",
+        "right": "Mão direita"
+      },
+      "tiles": {
+        "acc_dwell": "Tempo de espera",
+        "acc_swipe": "Tamanho do deslize",
+        "acc_smoothing": "Estabilizar",
+        "acc_hand": "Qual mão",
+        "acc_seated": "Jogar sentado",
+        "acc_motion": "Tela mais calma",
+        "acc_narration": "Palavras faladas",
+        "acc_timers": "Cronômetros",
+        "acc_lang": "Português",
+        "acc_more": "Mais ajustes e calibração",
+        "acc_reset": "Voltar ao padrão",
+        "acc_calibrate": "Ajustar como eu me movo",
+        "acc_done": "Pronto",
+        "acc_back": "Voltar aos ajustes"
+      }
+    },
+    "menu": {
+      "title": "City Power",
+      "subtitle": "Mantenha as luzes da cidade acesas.",
+      "play": "Jogar City Power",
+      "energy_slice": "Corte a energia suja",
+      "settings": "Ajustes",
+      "welcome": "City Power. Segure a mão sobre uma caixa para escolher.",
+      "day": "Dia %d"
+    },
+    "energy_slice": {
+      "title": "Corte a energia suja",
+      "instructions": "Corte PETRÓLEO, GÁS e CARVÃO.\nPoupe ÁGUA, VENTO e SOL.\nErrar uma fonte suja ou cortar uma limpa tira uma vida.\n12 cortes certos devolvem uma vida.\nPasse uma mão pelo alvo ou arraste o mouse.",
+      "start": "Começar",
+      "score": "PONTOS  %d",
+      "lives": "VIDAS  %d / %d",
+      "hud_full": "Corte PETRÓLEO, GÁS, CARVÃO   |   Poupe ÁGUA, VENTO, SOL   |   %d x combo",
+      "hud_recovery": "Corte PETRÓLEO, GÁS, CARVÃO   |   Poupe ÁGUA, VENTO, SOL   |   Vida de volta: %d / %d",
+      "pause": "Pausar",
+      "paused": "Pausado",
+      "pause_hint": "Pode respirar. Os alvos estão parados.",
+      "continue": "Continuar",
+      "menu": "Menu principal",
+      "game_over": "Fim da rodada",
+      "game_over_hint": "Pontos: %d\nCorte fontes sujas, poupe as limpas e faça combos.",
+      "retry": "Jogar de novo",
+      "missed": "Errou %s  -1 vida",
+      "protect": "Poupe %s  -1 vida",
+      "life_gained": "+%d  Vida extra!",
+      "combo": "+%d  x%d combo",
+      "ready": "Prepare-se",
+      "oil": "PETRÓLEO",
+      "gas": "GÁS",
+      "coal": "CARVÃO",
+      "water": "ÁGUA",
+      "wind": "VENTO",
+      "solar": "SOL"
+    },
+    "pause": {
+      "title": "Pausa",
+      "open_tile": "Pausa",
+      "resume": "Continuar",
+      "settings": "Ajustes",
+      "main_menu": "Menu principal"
+    }
+  },
+  "gameplay": {
+    "hydro": {
+      "hydro_blockage": {
+        "instruction": "Empurre os galhos para fora da água.",
+        "completion": "A água está correndo. A turbina está girando."
+      }
+    },
+    "solar": {
+      "solar_alignment": {
+        "instruction": "Mova a mão para virar o painel para o sol.",
+        "completion": "O painel está virado para o sol. Ele faz mais energia agora."
+      },
+      "solar_clouds": {
+        "instruction": "Empurre as nuvens para longe do painel.",
+        "completion": "O sol voltou para o painel."
+      }
+    },
+    "battery": {
+      "battery_storage": {
+        "instruction": "Segure a mão na bateria para guardar a energia que sobrou.",
+        "completion": "A bateria guardou a energia e devolveu.",
+        "give_back": "O sol foi embora. Segure a mão na bateria para devolver a energia."
+      },
+      "solar_clouds_battery": {
+        "instruction": "Estas nuvens não vão sair. Segure a mão na bateria.",
+        "completion": "A energia guardada está mantendo as luzes acesas."
+      }
+    },
+    "wind": {
+      "wind_alignment": {
+        "instruction": "Mova a mão para virar cada turbina para o vento.",
+        "completion": "As pás estão viradas para o vento. Elas estão girando rápido."
+      },
+      "wind_obstruction": {
+        "instruction": "Segure a mão no galho para soltar as pás.",
+        "completion": "As pás estão soltas e girando de novo."
+      }
+    },
+    "smart_city": {
+      "smart_lighting": {
+        "instruction": "Segure a mão no interruptor para apagar as luzes do dia.",
+        "completion": "As luzes acendem sozinhas quando escurece.",
+        "night": "A noite está chegando. Veja as luzes acenderem sozinhas."
+      }
+    }
+  },
+  "calibration": {
+    "step_count": "Etapa %d de %d",
+    "move_first": "Mova a mão na direção indicada primeiro",
+    "left": {
+      "prompt": "Mova a mão para a ESQUERDA até onde for confortável",
+      "hint": "Depois segure sem mexer"
+    },
+    "right": {
+      "prompt": "Agora para a DIREITA, até onde for confortável",
+      "hint": "Depois segure sem mexer"
+    },
+    "up": {
+      "prompt": "Agora para CIMA, até onde for confortável",
+      "hint": "Depois segure sem mexer"
+    },
+    "down": {
+      "prompt": "Agora para BAIXO, até onde for confortável",
+      "hint": "Depois segure sem mexer"
+    },
+    "skip": "Aperte ESPAÇO para pular e usar os ajustes padrão",
+    "got_it": "Isso aí",
+    "ready": "Pronto",
+    "looking_for_you": "Procurando você",
+    "i_can_see_you": "Estou vendo você"
+  },
+  "completion": {
+    "title": "VOCÊ AJUDOU A CIDADE",
+    "heading": "O que você descobriu",
+    "stars": "%d de %d estrelas",
+    "working": "funcionando",
+    "not_yet": "ainda não",
+    "session_complete": "Você ajudou a cidade. A energia está funcionando.",
+    "sites": {
+      "hydro": "A usina de água",
+      "solar": "A fazenda solar",
+      "battery": "A estação de baterias",
+      "wind": "A fazenda do vento",
+      "smart_city": "As luzes da cidade"
+    },
+    "concepts": {
+      "flowing_water_turns_turbines": "água correndo gira turbinas",
+      "panels_facing_the_sun_make_power": "painéis virados para o sol fazem mais energia",
+      "clouds_cut_solar_output": "nuvens diminuem a energia do sol",
+      "storage_covers_the_gap": "quando o sol vai embora, a energia guardada cobre",
+      "surplus_power_can_be_stored": "a energia que sobra pode ser guardada",
+      "turbines_face_the_wind": "as turbinas ficam viradas para o vento",
+      "maintenance_keeps_generation_up": "cuidar das turbinas mantém a energia",
+      "automation_avoids_waste": "ligar sozinho evita desperdício"
+    },
+    "next_day": "Jogar mais um dia",
+    "main_menu": "Menu principal",
+    "day_reached": "Você chegou ao dia %d"
+  }
+}

@@ -1,9 +1,16 @@
-[gd_scene load_steps=3 format=3]
+; The title screen: the game's boot scene and the place the player returns to.
+;
+; Three dwell tiles and nothing else that can be interacted with, because the
+; first thing a player meets should not be a wall of options. The tiles are
+; built in code (see ui/main_menu.gd) so a language switch can re-render them;
+; this file carries only the layout.
+[gd_scene load_steps=4 format=3]
 
-[ext_resource type="Script" path="res://scenes/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://ui/main_menu.gd" id="1_menu"]
+[ext_resource type="PackedScene" path="res://scenes/ui/cursor.tscn" id="2_cursor"]
 
 [sub_resource type="LabelSettings" id="LabelSettings_title"]
-font_size = 128
+font_size = 108
 font_color = Color(1, 1, 1, 1)
 
 [node name="Main" type="Control"]
@@ -14,9 +21,11 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-script = ExtResource("1_main")
+script = ExtResource("1_menu")
 title_label_path = NodePath("Layout/Title")
-status_label_path = NodePath("Layout/Status")
+subtitle_label_path = NodePath("Layout/Subtitle")
+day_label_path = NodePath("Layout/Day")
+tiles_path = NodePath("Layout/Tiles")
 
 [node name="Background" type="ColorRect" parent="."]
 layout_mode = 1
@@ -33,26 +42,41 @@ layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 160.0
-offset_top = 160.0
-offset_right = -160.0
-offset_bottom = -160.0
+offset_left = 48.0
+offset_top = 24.0
+offset_right = -48.0
+offset_bottom = -24.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
+theme_override_constants/separation = 28
 alignment = 1
-theme_override_constants/separation = 48
 
 [node name="Title" type="Label" parent="Layout"]
 layout_mode = 2
-text = "City Power"
+theme_override_colors/font_color = Color(1, 1, 1, 1)
 label_settings = SubResource("LabelSettings_title")
 horizontal_alignment = 1
 
-[node name="Status" type="Label" parent="Layout"]
+[node name="Subtitle" type="Label" parent="Layout"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.541176, 0.603922, 0.752941, 1)
+theme_override_font_sizes/font_size = 40
+horizontal_alignment = 1
+
+[node name="Day" type="Label" parent="Layout"]
+custom_minimum_size = Vector2(0, 52)
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.823529, 0.290196, 1)
-theme_override_font_sizes/font_size = 48
-text = "Starting up"
+theme_override_font_sizes/font_size = 34
 horizontal_alignment = 1
-autowrap_mode = 3
+
+[node name="Tiles" type="GridContainer" parent="Layout"]
+layout_mode = 2
+size_flags_horizontal = 4
+size_flags_vertical = 6
+theme_override_constants/h_separation = 32
+theme_override_constants/v_separation = 24
+columns = 3
+
+[node name="Cursor" parent="." instance=ExtResource("2_cursor")]

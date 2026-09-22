@@ -6,13 +6,11 @@
 script = ExtResource("1_def")
 id = &"wind_obstruction"
 title = "Clear the blades"
-instruction_text = "Hold your hand on the branch to clear the blades."
 instruction_audio = &"instruction_wind_obstruction"
-completion_text = "The blades are clear and turning again."
 completion_audio = &"completion_wind_obstruction"
 required_actions = 1
 site_id = &"wind"
-concept_tags = PackedStringArray("maintenance keeps generation up")
+concept_tags = PackedStringArray("maintenance_keeps_generation_up")
 dwell_duration_override = 0.0
 swipe_threshold_override = 0.0
 clouds_removable = true

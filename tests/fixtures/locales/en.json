@@ -1,0 +1,12 @@
+{
+  "ui": {
+    "count": "%d of %d",
+    "only_english": "English words"
+  },
+  "calibration": {
+    "left": {
+      "prompt": "EN prompt",
+      "hint": "EN hint"
+    }
+  }
+}

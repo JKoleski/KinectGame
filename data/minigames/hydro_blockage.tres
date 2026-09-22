@@ -6,13 +6,11 @@
 script = ExtResource("1_def")
 id = &"hydro_blockage"
 title = "Clear the water intake"
-instruction_text = "Sweep the branches out of the water."
 instruction_audio = &"instruction_hydro_blockage"
-completion_text = "The water is flowing. The turbine is turning."
 completion_audio = &"completion_hydro_blockage"
 required_actions = 3
 site_id = &"hydro"
-concept_tags = PackedStringArray("flowing water turns turbines")
+concept_tags = PackedStringArray("flowing_water_turns_turbines")
 dwell_duration_override = 0.0
 swipe_threshold_override = 0.0
 clouds_removable = true

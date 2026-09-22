@@ -23,11 +23,16 @@ extends MinigameController
 ## holding still does not wonder whether it worked.
 @export var align_hold: float = 0.8
 
+## Quality is aim, never speed: dead centre reports 1.0, the edge of the
+## tolerance band reports 0.6, and GameManager hears it once.
+const QUALITY_FLOOR: float = 0.6
+
 var _rotatable: RotatableTarget
 var _highlight: Highlightable
 var _glow: Sprite3D
 var _producer: EnergyProducer
 var _settled: float = 0.0
+var _quality_reported: bool = false
 
 
 func _on_intro() -> void:
@@ -61,6 +66,17 @@ func _process(delta: float) -> void:
 	_settled += delta
 	if _settled >= align_hold:
 		set_process(false)
+		if not _quality_reported:
+			_quality_reported = true
+			var band := maxf(0.1, _rotatable.success_tolerance)
+			GameManager.report_quality(
+				minigame_id(),
+				clampf(
+					1.0 - (1.0 - QUALITY_FLOOR) * _rotatable.error_degrees() / band,
+					QUALITY_FLOOR,
+					1.0
+				)
+			)
 		complete_objective()
 
 

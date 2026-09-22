@@ -1,8 +1,9 @@
-; Hydro plant, tailrace blocked by three logs.
+; Hydro plant, tailrace blocked by logs: three on day one, more on later days.
 ;
-; The whole activity is three swipes. Each log carries its own SwipeReceiver,
-; MovableTarget and Highlightable, so the controller only has to say which one is
-; current and count the ones that have gone.
+; The scene carries six pieces; the controller shows as many as the day asks
+; for (see HydroBlockageController.pieces_for_day). Each log carries its own
+; SwipeReceiver, MovableTarget and Highlightable, so the controller only has
+; to say which one is current and count the ones that have gone.
 ;
 ; The dam is built from primitives, as ASSETS.md records: the Kenney cliff
 ; waterfall tiles never read as a dam from this camera. It is given depth by a
@@ -297,6 +298,84 @@ accepts = 2
 enabled = false
 
 [node name="Highlight" type="Node" parent="Site/Debris/Piece2"]
+script = ExtResource("s_highlight")
+visual_path = NodePath("../Model")
+highlight_energy = 0.6
+
+[node name="Piece3" type="Node3D" parent="Site/Debris"]
+position = Vector3(-3.4, 0.3, -3.6)
+visible = false
+
+[node name="Model" parent="Site/Debris/Piece3" instance=ExtResource("m_log")]
+rotation_degrees = Vector3(0, -18, 0)
+scale = Vector3(3.8, 3.8, 3.8)
+
+[node name="Movable" type="Node" parent="Site/Debris/Piece3"]
+script = ExtResource("s_movable")
+visual_path = NodePath("../Model")
+step_distance = 18.0
+push_axis = Vector3(-1, 0, 0.3)
+steps_to_clear = 1
+travel_time = 0.7
+
+[node name="Swipe" type="Node" parent="Site/Debris/Piece3"]
+script = ExtResource("s_swipe")
+accepts = 2
+enabled = false
+
+[node name="Highlight" type="Node" parent="Site/Debris/Piece3"]
+script = ExtResource("s_highlight")
+visual_path = NodePath("../Model")
+highlight_energy = 0.6
+
+[node name="Piece4" type="Node3D" parent="Site/Debris"]
+position = Vector3(3.2, 0.3, -3.6)
+visible = false
+
+[node name="Model" parent="Site/Debris/Piece4" instance=ExtResource("m_campfire_logs")]
+rotation_degrees = Vector3(0, 31, 0)
+scale = Vector3(5.8, 5.8, 5.8)
+
+[node name="Movable" type="Node" parent="Site/Debris/Piece4"]
+script = ExtResource("s_movable")
+visual_path = NodePath("../Model")
+step_distance = 18.0
+push_axis = Vector3(1, 0, 0.3)
+steps_to_clear = 1
+travel_time = 0.7
+
+[node name="Swipe" type="Node" parent="Site/Debris/Piece4"]
+script = ExtResource("s_swipe")
+accepts = 2
+enabled = false
+
+[node name="Highlight" type="Node" parent="Site/Debris/Piece4"]
+script = ExtResource("s_highlight")
+visual_path = NodePath("../Model")
+highlight_energy = 0.6
+
+[node name="Piece5" type="Node3D" parent="Site/Debris"]
+position = Vector3(8.8, 0.3, -3.4)
+visible = false
+
+[node name="Model" parent="Site/Debris/Piece5" instance=ExtResource("m_log_large")]
+rotation_degrees = Vector3(0, -8, 0)
+scale = Vector3(2.1, 2.1, 2.1)
+
+[node name="Movable" type="Node" parent="Site/Debris/Piece5"]
+script = ExtResource("s_movable")
+visual_path = NodePath("../Model")
+step_distance = 18.0
+push_axis = Vector3(1, 0, 0.3)
+steps_to_clear = 1
+travel_time = 0.7
+
+[node name="Swipe" type="Node" parent="Site/Debris/Piece5"]
+script = ExtResource("s_swipe")
+accepts = 2
+enabled = false
+
+[node name="Highlight" type="Node" parent="Site/Debris/Piece5"]
 script = ExtResource("s_highlight")
 visual_path = NodePath("../Model")
 highlight_energy = 0.6

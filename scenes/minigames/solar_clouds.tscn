@@ -193,6 +193,84 @@ script = ExtResource("s_highlight")
 visual_path = NodePath("../Model")
 halo_path = NodePath("../Halo")
 
+[node name="Cloud2" type="Node3D" parent="Site/Clouds"]
+position = Vector3(4.2, 3.0, -6.2)
+visible = false
+
+[node name="Model" type="Node3D" parent="Site/Clouds/Cloud2"]
+script = ExtResource("s_cloud")
+puff_count = 5
+radius = 1.2
+flatten = 0.45
+spread = 0.85
+shape_seed = 203
+
+[node name="Halo" type="MeshInstance3D" parent="Site/Clouds/Cloud2"]
+position = Vector3(0, -0.5, 0)
+rotation_degrees = Vector3(-63, 0, 0)
+scale = Vector3(3.2, 1, 3.2)
+mesh = SubResource("mesh_halo")
+surface_material_override/0 = SubResource("mat_halo")
+visible = false
+cast_shadow = 0
+
+[node name="Movable" type="Node" parent="Site/Clouds/Cloud2"]
+script = ExtResource("s_movable")
+visual_path = NodePath("../Model")
+step_distance = 16.0
+push_axis = Vector3(-1, 0, 0)
+steps_to_clear = 1
+travel_time = 0.9
+
+[node name="Swipe" type="Node" parent="Site/Clouds/Cloud2"]
+script = ExtResource("s_swipe")
+accepts = 2
+enabled = false
+
+[node name="Highlight" type="Node" parent="Site/Clouds/Cloud2"]
+script = ExtResource("s_highlight")
+visual_path = NodePath("../Model")
+halo_path = NodePath("../Halo")
+
+[node name="Cloud3" type="Node3D" parent="Site/Clouds"]
+position = Vector3(-9.2, 3.2, -8.2)
+visible = false
+
+[node name="Model" type="Node3D" parent="Site/Clouds/Cloud3"]
+script = ExtResource("s_cloud")
+puff_count = 4
+radius = 1.3
+flatten = 0.42
+spread = 0.85
+shape_seed = 204
+
+[node name="Halo" type="MeshInstance3D" parent="Site/Clouds/Cloud3"]
+position = Vector3(0, -0.5, 0)
+rotation_degrees = Vector3(-63, 0, 0)
+scale = Vector3(3.5, 1, 3.5)
+mesh = SubResource("mesh_halo")
+surface_material_override/0 = SubResource("mat_halo")
+visible = false
+cast_shadow = 0
+
+[node name="Movable" type="Node" parent="Site/Clouds/Cloud3"]
+script = ExtResource("s_movable")
+visual_path = NodePath("../Model")
+step_distance = 16.0
+push_axis = Vector3(1, 0, 0)
+steps_to_clear = 1
+travel_time = 0.9
+
+[node name="Swipe" type="Node" parent="Site/Clouds/Cloud3"]
+script = ExtResource("s_swipe")
+accepts = 2
+enabled = false
+
+[node name="Highlight" type="Node" parent="Site/Clouds/Cloud3"]
+script = ExtResource("s_highlight")
+visual_path = NodePath("../Model")
+halo_path = NodePath("../Halo")
+
 [node name="Battery" type="Node3D" parent="Site"]
 position = Vector3(9.5, 0, -4)
 visible = false

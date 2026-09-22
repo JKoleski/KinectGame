@@ -1,0 +1,10 @@
+{
+  "ui": {
+    "count": "%d von %d"
+  },
+  "calibration": {
+    "left": {
+      "hint": "XX hint"
+    }
+  }
+}

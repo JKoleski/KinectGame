@@ -55,7 +55,6 @@ battery_path = NodePath("Site/Battery")
 solar_producer_path = NodePath("SolarProducer")
 sun_path = NodePath("Site/Sun")
 city_root_path = NodePath("Site/City")
-give_back_text = "The sun has gone. Hold your hand on the battery to give the power back."
 give_back_audio = &"instruction_battery_give_back"
 
 [node name="Stage" parent="." instance=ExtResource("p_stage")]

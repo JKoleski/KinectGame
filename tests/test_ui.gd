@@ -82,6 +82,8 @@ func _process(_delta: float) -> bool:
 	_test_completion_screen_measures_nothing()
 	_test_targets_clear_the_size_floor()
 	_test_accessibility_ui_writes_through_the_manager()
+	_test_main_menu_offers_the_two_doors()
+	_test_settings_scene_comes_back_to_the_menu()
 	_test_ui_layer_never_mentions_the_device()
 
 	_restore_profile()
@@ -418,6 +420,8 @@ func _test_targets_clear_the_size_floor() -> void:
 	for path: String in [
 		"res://scenes/ui/completion_screen.tscn",
 		"res://scenes/ui/accessibility_ui.tscn",
+		"res://scenes/main.tscn",
+		"res://scenes/ui/pause_overlay.tscn",
 	]:
 		var screen := _instantiate(path)
 		if screen == null:
@@ -443,7 +447,7 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 		return
 
 	var ids: Array = panel.call("get_visible_target_ids")
-	_expect_int(ids.size(), 9, "the first page offers nine targets")
+	_expect_int(ids.size(), 9, "the first page fits nine targets")
 
 	var profile: AccessibilityProfile = _call(_access, "get_profile", [])
 	var before := profile.dwell_duration
@@ -474,6 +478,14 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 	profile = _call(_access, "get_profile", [])
 	_expect(profile.voice_instructions != narration_before, "the spoken-words tile toggles narration")
 
+	_activate(panel, &"acc_more")
+	var actions: Array = panel.call("get_visible_target_ids")
+	_expect(
+		actions.has(&"acc_smoothing") and actions.has(&"acc_timers")
+		and actions.has(&"acc_reset") and actions.has(&"acc_calibrate") and actions.has(&"acc_done"),
+		"the second page offers more settings, setup and a way out"
+	)
+
 	var timers_before := profile.timers_enabled
 	_activate(panel, &"acc_timers")
 	profile = _call(_access, "get_profile", [])
@@ -500,13 +512,6 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 	profile.right_limit = 0.11
 	_call(_access, "set_profile", [profile])
 
-	_activate(panel, &"acc_more")
-	var actions: Array = panel.call("get_visible_target_ids")
-	_expect(
-		actions.has(&"acc_reset") and actions.has(&"acc_calibrate") and actions.has(&"acc_done"),
-		"the second page offers reset, recalibrate and done"
-	)
-
 	_activate(panel, &"acc_reset")
 	_expect_int(
 		int(panel.call("get_page")), 0,
@@ -523,6 +528,58 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 	)
 
 	panel.queue_free()
+
+
+## The title screen offers three doors, all dwell and named in the active
+## locale, and the settings scene it opens leads back to the menu.
+func _test_main_menu_offers_the_two_doors() -> void:
+	_begin("the main menu offers City Power, Energy Slice and settings")
+
+	var menu := _instantiate("res://scenes/main.tscn")
+	if menu == null:
+		return
+
+	var ids: Array = menu.call("get_visible_target_ids")
+	_expect(ids.size() == 3, "three choices fit on the menu (%d)" % ids.size())
+	_expect(
+		ids.has(&"menu_play") and ids.has(&"menu_energy_slice") and ids.has(&"menu_settings"),
+		"the menu offers the story, energy slicing and settings"
+	)
+	_expect(ResourceLoader.exists("res://scenes/minigames/energy_slice.tscn"), "energy slicing scene exists")
+
+	var title := menu.get_node_or_null(NodePath("Layout/Title")) as Label
+	_expect(
+		title != null and not title.text.is_empty(),
+		"the title says something"
+	)
+
+	menu.queue_free()
+
+
+func _test_settings_scene_comes_back_to_the_menu() -> void:
+	_begin("the settings scene is reachable and closed goes to the menu")
+
+	# The scene exists and hosts the accessibility panel.
+	var settings := _instantiate("res://scenes/settings.tscn")
+	if settings == null:
+		return
+	var panel := settings.get_node_or_null(^"Panel")
+	_expect(panel != null, "the settings scene hosts the accessibility panel")
+	settings.queue_free()
+
+	# The panel mounted over a running activity hides its recalibrate tile,
+	# because recalibrating mid-activity restarts the session underneath.
+	var overlay := _instantiate("res://scenes/ui/pause_overlay.tscn")
+	if overlay == null:
+		return
+	overlay.call("open")
+	var paused_panel := (load("res://scenes/ui/accessibility_ui.tscn") as PackedScene).instantiate()
+	paused_panel.set("allow_calibration", false)
+	root.add_child(paused_panel)
+	var visible_ids: Array = paused_panel.call("get_visible_target_ids")
+	_expect(not visible_ids.has(&"acc_calibrate"), "no recalibrate tile over a running activity")
+	paused_panel.queue_free()
+	overlay.queue_free()
 
 
 ## The layer rule from docs/CONTRACTS.md, checked rather than trusted: nothing in

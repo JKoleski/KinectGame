@@ -5,7 +5,8 @@ Designed first for people with intellectual disabilities, limited range of
 movement, seated play, and one-arm play. Accessibility is the design, not a
 settings menu bolted on at the end.
 
-Engine: **Godot 4.7.2**, GDScript, **3D**.
+Engine: **Godot 4.7.2**, GDScript. The City Power story uses 3D; the optional
+Energy Slice scene uses a 2D playfield.
 
 Read `CONTRACTS.md` before writing any code. Read `PROTOCOL.md` before touching
 anything under `input/adapters/` or `bridge/`.
@@ -14,7 +15,7 @@ anything under `input/adapters/` or `bridge/`.
 
 The project was first scaffolded in 2D with generated sprites, then moved to 3D
 with Kenney models. The move touched the presentation and world layers and
-nothing below them: `input/`, all six autoloads, the accessibility profile, the
+nothing below them: `input/`, all seven autoloads, the accessibility profile, the
 minigame definitions and the entire `bridge/` tree were not edited at all. They
 speak in metres and a normalized 0..1 hand position, which has no dimension.
 
@@ -45,7 +46,7 @@ a Kinect is a bug.
 
 ```
 /autoload      GameManager InputManager AudioManager SceneManager
-               AccessibilityManager SaveManager
+               AccessibilityManager SaveManager LocalizationManager
 /input
   /adapters    input_adapter.gd kinect_bridge_adapter.gd
                kinect_v1_adapter.gd kinect_v2_adapter.gd mouse_keyboard_adapter.gd
@@ -61,11 +62,13 @@ a Kinect is a bug.
   /wind        wind_alignment_controller.gd wind_obstruction_controller.gd
   /battery     battery_storage_controller.gd
   /smart_city  smart_lighting_controller.gd
+  /energy_slice energy_slice.gd energy_slice_rules.gd
 /world         city_controller.gd energy_network.gd renewable_site.gd
                city_building.gd day_night_controller.gd
 /ui            cursor dwell_progress instruction_panel energy_meter
                accessibility_ui completion_screen calibration_ui
 /data          *.gd resource scripts + *.tres minigame definitions
+/locales       en.json (authoritative) plus one complete locale per language
 /scenes        main.tscn city.tscn calibration.tscn minigames/*.tscn ui/*.tscn
 /assets
   /models      Kenney GLBs by pack, each with its own Textures/colormap.png
@@ -78,7 +81,8 @@ a Kinect is a bug.
 
 ## Interaction vocabulary
 
-Four gestures for the entire game. Nothing else is ever required.
+The City Power story uses four gestures. Energy Slice adds a continuous
+one-hand sweep through a moving target.
 
 1. **Small hand movement left/right** — rotate and aim. Solar panels, wind turbines.
 2. **Small swipe left/right** — push things away. Hydro debris, clouds.
@@ -87,7 +91,8 @@ Four gestures for the entire game. Nothing else is ever required.
 
 No grabbing, no closed hand, no both arms, no crouching, no jumping, no reaching.
 Hand open/closed is Kinect v2 only with no v1 equivalent, so it is absent from the
-protocol entirely and dwell does its job everywhere.
+protocol entirely and dwell does its job everywhere. The standalone Energy
+Slice game uses score and lives; those rules do not affect the story session.
 
 ## Session script
 
@@ -110,6 +115,35 @@ player between activities; the player never navigates a menu to get anywhere.
 Steps 3 and 5 share a scene and differ only by their `MinigameDefinition`: the
 first lets the clouds be swept away, the second does not and routes the player to
 the battery. That difference is data, not a second controller.
+
+## Localization
+
+Every string the player can read lives in `locales/<code>.json`, nested by
+domain (`ui`, `gameplay.<site>`, `calibration`, `completion`) and flattened to
+dot keys once at load. Components and minigames ask `LocalizationManager` for
+a key and never hold a sentence; no minigame hardcodes a player-visible
+string. Resolution is active locale -> English -> the key itself, per key, so
+a half-finished translation still shows real words everywhere, and the
+completion screen, the calibration screen, the settings panel and the boot
+screen all follow the chosen language with no per-screen work.
+
+The locale is chosen at boot: the value saved in `profile.cfg` wins, then
+Brazilian Portuguese is used by default. The settings panel's language tile
+cycles the shipped locales and saves the choice through
+`set_locale` straight back to disk; it names each language in that language's
+own words, so the switcher is findable no matter which language is active.
+Narration follows the same tables, and the TTS voice is picked per line to
+match the locale that served the words, so an English fallback line is read
+by an English voice.
+
+What stays English on purpose: the F1 debug overlay, the developer-facing
+"scene not built yet" notice, which names internal ids and paths, and the
+`title` field in each `data/minigames/*.tres`, which only reaches the screen
+if a localization key has no words in any locale.
+
+One font caveat before more languages ship: the default Godot font covers
+Latin, Cyrillic and Greek. Locales needing CJK or right-to-left scripts need
+a font addition (and an `ASSETS.md` entry) first.
 
 ## Progression and scoring
 

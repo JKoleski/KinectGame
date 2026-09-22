@@ -21,7 +21,9 @@ const TEXTURE_OFF: Texture2D = preload("res://assets/ui/symbols/energy_bolt_off.
 @export var title_label_path: NodePath
 
 @export var pip_size: Vector2 = Vector2(96.0, 96.0)
-@export var title_text: String = "City power"
+## Localization key for the title. A label key, not a sentence: the words live
+## in locales/<locale>.json.
+@export var title_key: String = "ui.energy_meter.title"
 
 var _pips: Array[TextureRect] = []
 var _container: Container
@@ -37,8 +39,8 @@ func _ready() -> void:
 	_count_label = get_node_or_null(count_label_path) as Label
 	_title_label = get_node_or_null(title_label_path) as Label
 
-	if _title_label != null:
-		_title_label.text = title_text
+	if _title_label != null and not title_key.is_empty():
+		_title_label.text = LocalizationManager.text(title_key)
 
 	_build_pips()
 	GameManager.city_energy_changed.connect(_on_city_energy_changed)
@@ -84,7 +86,7 @@ func _set_lit(lit: int) -> void:
 		pip.modulate.a = 1.0 if on else 0.75
 
 	if _count_label != null:
-		_count_label.text = "%d of %d" % [lit, PIP_COUNT]
+		_count_label.text = LocalizationManager.text(&"ui.count") % [lit, PIP_COUNT]
 
 
 func _build_pips() -> void:

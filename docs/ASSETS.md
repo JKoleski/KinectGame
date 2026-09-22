@@ -35,9 +35,70 @@ uses the original outer and inner contours with an even-odd fill rule, removing
 the source artwork's solid interior. Its viewport is 128 by 120 with a 64 by 60
 viewBox. A filled star and a hollow star remain different shapes, and the
 completion screen retains its written star count.
+Energy Slice uses the same Kenney filled star as each life icon. Its oil,
+gas, coal, water, wind, and solar target symbols are drawn in
+`minigames/energy_slice/energy_slice.gd`; each target also has a text label.
 
 `assets/ui/kenney/LICENSE-cursor.txt` and `LICENSE-ui.txt` accompany the runtime
 copies. Kenney does not require attribution, but this log records the source.
+
+## Audio
+
+The game has sound effects for every cue and speaks every instruction. There
+are no music files and no code calls `AudioManager.play_music`.
+
+### Sound effects
+
+`AudioManager` resolves semantic ids against `assets/audio/sfx/`, so each file
+name is the id callers use. Eleven ids are referenced by code and all eleven
+have files.
+
+| File | Plays when | Source | Licence |
+| --- | --- | --- | --- |
+| `confirm.ogg` | A dwell completes (selection confirmed) | Kenney UI Pack 2.0, `Sounds/tap-a.ogg`, copied from `assets/kenney/ui-pack/` | CC0 |
+| `lights_off.ogg` | The smart-lighting switch turns the lamps off | Kenney UI Pack 2.0, `Sounds/switch-a.ogg`, copied from `assets/kenney/ui-pack/` | CC0 |
+| `minigame_success.wav` | An activity finishes | procedural via `tools/build_audio.py` | project-owned |
+| `debris_cleared.wav` | One log leaves the hydro tailrace | procedural via `tools/build_audio.py` | project-owned |
+| `water_flowing.wav` | The river starts through the turbine | procedural via `tools/build_audio.py` | project-owned |
+| `cloud_cleared.wav` | A cloud is swept off the panel | procedural via `tools/build_audio.py` | project-owned |
+| `solar_aligned.wav` | The panel locks onto the sun | procedural via `tools/build_audio.py` | project-owned |
+| `wind_aligned.wav` | The rotor catches the wind | procedural via `tools/build_audio.py` | project-owned |
+| `branch_cleared.wav` | The branch leaves the turbine blades | procedural via `tools/build_audio.py` | project-owned |
+| `battery_charging.wav` | Surplus power goes into the battery | procedural via `tools/build_audio.py` | project-owned |
+| `battery_discharging.wav` | The battery hands power back | procedural via `tools/build_audio.py` | project-owned |
+
+`tools/build_audio.py` generates the nine WAVs with the Python standard
+library only (44100 Hz, 16-bit, mono, fixed seeds). Rebuild with
+`python tools/build_audio.py`; a rebuild is byte-identical. Every sound uses a
+soft raised-cosine attack and release and peaks near 0.45, because a click or
+a pop is worse than no sound at all for players who startle easily.
+
+**`water_flowing.wav` is loop-ready content played one-shot.** Its last 0.12 s
+are crossfaded into its first 0.12 s, so the wrap point is sample-continuous
+and the file loops with no seam. The import leaves `edit/loop_mode` on its
+default (detect from WAV, no loop metadata), which is deliberate:
+`AudioManager.play_sfx` has no stop path, a looping stream never emits
+`finished`, so an import-time loop would pin one of the six SFX voices forever
+and double the river on a second visit. If an ambient loop with a stop path is
+ever built, setting `edit/loop_mode=2` (Forward) in the `.import` file is the
+whole change, and `tests/test_audio.gd` will fail until it is made
+deliberately.
+
+### Narration
+
+There are no narration recordings yet. When a narration id has no file,
+`AudioManager` speaks the sentence in `data/narration_texts.gd` through the
+system's text-to-speech voice, so the game talks out of the box on Windows,
+macOS and most desktop Linux. Where no TTS exists (headless, or a machine with
+no voice) the queue treats the line as said and moves on; nothing stalls.
+
+To replace the synthesized voice, drop a recording at
+`assets/audio/narration/<id>.ogg` (or `.wav`, `.mp3`), named after the id
+exactly, for example `assets/audio/narration/instruction_solar_clouds.ogg`.
+Recordings always win over TTS and need no code change. The words the TTS
+voice reads are in `data/narration_texts.gd`; `tests/test_audio.gd` fails if
+they drift from the `.tres` instruction/completion texts, the scene prompt
+texts or the calibration prompts.
 
 ### Semantic symbols and progress
 

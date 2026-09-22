@@ -19,7 +19,8 @@ extends MinigameController
 ## What the player is asked once the battery is full. It belongs to this scene
 ## rather than to the definition, because the definition holds the one
 ## instruction the activity opens with and every other activity has exactly one.
-@export_multiline var give_back_text: String = ""
+## The words come from the locale files via the narration id below, so what is
+## spoken and what is shown cannot drift apart.
 @export var give_back_audio: StringName = &""
 
 var _battery: Node3D = null
@@ -82,9 +83,16 @@ func _on_full() -> void:
 	set_process(false)
 	complete_objective()
 	_sun_goes_down()
-	if not give_back_text.strip_edges().is_empty():
-		instruct(give_back_text, give_back_audio)
+	_ask_give_back()
 	_point(true)
+
+
+## Shows and speaks the give-back prompt: one narration id, one localization
+## key, so the ear and the eye always get the same sentence.
+func _ask_give_back() -> void:
+	var key := NarrationTexts.key_for(give_back_audio)
+	if not key.is_empty() and LocalizationManager.has(key):
+		instruct(LocalizationManager.text(key), give_back_audio)
 
 
 func _give_back() -> void:

@@ -15,6 +15,9 @@ signal scene_unavailable(id: StringName, path: String)
 const CALIBRATION_SCENE: String = "res://scenes/calibration.tscn"
 const CITY_SCENE: String = "res://scenes/city.tscn"
 const COMPLETION_SCENE: String = "res://scenes/completion.tscn"
+const MENU_SCENE: String = "res://scenes/main.tscn"
+const SETTINGS_SCENE: String = "res://scenes/settings.tscn"
+const ENERGY_SLICE_SCENE: String = "res://scenes/minigames/energy_slice.tscn"
 const MINIGAME_SCENE_DIRECTORY: String = "res://scenes/minigames/"
 
 ## Explicit id to path overrides, for scenes that do not follow the convention.
@@ -40,6 +43,19 @@ func return_to_city() -> void:
 
 func open_calibration() -> void:
 	_go(&"calibration", _registered.get(&"calibration", CALIBRATION_SCENE))
+
+
+func open_menu() -> void:
+	_go(&"menu", _registered.get(&"menu", MENU_SCENE))
+
+
+func open_settings() -> void:
+	_go(&"settings", _registered.get(&"settings", SETTINGS_SCENE))
+
+
+## A standalone menu activity. It does not require a saved reach profile.
+func open_energy_slice() -> void:
+	_go(&"energy_slice", _registered.get(&"energy_slice", ENERGY_SLICE_SCENE))
 
 
 func open_completion() -> void:

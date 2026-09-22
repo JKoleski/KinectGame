@@ -16,47 +16,49 @@ signal site_restored(site_id: StringName)
 signal session_complete(summary: Dictionary)
 
 ## The scripted session from docs/ARCHITECTURE.md. Step 0 is calibration and the
-## last step is the completion screen, so neither appears here.
+## last step is the completion screen, so neither appears here. "concept" is an
+## id, not a sentence: the completion screen reads its words from
+## completion.concepts.<id> in the locale files.
 const SESSION: Array[Dictionary] = [
 	{
 		"id": &"hydro_blockage",
 		"site": &"hydro",
-		"concept": "flowing water turns turbines",
+		"concept": &"flowing_water_turns_turbines",
 	},
 	{
 		"id": &"solar_alignment",
 		"site": &"solar",
-		"concept": "panels facing the sun make more power",
+		"concept": &"panels_facing_the_sun_make_power",
 	},
 	{
 		"id": &"solar_clouds",
 		"site": &"solar",
-		"concept": "clouds cut solar output",
+		"concept": &"clouds_cut_solar_output",
 	},
 	{
 		"id": &"battery_storage",
 		"site": &"battery",
-		"concept": "surplus power can be stored",
+		"concept": &"surplus_power_can_be_stored",
 	},
 	{
 		"id": &"solar_clouds_battery",
 		"site": &"solar",
-		"concept": "when the sun goes, storage covers the gap",
+		"concept": &"storage_covers_the_gap",
 	},
 	{
 		"id": &"wind_alignment",
 		"site": &"wind",
-		"concept": "turbines face the wind",
+		"concept": &"turbines_face_the_wind",
 	},
 	{
 		"id": &"wind_obstruction",
 		"site": &"wind",
-		"concept": "maintenance keeps generation up",
+		"concept": &"maintenance_keeps_generation_up",
 	},
 	{
 		"id": &"smart_lighting",
 		"site": &"smart_city",
-		"concept": "automation avoids waste",
+		"concept": &"automation_avoids_waste",
 	},
 ]
 
@@ -66,15 +68,45 @@ var _completed: Array[StringName] = []
 var _restored_sites: Dictionary = {}
 var _city_energy: float = 0.0
 var _running: bool = false
+## Which day of the run this is. Day one is the scripted introduction; every
+## day after adds more to do and a fresh wind. It exists so that finishing the
+## session is the start of something rather than the end of the game.
+var _day: int = 1
+## Minigame id -> how well the player did it, 0..1. The activities that have a
+## notion of quality report it; the ones that do not count as 1.0, because a
+## swipe cleared is a swipe cleared. Never a measurement of the body: how
+## near the aim came to the target, not how fast or how precisely it moved.
+var _qualities: Dictionary = {}
 
 
+## Day one, from the top. The menu's Play and the calibration hand-off both
+## land here.
 func start_session() -> void:
+	start_day(1)
+
+
+## A specific day, from the top. Days beyond the first ask a little more of
+## the player: more debris, more clouds, wind from further round.
+func start_day(day: int) -> void:
+	_day = maxi(1, day)
 	_step = -1
 	_completed.clear()
 	_restored_sites.clear()
+	_qualities.clear()
 	_running = true
 	_set_city_energy(0.0)
 	advance()
+
+
+## The next day of the same run, offered by the completion screen.
+func start_next_day() -> void:
+	start_day(_day + 1)
+
+
+## The player left for the menu. Nothing is judged and nothing is kept
+## running; the next Play starts day one fresh.
+func abandon_session() -> void:
+	_running = false
 
 
 ## Opens the next scripted step, or finishes the session when the script runs out.
@@ -114,11 +146,41 @@ func get_city_energy() -> float:
 	return _city_energy
 
 
-## Stars measure how much of the session the player went through, never how well
-## they moved. Nothing about speed, accuracy or range feeds this.
+## An activity reports how well it went, 0..1. The first report wins, so a
+## controller that reports twice cannot inflate the average. Activities that
+## report nothing are recorded as 1.0 when they complete.
+func report_quality(id: StringName, quality: float) -> void:
+	if String(id).is_empty() or _qualities.has(id):
+		return
+	_qualities[id] = clampf(quality, 0.0, 1.0)
+
+
+## The mean quality over the completed activities, with every unreported one
+## counting as 1.0. One decimal place, so the average cannot twitch.
+func get_average_quality() -> float:
+	if _completed.is_empty():
+		return 1.0
+	var total := 0.0
+	for id: StringName in _completed:
+		total += float(_qualities.get(id, 1.0))
+	var mean := total / float(_completed.size())
+	return roundf(mean * 10.0) / 10.0
+
+
+## Which day of the run is playing. Activities read this to scale what they
+## ask for; nothing else needs to know.
+func get_current_day() -> int:
+	return _day
+
+
+## Stars measure two things the player controls, and neither is their body:
+## how far through the session they went, and how well the city ended up
+## running. Quality is about aim, never about speed: how near the turbines
+## ended up pointing into the wind, not how quickly anyone moved.
 func get_stars() -> int:
 	var done := _completed.size()
-	return 1 + int(done >= 3) + int(done >= 6)
+	var quality := get_average_quality()
+	return 1 + int(done >= 3 and quality >= 0.75) + int(done >= 6 and quality >= 0.92)
 
 
 func get_summary() -> Dictionary:
@@ -142,6 +204,7 @@ func get_summary() -> Dictionary:
 		"stars": get_stars(),
 		"completed": _completed.duplicate(),
 		"total_steps": SESSION.size(),
+		"day": _day,
 	}
 
 
@@ -202,6 +265,7 @@ func _set_city_energy(value: float) -> void:
 func _finish_session() -> void:
 	_running = false
 	_step = SESSION.size()
+	SaveManager.record_reached_day(_day)
 	var summary := get_summary()
 	session_complete.emit(summary)
 	SceneManager.open_completion()

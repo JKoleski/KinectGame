@@ -1,0 +1,19 @@
+; The settings screen. The accessibility panel is self-contained (background,
+; tiles, cursor), so this scene is the panel plus the way back to the menu.
+; See ui/settings_host.gd.
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://ui/settings_host.gd" id="1_host"]
+[ext_resource type="PackedScene" path="res://scenes/ui/accessibility_ui.tscn" id="2_panel"]
+
+[node name="Settings" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1_host")
+
+[node name="Panel" parent="." instance=ExtResource("2_panel")]

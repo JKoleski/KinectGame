@@ -5,8 +5,8 @@ blocked, panels point the wrong way, clouds roll in, a branch jams a turbine. Yo
 fix them with small hand movements, and the lights come back on.
 
 Built for players with intellectual disabilities, limited range of movement,
-seated play, and one-arm play. There are no lives, no timers by default, no game
-over, and nothing is scored on how fast or how precisely you move.
+seated play, and one-arm play. The City Power story has no lives, no timers by
+default, and no game over. The optional Energy Slice game has a score and lives.
 
 ## Requirements
 
@@ -24,6 +24,14 @@ godot --path .
 With no Kinect connected, the mouse/keyboard adapter takes over automatically.
 Move the mouse to move the hand cursor, hold it still to dwell-select, and press
 `A`/`D` or the arrow keys to swipe. `F1` opens the input debug overlay.
+
+The main menu offers the City Power story, Energy Slice, and Settings. In Energy
+Slice, sweep one hand through oil, gas, and coal. Leave water, wind, and solar
+targets alone. A missed fossil target or a cut renewable target costs one of
+three lives. Correct cuts in a short sequence build a score combo, and twelve
+correct cuts restore one missing life. Targets arrive faster as the run goes
+on. With a mouse, drag across a target to cut it. The game has pause, retry,
+and main-menu controls.
 
 To test with a simulated sensor, start the simulator bridge first:
 
@@ -68,6 +76,46 @@ game as someone who can move eighty. The measurement is taken relative to your
 own shoulders, so it does not matter where you sit, how tall you are, or which
 Kinect generation is watching.
 
+Each step shows its number. After you hold still at one edge, the next step
+waits until you move your hand toward the new edge. Keeping your hand at the
+old edge cannot record the next limit.
+
+## Sound and voice
+
+The game makes sounds for every cue and speaks every instruction. When no
+recorded voice file exists for a line, it is read aloud by your operating
+system's built-in text-to-speech voice, chosen to match the line's language
+where the system offers one, so the game talks out of the box on Windows,
+macOS and most desktop Linux. To use a human recording instead, drop
+a file named after the line's id (for example
+`assets/audio/narration/instruction_solar_clouds.ogg`) into
+`assets/audio/narration/` and it replaces the synthesized voice for that line,
+no code needed. The full list of sound files and their sources is in
+`docs/ASSETS.md`.
+
+## Languages
+
+The game ships in English, German and Brazilian Portuguese. Every word on
+screen and every spoken line comes from a JSON file in `locales/` (`en.json`
+is the authoritative set, `de.json` and `pt-br.json` the same keys in German
+and Brazilian Portuguese). To add a language, copy `en.json`,
+translate the values, keep every key, and save it as
+`locales/<code>.json` — the game picks the file up by its name, and the
+key-set equality between locales is enforced by `tests/test_localization.gd`.
+
+A key missing from the chosen language falls back to the English value for
+that same key, so a partly translated file still shows real words everywhere.
+A key missing from every file shows the key itself and is logged once.
+
+You change language on the settings screen: hold your hand on the language
+tile and it cycles through the shipped languages, and the choice is saved
+immediately. It is stored in your save file (`user://profile.cfg`, section
+`profile`, key `locale`). The tile names every language in that language's
+own words, so it is findable no matter which language is currently active.
+With nothing saved, the game starts in Brazilian Portuguese. Locales needing
+CJK or right-to-left scripts need a font addition first; see
+`docs/ARCHITECTURE.md`.
+
 ## Interaction vocabulary
 
 Four gestures, reused everywhere, nothing else:
@@ -80,3 +128,4 @@ Four gestures, reused everywhere, nothing else:
 Either hand works. Nothing asks you to grab, close your hand, raise both arms,
 crouch, or reach. Hand open/closed detection is Kinect v2 only and has no v1
 equivalent, so it is absent from the design entirely and dwell does that job.
+Energy Slice also uses a continuous one-hand sweep through a target.

@@ -1,11 +1,12 @@
-## Three logs in the tailrace, one swipe each.
+## Three logs in the tailrace on day one, one more for every day after, up to
+## six. One swipe each.
 ##
 ## The controller does not move anything, does not time anything and does not
 ## know what a swipe is. [MovableTarget] guarantees that every push travels the
 ## same fixed distance however the player moved, [SwipeReceiver] turns the
 ## game's swipe into a local signal, and [CompletionTrigger] in the base counts.
-## What is left here is: point at the piece that is current, and turn the river
-## on when the last one has gone.
+## What is left here is: decide how many pieces today wants, point at the piece
+## that is current, and turn the river on when the last one has gone.
 ##
 ## Only the current piece's receiver is enabled. A receiver is not positional, so
 ## three enabled receivers would all fire on one swipe. That is also the
@@ -18,7 +19,13 @@ extends MinigameController
 @export var producer_path: NodePath
 @export var city_root_path: NodePath
 
+## Pieces on the table for a given day: three on day one, one more per day,
+## capped by however many the scene provides.
+static func pieces_for_day(day: int, available: int) -> int:
+	return mini(available, 3 + maxi(0, day - 1))
+
 var _pieces: Array[Node3D] = []
+var _active: int = 0
 var _index: int = 0
 
 
@@ -30,6 +37,13 @@ func _on_intro() -> void:
 		_pieces.append(piece)
 		_movable(piece).departed.connect(_on_piece_gone)
 		_swipe(piece).swiped.connect(_on_swiped)
+
+	# Day one is three pieces and the tutorial pacing the session was built
+	# around; later days ask for more without asking for anything new.
+	_active = pieces_for_day(GameManager.get_current_day(), _pieces.size())
+	set_required_actions(_active)
+	for i in _pieces.size():
+		_pieces[i].visible = i < _active
 
 
 func _on_activate() -> void:
@@ -69,6 +83,8 @@ func _on_success() -> void:
 
 
 func _current() -> Node3D:
+	if _index >= _active:
+		return null
 	return _pieces[_index] if _index < _pieces.size() else null
 
 
@@ -76,7 +92,7 @@ func _current() -> Node3D:
 ## player can see what is still to do without being asked to choose.
 func _point_at_current() -> void:
 	for i in _pieces.size():
-		var live := i == _index and is_input_enabled()
+		var live := i == _index and i < _active and is_input_enabled()
 		_swipe(_pieces[i]).enabled = live
 		point_at(_highlight(_pieces[i]), live)
 

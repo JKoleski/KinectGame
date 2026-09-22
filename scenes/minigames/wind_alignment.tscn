@@ -1,24 +1,25 @@
-; Wind farm, turbines turned into the wind by moving a hand left and right.
+; Wind farm: three turbines, each turned into the wind by moving a hand.
 ;
-; Same component as the solar farm: RotatableTarget owns the yaw, and neither
-; this scene nor its controller writes a rotation. What the score is spent on is
-; the difference. Here it sets the EnergyProducer's efficiency, and the three
-; TurbineAnimation nodes read that producer, so the blades physically speed up
-; as the aim improves. The player is told "turn the blades into the wind" and
-; sees the blades answer.
+; One RotatableTarget and one Highlightable per turbine (the controller walks
+; them in order), and one WindIndicator whose arrow and streamers show the
+; downwind heading the turbines must aim against. The wind heading is chosen
+; by the controller per day, and the arrow is driven from the chosen target,
+; so the two can never disagree the way the old decorative arrow did.
 ;
-; The wind direction is a flat arrow painted on the ground rather than a
-; billboard. A billboard always faces the camera, so it cannot point anywhere;
-; a quad lying in the XZ plane under a 27 degree camera reads as a direction.
-[gd_scene load_steps=17 format=3]
+; turbine_face_offset_degrees squares the arrow with the windmill model's own
+; zero-facing; -10 keeps the relationship the old scene's arrow had, so what
+; read as "into the wind" before still does.
+[gd_scene load_steps=19 format=3]
 
 [ext_resource type="Script" path="res://minigames/wind/wind_alignment_controller.gd" id="s_controller"]
 [ext_resource type="Resource" path="res://data/minigames/wind_alignment.tres" id="r_definition"]
 [ext_resource type="PackedScene" path="res://scenes/minigames/stage.tscn" id="p_stage"]
 [ext_resource type="Script" path="res://components/rotatable_target.gd" id="s_rotatable"]
 [ext_resource type="Script" path="res://components/energy_producer.gd" id="s_producer"]
+[ext_resource type="Script" path="res://components/highlightable.gd" id="s_highlightable"]
 [ext_resource type="Script" path="res://world/turbine_animation.gd" id="s_turbine"]
 [ext_resource type="Script" path="res://world/model_row.gd" id="s_model_row"]
+[ext_resource type="Script" path="res://world/wind_indicator.gd" id="s_wind"]
 [ext_resource type="PackedScene" path="res://assets/models/industrial/windmill.glb" id="m_windmill"]
 [ext_resource type="PackedScene" path="res://assets/models/nature/grass.glb" id="m_grass"]
 [ext_resource type="PackedScene" path="res://assets/models/nature/plant_bushSmall.glb" id="m_bush"]
@@ -27,7 +28,7 @@
 [ext_resource type="Texture2D" path="res://assets/ui/symbols/energy_bolt_on.svg" id="t_bolt"]
 
 [sub_resource type="PlaneMesh" id="mesh_arrow"]
-size = Vector2(11, 5.5)
+size = Vector2(12, 6)
 
 [sub_resource type="StandardMaterial3D" id="mat_arrow"]
 transparency = 1
@@ -35,14 +36,30 @@ shading_mode = 0
 albedo_texture = ExtResource("t_arrow")
 texture_filter = 0
 
+[sub_resource type="TorusMesh" id="mesh_halo"]
+inner_radius = 0.86
+outer_radius = 1.0
+rings = 8
+ring_segments = 40
+
+[sub_resource type="StandardMaterial3D" id="mat_halo"]
+albedo_color = Color(0.498039, 0.890196, 0.941176, 1)
+shading_mode = 0
+emission_enabled = true
+emission = Color(0.498039, 0.890196, 0.941176, 1)
+emission_energy_multiplier = 1.4
+
 [node name="WindAlignment" type="Node3D"]
 script = ExtResource("s_controller")
 definition = ExtResource("r_definition")
 success_hold = 3.2
-rotatable_path = NodePath("Rotatable")
+rotatable_paths = Array[NodePath]([NodePath("Rotatable0"), NodePath("Rotatable1"), NodePath("Rotatable2")])
+highlight_paths = Array[NodePath]([NodePath("Highlight0"), NodePath("Highlight1"), NodePath("Highlight2")])
+indicator_path = NodePath("Wind")
 producer_path = NodePath("Producer")
 output_glow_path = NodePath("Site/OutputGlow")
-align_hold = 0.9
+turbine_face_offset_degrees = -10.0
+align_hold = 1.1
 
 [node name="Stage" parent="." instance=ExtResource("p_stage")]
 
@@ -52,14 +69,58 @@ source_kind = &"wind"
 maximum_output = 50.0
 active = true
 
-[node name="Rotatable" type="Node" parent="."]
+[node name="Rotatable0" type="Node" parent="."]
 script = ExtResource("s_rotatable")
-visual_path = NodePath("../Site/Turbines")
+visual_path = NodePath("../Site/Turbines/Turbine0")
 min_angle = -75.0
 max_angle = 75.0
-target_angle = -40.0
-success_tolerance = 22.0
+target_angle = 0.0
+success_tolerance = 15.0
 input_sensitivity = 1.0
+
+[node name="Rotatable1" type="Node" parent="."]
+script = ExtResource("s_rotatable")
+visual_path = NodePath("../Site/Turbines/Turbine1")
+min_angle = -75.0
+max_angle = 75.0
+target_angle = 0.0
+success_tolerance = 15.0
+input_sensitivity = 1.0
+
+[node name="Rotatable2" type="Node" parent="."]
+script = ExtResource("s_rotatable")
+visual_path = NodePath("../Site/Turbines/Turbine2")
+min_angle = -75.0
+max_angle = 75.0
+target_angle = 0.0
+success_tolerance = 15.0
+input_sensitivity = 1.0
+
+[node name="Highlight0" type="Node" parent="."]
+script = ExtResource("s_highlightable")
+visual_path = NodePath("../Site/Turbines/Turbine0")
+halo_path = NodePath("../Site/Halos/Halo0")
+
+[node name="Highlight1" type="Node" parent="."]
+script = ExtResource("s_highlightable")
+visual_path = NodePath("../Site/Turbines/Turbine1")
+halo_path = NodePath("../Site/Halos/Halo1")
+
+[node name="Highlight2" type="Node" parent="."]
+script = ExtResource("s_highlightable")
+visual_path = NodePath("../Site/Turbines/Turbine2")
+halo_path = NodePath("../Site/Halos/Halo2")
+
+[node name="Wind" type="Node3D" parent="."]
+position = Vector3(0, 0.06, -2.5)
+script = ExtResource("s_wind")
+arrow_path = NodePath("../Site/WindArrow")
+streamer_count = 7
+drift_speed = 3.2
+drift_span = 22.0
+streamer_spread = 7.0
+streamer_size = 0.6
+streamer_height = 6.5
 
 [node name="Site" type="Node3D" parent="."]
 
@@ -79,10 +140,32 @@ position = Vector3(8, 0, 1.5)
 scale = Vector3(2.2, 2.2, 2.2)
 
 [node name="WindArrow" type="MeshInstance3D" parent="Site"]
-position = Vector3(0, 0.06, -2.5)
-rotation_degrees = Vector3(0, 130, 0)
+position = Vector3(0, 0.01, -2.5)
 mesh = SubResource("mesh_arrow")
 surface_material_override/0 = SubResource("mat_arrow")
+cast_shadow = 0
+
+[node name="Halos" type="Node3D" parent="Site"]
+
+[node name="Halo0" type="MeshInstance3D" parent="Site/Halos"]
+transform = Transform3D(3.4, 0, 0, 0, 3.4, 0, 0, 0, 3.4, -8, 0.05, -11.5)
+mesh = SubResource("mesh_halo")
+surface_material_override/0 = SubResource("mat_halo")
+visible = false
+cast_shadow = 0
+
+[node name="Halo1" type="MeshInstance3D" parent="Site/Halos"]
+transform = Transform3D(3.8, 0, 0, 0, 3.8, 0, 0, 0, 3.8, 0, 0.05, -14)
+mesh = SubResource("mesh_halo")
+surface_material_override/0 = SubResource("mat_halo")
+visible = false
+cast_shadow = 0
+
+[node name="Halo2" type="MeshInstance3D" parent="Site/Halos"]
+transform = Transform3D(3.3, 0, 0, 0, 3.3, 0, 0, 0, 3.3, 8, 0.05, -11.5)
+mesh = SubResource("mesh_halo")
+surface_material_override/0 = SubResource("mat_halo")
+visible = false
 cast_shadow = 0
 
 [node name="Ground" type="Node3D" parent="Site"]

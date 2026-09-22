@@ -36,6 +36,21 @@ city += ''.join(f'<rect x="{x}" y="{y}" width="9" height="11" rx="1" fill="{GOLD
 for name, body in [('solar',solar),('wind',wind),('hydro',hydro),('battery',battery),('city',city)]:
     save(f'symbols/icon_{name}.svg', badge(body))
 
+play = f'<path d="M42 26L102 64 42 102Z" fill="{GOLD}" stroke="{INK}" stroke-width="6" stroke-linejoin="round"/>'
+save('symbols/icon_play.svg', badge(play))
+
+# A gear drawn as eight thick spokes plus a ring, so it reads at small sizes.
+gear = ''.join(line(f'M64 20V44 M64 84V108 M20 64H44 M84 64H108 '
+                   f'M33 33L50 50 M78 78L95 95 M95 33L78 50 M50 78L33 95', INK, 12))
+gear += f'<circle cx="64" cy="64" r="26" fill="white" stroke="{INK}" stroke-width="8"/>'
+save('symbols/icon_settings.svg', badge(gear))
+
+pause = ''.join(line(f'M{44+i*26} 30V98', INK, 14) for i in range(2))
+save('symbols/icon_pause.svg', badge(pause))
+
+back = line('M28 64H96 M56 36L28 64 56 92', INK, 12)
+save('symbols/icon_back.svg', badge(back))
+
 for state in ['on','off']:
     body = f'<rect x="5" y="5" width="86" height="86" rx="20" fill="{INK}" stroke="white" stroke-width="5"/>'
     body += (f'<path d="M53 15L27 53H44L39 81 70 40H52Z" fill="{GOLD}"/>' if state=='on' else '<path d="M32 48H64" stroke="#c3d0d7" stroke-width="7" stroke-linecap="round"/>')

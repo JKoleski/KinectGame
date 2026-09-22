@@ -16,7 +16,13 @@ extends MinigameController
 @export var sun_path: NodePath
 @export var producer_path: NodePath
 
+## Clouds over the array for a given day: two on day one, one more per day,
+## capped by however many the scene provides.
+static func clouds_for_day(day: int, available: int) -> int:
+	return mini(available, 2 + maxi(0, day - 1))
+
 var _clouds: Array[Node3D] = []
+var _active: int = 0
 var _index: int = 0
 var _removable: bool = true
 var _battery: Node3D = null
@@ -34,6 +40,14 @@ func _on_intro() -> void:
 			_clouds.append(cloud)
 			(cloud.get_node(^"Movable") as MovableTarget).departed.connect(_on_cloud_gone)
 			(cloud.get_node(^"Swipe") as SwipeReceiver).swiped.connect(_on_swiped)
+
+	# Day one carries the two clouds the session was written around; later
+	# days crowd the sky a little more.
+	_active = clouds_for_day(GameManager.get_current_day(), _clouds.size())
+	for i in _clouds.size():
+		_clouds[i].visible = i < _active
+	if _removable:
+		set_required_actions(_active)
 
 	if _battery != null:
 		# The battery is only on screen in the variant that needs it. One task.
@@ -60,7 +74,7 @@ func _on_input_enabled(_enabled: bool) -> void:
 func _apply_variant() -> void:
 	var live := is_input_enabled()
 	for i in _clouds.size():
-		var current := _removable and live and i == _index
+		var current := _removable and live and i == _index and i < _active
 		(_clouds[i].get_node(^"Swipe") as SwipeReceiver).enabled = current
 		point_at(_clouds[i].get_node(^"Highlight") as Highlightable, current)
 	if _battery == null:
@@ -71,14 +85,14 @@ func _apply_variant() -> void:
 
 
 func _on_swiped(_direction: int) -> void:
-	if _index < _clouds.size():
+	if _index < _active:
 		(_clouds[_index].get_node(^"Movable") as MovableTarget).push(1)
 
 
 func _on_cloud_gone() -> void:
 	_index += 1
 	_apply_variant()
-	_show_sunlight(float(_index) / float(maxi(1, _clouds.size())))
+	_show_sunlight(float(_index) / float(maxi(1, _active)))
 	AudioManager.play_sfx(&"cloud_cleared")
 	complete_objective()
 

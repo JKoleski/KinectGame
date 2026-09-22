@@ -16,9 +16,14 @@ mouse_filter = 2
 script = ExtResource("1_completion")
 title_label_path = NodePath("Layout/Title")
 star_row_path = NodePath("Layout/Stars")
+day_label_path = NodePath("Layout/Day")
 systems_list_path = NodePath("Layout/Body/Systems")
 concepts_label_path = NodePath("Layout/Body/Concepts/Text")
-again_tile_path = NodePath("Again")
+heading_label_path = NodePath("Layout/Body/Concepts/Heading")
+again_tile_path = NodePath("Choices/Again")
+again_label_path = NodePath("Choices/Again/Label")
+menu_tile_path = NodePath("Choices/Menu")
+menu_label_path = NodePath("Choices/Menu/Label")
 
 [node name="Background" type="ColorRect" parent="."]
 layout_mode = 1
@@ -49,7 +54,7 @@ layout_mode = 2
 mouse_filter = 2
 theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_font_sizes/font_size = 88
-text = "YOU HELPED THE CITY"
+text = ""
 horizontal_alignment = 1
 autowrap_mode = 3
 
@@ -59,6 +64,15 @@ layout_mode = 2
 mouse_filter = 2
 alignment = 1
 theme_override_constants/separation = 28
+
+[node name="Day" type="Label" parent="Layout"]
+custom_minimum_size = Vector2(0, 46)
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 0.823529, 0.290196, 1)
+theme_override_font_sizes/font_size = 38
+text = ""
+horizontal_alignment = 1
 
 [node name="Body" type="HBoxContainer" parent="Layout"]
 layout_mode = 2
@@ -83,7 +97,7 @@ layout_mode = 2
 mouse_filter = 2
 theme_override_colors/font_color = Color(0.647059, 0.698039, 0.776471, 1)
 theme_override_font_sizes/font_size = 36
-text = "What you found out"
+text = ""
 
 [node name="Text" type="Label" parent="Layout/Body/Concepts"]
 layout_mode = 2
@@ -94,30 +108,55 @@ theme_override_font_sizes/font_size = 30
 text = ""
 autowrap_mode = 3
 
-[node name="Again" type="PanelContainer" parent="."]
-custom_minimum_size = Vector2(640, 280)
+[node name="Choices" type="HBoxContainer" parent="."]
 layout_mode = 1
 anchors_preset = 7
 anchor_left = 0.5
 anchor_top = 1.0
 anchor_right = 0.5
 anchor_bottom = 1.0
-offset_left = -320.0
+offset_left = -620.0
 offset_top = -330.0
-offset_right = 320.0
+offset_right = 620.0
 offset_bottom = -50.0
 grow_horizontal = 2
 grow_vertical = 0
 mouse_filter = 2
+theme_override_constants/separation = 60
+alignment = 1
+
+[node name="Again" type="PanelContainer" parent="Choices"]
+custom_minimum_size = Vector2(580, 280)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
 script = ExtResource("2_tile")
 target_id = &"completion_again"
 
-[node name="Label" type="Label" parent="Again"]
+[node name="Label" type="Label" parent="Choices/Again"]
 layout_mode = 2
 mouse_filter = 2
 theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_font_sizes/font_size = 56
-text = "Start again"
+text = ""
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="Menu" type="PanelContainer" parent="Choices"]
+custom_minimum_size = Vector2(580, 280)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+script = ExtResource("2_tile")
+target_id = &"completion_menu"
+
+[node name="Label" type="Label" parent="Choices/Menu"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 56
+text = ""
 horizontal_alignment = 1
 vertical_alignment = 1
 autowrap_mode = 3

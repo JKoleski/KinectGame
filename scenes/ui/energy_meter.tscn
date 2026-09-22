@@ -1,18 +1,24 @@
+; The city energy meter: five shape-coded pips and a count, top-right.
+;
+; Deliberately small. It says one thing (how much of the city has power) and
+; used to say it three ways at once in a box the size of a dinner plate; now
+; the pips carry the shape, the count carries the number, and the panel stays
+; out of the way of the world underneath.
 [gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://ui/energy_meter.gd" id="1_energy"]
 
 [sub_resource type="StyleBoxFlat" id="Style_meter"]
-bg_color = Color(0.055, 0.105, 0.145, 0.96)
-border_width_left = 3
-border_width_top = 3
-border_width_right = 3
-border_width_bottom = 3
-border_color = Color(0.75, 0.82, 0.86, 1)
-corner_radius_top_left = 22
-corner_radius_top_right = 22
-corner_radius_bottom_left = 22
-corner_radius_bottom_right = 22
+bg_color = Color(0.055, 0.105, 0.145, 0.82)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.75, 0.82, 0.86, 0.55)
+corner_radius_top_left = 18
+corner_radius_top_right = 18
+corner_radius_bottom_left = 18
+corner_radius_bottom_right = 18
 
 [node name="EnergyMeter" type="Control"]
 texture_filter = 2
@@ -26,17 +32,17 @@ mouse_filter = 2
 script = ExtResource("1_energy")
 pip_container_path = NodePath("Anchor/Pips")
 count_label_path = NodePath("Anchor/Count")
-title_label_path = NodePath("Anchor/Title")
+pip_size = Vector2(52, 52)
 
 [node name="Backing" type="Panel" parent="."]
 layout_mode = 1
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -650.0
-offset_top = 26.0
-offset_right = -34.0
-offset_bottom = 294.0
+offset_left = -376.0
+offset_top = 28.0
+offset_right = -32.0
+offset_bottom = 168.0
 grow_horizontal = 0
 mouse_filter = 2
 theme_override_styles/panel = SubResource("Style_meter")
@@ -46,33 +52,26 @@ layout_mode = 1
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -620.0
-offset_top = 48.0
-offset_right = -60.0
-offset_bottom = 280.0
+offset_left = -352.0
+offset_top = 44.0
+offset_right = -56.0
+offset_bottom = 152.0
 grow_horizontal = 0
 grow_vertical = 1
 mouse_filter = 2
-theme_override_constants/separation = 12
-
-[node name="Title" type="Label" parent="Anchor"]
-layout_mode = 2
-mouse_filter = 2
-theme_override_colors/font_color = Color(0.847059, 0.870588, 0.913725, 1)
-theme_override_font_sizes/font_size = 40
-text = "City power"
-horizontal_alignment = 2
+theme_override_constants/separation = 6
+alignment = 1
 
 [node name="Pips" type="HBoxContainer" parent="Anchor"]
 layout_mode = 2
 mouse_filter = 2
 alignment = 2
-theme_override_constants/separation = 16
+theme_override_constants/separation = 10
 
 [node name="Count" type="Label" parent="Anchor"]
 layout_mode = 2
 mouse_filter = 2
-theme_override_colors/font_color = Color(1, 0.823529, 0.290196, 1)
-theme_override_font_sizes/font_size = 36
-text = "0 of 5"
+theme_override_colors/font_color = Color(0.847059, 0.870588, 0.913725, 1)
+theme_override_font_sizes/font_size = 28
+text = ""
 horizontal_alignment = 2

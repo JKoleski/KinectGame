@@ -50,6 +50,7 @@ var _gated: Array[Node] = []
 var _input_enabled: bool = false
 var _activated_once: bool = false
 var _finished: bool = false
+var _paused: bool = false
 
 
 func _ready() -> void:
@@ -91,11 +92,20 @@ func start_minigame() -> void:
 
 
 ## Report one unit of the thing the activity is counting. Ignored outside
-## ACTIVE, so nothing that arrives during the celebration counts twice.
+## ACTIVE, so nothing that arrives during the celebration counts twice, or
+## while the pause overlay is up.
 func complete_objective(amount: int = 1) -> void:
-	if state != State.ACTIVE:
+	if state != State.ACTIVE or _paused:
 		return
 	_trigger.report(amount)
+
+
+## Change how many reported actions finish the activity. Activities whose
+## count depends on the day set this during [method _on_intro]; the trigger
+## keeps whatever it was handed until then.
+func set_required_actions(count: int) -> void:
+	if _trigger != null:
+		_trigger.required_count = maxi(1, count)
 
 
 ## Hand back to the session. Idempotent: calling it twice cannot advance the
@@ -109,6 +119,29 @@ func finish_minigame() -> void:
 	completed.emit(minigame_id())
 	if hand_back_to_session:
 		GameManager.notify_minigame_completed(minigame_id())
+
+
+## The player has asked to stop: the pause overlay is up. Input goes off
+## exactly as when the player steps out of view, and comes back exactly where
+## it left off. Not a state, because pausing is not a step in the activity;
+## it is the absence of one, and it can happen inside ACTIVE or
+## WAITING_FOR_PLAYER alike.
+func set_paused(value: bool) -> void:
+	if _paused == value:
+		return
+	_paused = value
+	if _paused:
+		_set_input_enabled(false)
+	elif state == State.ACTIVE or state == State.WAITING_FOR_PLAYER:
+		if InputManager.is_player_tracked():
+			_activate()
+		else:
+			_set_state(State.WAITING_FOR_PLAYER)
+			_set_input_enabled(false)
+
+
+func is_paused() -> bool:
+	return _paused
 
 
 # --- Override points ----------------------------------------------------------
@@ -282,6 +315,8 @@ func _gate_on_player() -> void:
 
 
 func _activate() -> void:
+	if _paused:
+		return
 	_set_state(State.ACTIVE)
 	_set_input_enabled(true)
 	if _activated_once:
@@ -297,8 +332,10 @@ func _on_player_detected() -> void:
 
 ## Stepping out of view pauses the activity and says nothing about it. The
 ## cursor already explains where the player went; this layer does not scold.
+## A pause held through a lost player stays a pause: the un-pause path asks
+## the input layer who is tracked before it hands control back.
 func _on_player_lost() -> void:
-	if state != State.ACTIVE:
+	if state != State.ACTIVE or _paused:
 		return
 	_set_state(State.WAITING_FOR_PLAYER)
 	_set_input_enabled(false)

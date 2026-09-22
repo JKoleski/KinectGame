@@ -14,12 +14,13 @@
 ;
 ; The cursor is a sibling of the UI layer rather than a child of it, because it
 ; carries its own CanvasLayer at 80 and has to stay on top of the panel.
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://world/day_night_controller.gd" id="s_day_night"]
 [ext_resource type="PackedScene" path="res://scenes/ui/instruction_panel.tscn" id="p_instruction"]
 [ext_resource type="PackedScene" path="res://scenes/ui/energy_meter.tscn" id="p_energy"]
 [ext_resource type="PackedScene" path="res://scenes/ui/cursor.tscn" id="p_cursor"]
+[ext_resource type="Script" path="res://ui/hud_pause.gd" id="s_pause"]
 
 [sub_resource type="Environment" id="env_stage"]
 background_mode = 1
@@ -73,5 +74,17 @@ layer = 10
 [node name="InstructionPanel" parent="UILayer" instance=ExtResource("p_instruction")]
 
 [node name="EnergyMeter" parent="UILayer" instance=ExtResource("p_energy")]
+
+[node name="PauseTile" type="PanelContainer" parent="UILayer"]
+layout_mode = 1
+anchors_preset = 0
+offset_left = 36.0
+offset_top = 36.0
+offset_right = 356.0
+offset_bottom = 316.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 2
+script = ExtResource("s_pause")
 
 [node name="Cursor" parent="." instance=ExtResource("p_cursor")]

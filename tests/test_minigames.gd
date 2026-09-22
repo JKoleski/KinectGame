@@ -142,7 +142,12 @@ func _test_hydro_blockage_completes() -> void:
 	await _activate(game)
 
 	var pieces := game.get_node(^"Site/Debris").get_children()
-	_expect(pieces.size() == 3, "three pieces of debris")
+	_expect(pieces.size() == 6, "six pieces are staged for later days")
+	var visible := 0
+	for piece in pieces:
+		if piece.visible:
+			visible += 1
+	_expect(visible == 3, "day one puts three in the water")
 	_expect(_live_swipe_count(pieces) == 1, "exactly one is live at a time")
 
 	for i in pieces.size():
@@ -269,21 +274,49 @@ func _test_battery_storage_completes() -> void:
 
 
 func _test_wind_alignment_completes() -> void:
-	_begin("wind_alignment: aiming into the wind spins the blades up")
+	_begin("wind_alignment: every turbine must be aimed into the same wind")
 	var game := _open(&"wind_alignment")
 	if game == null:
 		return
 	await _activate(game)
 
-	var rotatable := game.get_node(^"Rotatable") as RotatableTarget
+	var rotatables: Array[RotatableTarget] = [
+		game.get_node(^"Rotatable0") as RotatableTarget,
+		game.get_node(^"Rotatable1") as RotatableTarget,
+		game.get_node(^"Rotatable2") as RotatableTarget,
+	]
+	var wind := rotatables[0].target_angle
+	for rotatable in rotatables:
+		_expect(rotatable.target_angle == wind, "%s shares the wind's target" % rotatable.name)
+		_expect(not rotatable.is_aligned(), "%s starts away from the wind" % rotatable.name)
+
+	# The arrow points downwind of the target, so what reads as "into the
+	# wind" on screen and what the controller accepts can never disagree.
+	var indicator := game.get_node(^"Wind")
+	var offset := float(game.get("turbine_face_offset_degrees"))
+	var expected_arrow := wrapf(wind + offset + 180.0, -180.0, 180.0)
+	_expect(
+		is_equal_approx(wrapf(float(indicator.call("get_wind_to_degrees")) - expected_arrow, -180.0, 180.0), 0.0),
+		"the wind arrow agrees with the target (arrow %.0f, target %.0f)"
+			% [float(indicator.call("get_wind_to_degrees")), wind]
+	)
+
 	var rotor := game.get_node(^"Site/Rotor1") as TurbineAnimation
 	var slow := rotor.current_speed()
 
-	_point_at(Vector2(_normalized_for(rotatable), 0.5))
+	# One hold per turbine, three turbines. A sweep past the answer completes
+	# nothing: each turbine needs its own settle inside the tolerance band.
+	for rotatable in rotatables:
+		_point_at(Vector2(_normalized_for(rotatable), 0.5))
+		await _wait_until(
+			func() -> bool: return rotatable.is_aligned(),
+			"%s reaches the wind" % rotatable.name
+		)
 	await _wait_for_state(game, MinigameController.State.COMPLETE)
 
 	_expect(game.state == MinigameController.State.COMPLETE, "reaches COMPLETE")
-	_expect(rotatable.is_aligned(), "the turbines end up into the wind")
+	for rotatable in rotatables:
+		_expect(rotatable.is_aligned(), "%s ends up into the wind" % rotatable.name)
 	_expect(rotor.current_speed() > slow, "and the blades are turning faster than they were")
 	_close(game)
 

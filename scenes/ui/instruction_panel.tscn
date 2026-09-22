@@ -1,3 +1,9 @@
+; The instruction panel: one icon and one sentence, bottom-centre.
+;
+; Still the biggest thing on screen after the world, because it is the one
+; thing the player is being asked to do, but no longer a full-width banner:
+; narrower, lighter type, tighter margins. The node paths Panel/Inset/Row/Icon
+; and Panel/Inset/Row/Text are load-bearing (tests and ui/instruction_panel.gd).
 [gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://ui/instruction_panel.gd" id="1_instruction"]
@@ -24,10 +30,10 @@ anchor_left = 0.5
 anchor_top = 1.0
 anchor_right = 0.5
 anchor_bottom = 1.0
-offset_left = -820.0
-offset_top = -420.0
-offset_right = 820.0
-offset_bottom = -60.0
+offset_left = -620.0
+offset_top = -268.0
+offset_right = 620.0
+offset_bottom = -56.0
 grow_horizontal = 2
 grow_vertical = 0
 mouse_filter = 2
@@ -45,18 +51,18 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-theme_override_constants/margin_left = 56
-theme_override_constants/margin_top = 56
-theme_override_constants/margin_right = 56
-theme_override_constants/margin_bottom = 56
+theme_override_constants/margin_left = 40
+theme_override_constants/margin_top = 36
+theme_override_constants/margin_right = 40
+theme_override_constants/margin_bottom = 36
 
 [node name="Row" type="HBoxContainer" parent="Panel/Inset"]
 layout_mode = 2
 mouse_filter = 2
-theme_override_constants/separation = 48
+theme_override_constants/separation = 36
 
 [node name="Icon" type="TextureRect" parent="Panel/Inset/Row"]
-custom_minimum_size = Vector2(160, 160)
+custom_minimum_size = Vector2(112, 112)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_filter = 2
@@ -69,7 +75,7 @@ size_flags_horizontal = 3
 size_flags_vertical = 4
 mouse_filter = 2
 theme_override_colors/font_color = Color(0.043137, 0.054902, 0.078431, 1)
-theme_override_font_sizes/font_size = 72
+theme_override_font_sizes/font_size = 54
 text = ""
 vertical_alignment = 1
 autowrap_mode = 3

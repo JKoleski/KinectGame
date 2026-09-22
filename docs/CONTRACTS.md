@@ -431,14 +431,12 @@ reimplemented. A new minigame should be a scene plus a controller of roughly
 class_name MinigameDefinition extends Resource
 @export var id: StringName
 @export var title: String
-@export var instruction_text: String
 @export var instruction_audio: StringName
-@export var completion_text: String
 @export var completion_audio: StringName
 @export var required_actions: int = 3
 @export var scene: PackedScene
 @export var site_id: StringName
-@export var concept_tags: PackedStringArray     # what the player met, for the summary
+@export var concept_tags: PackedStringArray     # concept ids, for the summary
 @export var dwell_duration_override: float = 0.0
 @export var swipe_threshold_override: float = 0.0
 ```
@@ -475,6 +473,119 @@ func set_narration_enabled(v: bool) -> void
 Callers pass semantic ids only. A missing id logs once and is otherwise silent,
 so absent audio never blocks play.
 
+## data/narration_texts.gd  (`NarrationTexts`)
+
+The map from narration id to localization key.
+
+```gdscript
+class_name NarrationTexts extends RefCounted
+const KEYS: Dictionary                              # narration id -> localization key
+static func key_for(id: StringName) -> String       # "" when the id is unknown
+static func line_for(id: StringName) -> Dictionary  # {"text", "locale"}, {} when unwritten
+static func text_for(id: StringName) -> String      # "" when the id has no words
+```
+
+`line_for` is what the narration pump consumes: `locale` is the code whose
+table actually served the words, which is what picks the TTS voice. The
+words themselves live in `locales/en.json` (plus one other complete locale);
+this table maps, it does not hold sentences. The spoken words and the words
+on screen are the same words by construction — everything that narrates an
+id also shows the text for the key this table maps it to. `tests/test_audio.gd`
+fails if an id referenced anywhere in code, scenes or data is missing from
+the map, if a map entry is referenced nowhere, or if a mapped key stops
+following the `gameplay.<site>.<id>.<kind>` / `calibration.<edge>.prompt`
+conventions. `tests/test_localization.gd` guards the words.
+
+## autoload/localization_manager.gd  (`LocalizationManager`)
+
+Player-facing words, one JSON file per language under `locales/`.
+
+```gdscript
+signal locale_changed(code: String)
+
+func text(key: String) -> String                  # the words, or the key itself
+func lookup(key: String) -> Dictionary            # {"text": String, "locale": String}
+func has(key: String) -> bool
+func set_locale(code: String) -> void             # persists via SaveManager
+func get_locale() -> String
+func get_available_locales() -> PackedStringArray
+```
+
+Key naming. Keys are named after what the words are, never after the
+language, and flattened from the nested JSON to dot keys at load. The domain
+nesting is fixed:
+
+- `ui.*` — labels, hints, settings titles (`ui.energy_meter.title`,
+  `ui.accessibility.tiles.<tile_id>`, `ui.count` for any "%d of %d")
+- `gameplay.<site>.<minigame_id>.instruction | completion` — the words a
+  definition shows; `give_back` and `night` are the two scene prompts'
+  extra kinds
+- `calibration.<edge>.prompt | hint` plus the calibration screen's own
+  labels (`calibration.skip`, `calibration.got_it`, ...)
+- `completion.*` — the end screen (`completion.sites.<site_id>`,
+  `completion.concepts.<concept_id>`, `completion.session_complete`)
+
+Fallback rule. Resolution is active locale -> `en` -> the key itself. A key
+missing from the active locale resolves to the English value for that same
+key, so a half-finished translation still shows real words everywhere. A key
+with no words in any locale is logged once for the life of the process and
+resolves to the key string. `lookup` reports which locale served the answer
+(`locale == ""` exactly when the key itself was returned), which is what the
+narration path uses to pick a voice.
+
+Locale selection. At boot: the value saved through SaveManager wins, matched
+by exact code only. Then the OS language (`OS.get_locale_language()`) is
+matched against the shipped codes: an exact code wins first, then the single
+shipped locale whose code starts with the OS language plus `-` (a pt-BR
+system reports `pt` and finds `pt-br`). If two or more shipped locales share
+that prefix, prefix matching is skipped and boot falls back to `en` rather
+than guessing a regional variant. Boot never writes. `set_locale` refuses
+unknown codes with a warning,
+persists the choice through `SaveManager.save_locale` immediately, and emits
+`locale_changed`. The settings panel's language tile is the production path
+to `set_locale`: it cycles `get_available_locales()`, and the panel
+re-renders on `locale_changed`. Nothing in the game hardcodes a locale code
+except the fallback constant `en`.
+
+Godot's own `Object.tr()` and the CSV translation server are unused by this
+project; this system replaces nothing and must not collide with them.
+
+## Narration resolution and the TTS fallback
+
+`play_instruction` resolves each queued id in three steps, and the queue never
+stalls at any of them:
+
+1. **Recording wins.** A file in `assets/audio/narration/<id>.ogg` (or `.wav`,
+   `.mp3`) is played on the narration player, exactly as before. Dropping a
+   recording in later silences the TTS for that id with no code change.
+2. **Text-to-speech.** With no file, the words for the id's key are spoken
+   through `DisplayServer.tts_speak`, slightly slowed, on the system voice
+   that matches the locale that served the words (`LocalizationManager.lookup`
+   reports it): preference order is a voice whose language matches, then any
+   English voice, then the first voice. A line that fell back to English is
+   therefore read by an English voice even when the active locale is not.
+   The utterance end is what pumps the queue: `tts_set_utterance_callback` for
+   `TTS_UTTERANCE_ENDED` and `TTS_UTTERANCE_CANCELED` both release it, and
+   stale callbacks from an utterance `stop_instruction` killed are ignored by
+   utterance id, so a late cancel can never cut off a newer line. A watchdog
+   releases the queue itself if the engine reports idle for over a second
+   without any end callback, and stops the engine first, so a slow-starting
+   utterance cannot begin speaking under the next line.
+3. **Logged silence.** An id with neither file nor sentence logs
+   "no audio for ... continuing silently" once per process and is skipped.
+   Text-backed ids are never logged as missing.
+
+Where TTS does not exist at all — the headless/dummy display server of every
+test run, or a machine with no voices — `tts_get_voices` comes back empty, TTS
+is never initialised, and a text-backed id counts as said immediately: the
+queue drains in the same frame it is filled, `_speaking` returns to false, and
+no error is printed. That behaviour is asserted by `tests/test_audio.gd`.
+
+`stop_instruction` and `set_narration_enabled(false)` stop both the recorded
+player and the TTS engine, and keep their existing meanings. One voice at a
+time is unchanged: recorded narration and TTS share the single queue and never
+overlap.
+
 ## autoload/scene_manager.gd  (`SceneManager`)
 
 ```gdscript
@@ -483,6 +594,9 @@ signal transition_finished(to: StringName)
 func open_minigame(id: StringName) -> void
 func return_to_city() -> void
 func open_calibration() -> void
+func open_menu() -> void
+func open_settings() -> void
+func open_energy_slice() -> void
 func open_completion() -> void
 ```
 
@@ -493,6 +607,8 @@ func load_profile() -> AccessibilityProfile
 func save_profile(p: AccessibilityProfile) -> void
 func mark_tutorial_seen(id: StringName) -> void
 func has_seen_tutorial(id: StringName) -> bool
+func get_saved_locale() -> String                 # "" when none was saved
+func save_locale(code: String) -> void
 ```
 
 Gameplay must run correctly when the save file is missing or corrupt.
@@ -623,7 +739,7 @@ authority wherever it disagrees with anything above.
 
 ## The layers did not move
 
-`input/`, all six autoloads, `data/accessibility_profile.gd`, the minigame
+`input/`, all seven autoloads, `data/accessibility_profile.gd`, the minigame
 `.tres` definitions and the whole `bridge/` tree are **unchanged**. They deal in
 metres and a normalized 0..1 hand position, which never had a dimension. That
 was the point of stopping hardware at the adapter and normalization at
@@ -709,9 +825,13 @@ branch. Both are read only by `solar_cloud_controller.gd`, and
 `scenes/minigames/solar_clouds_battery.tscn` is an inherited scene whose sole
 override is which definition the controller is handed.
 
-`MinigameDefinition` also carries `instruction()` and `completion()`, which fall
-back to the title and to "Done." so a half-filled resource still puts words on
-screen instead of nothing.
+`MinigameDefinition` also carries `instruction()` and `completion()`, which read
+`gameplay.<site_id>.<id>.instruction` / `.completion` from `LocalizationManager`
+(active locale, then English) and only then fall back to the resource's
+`title`, then the id — completion falls to the shared `ui.done` sentence — so
+a half-filled resource still puts words on screen instead of nothing.
+`concept_tags` holds concept ids, not sentences; the completion screen reads
+their words from `completion.concepts.<id>`.
 
 ### MinigameController, additive members
 

@@ -55,7 +55,6 @@ lamp_rows = Array[NodePath]([NodePath("Site/LampsNorth"), NodePath("Site/LampsSo
 day_night_path = NodePath("Stage/DayNight")
 city_root_path = NodePath("Site/City")
 night_delay = 1.6
-night_text = "Night is coming. Watch the lights turn themselves on."
 night_audio = &"instruction_smart_lighting_night"
 
 [node name="Stage" parent="." instance=ExtResource("p_stage")]

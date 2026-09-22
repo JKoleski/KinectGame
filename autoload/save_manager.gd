@@ -11,6 +11,12 @@ const PROFILE_PATH: String = "user://profile.cfg"
 const SECTION_PROFILE: String = "profile"
 const SECTION_TUTORIALS: String = "tutorials"
 const SECTION_META: String = "meta"
+## Chosen language, read and written on LocalizationManager's behalf. Stored
+## as the locale code ("en", "de"); whether the code is one the game ships is
+## that manager's question, not this file's.
+const KEY_LOCALE: String = "locale"
+## Highest day reached, under the meta section. A number, never a verdict.
+const KEY_REACHED_DAY: String = "reached_day"
 ## Mirrors the minimum demonstrated range AccessibilityManager enforces. Kept
 ## local so loading a profile never depends on another autoload being ready.
 const MINIMUM_SPAN: float = 0.06
@@ -132,6 +138,59 @@ func mark_tutorial_seen(id: StringName) -> void:
 func has_seen_tutorial(id: StringName) -> bool:
 	_ensure_tutorials()
 	return bool(_tutorials.get(id, false))
+
+
+## The locale code the player chose last, or "" when none was saved. Type
+## checked like every other read here, so a hand-edited file costs the value
+## and not a crash.
+func get_saved_locale() -> String:
+	if not FileAccess.file_exists(PROFILE_PATH):
+		return ""
+	var config := ConfigFile.new()
+	if config.load(PROFILE_PATH) != OK:
+		return ""
+	var value: Variant = config.get_value(SECTION_PROFILE, KEY_LOCALE, "")
+	if typeof(value) != TYPE_STRING:
+		return ""
+	return value
+
+
+## Records the chosen locale without touching anything else in the file.
+func save_locale(code: String) -> void:
+	if code.is_empty():
+		return
+	var config := ConfigFile.new()
+	config.load(PROFILE_PATH)
+	config.set_value(SECTION_PROFILE, KEY_LOCALE, code)
+	var err := config.save(PROFILE_PATH)
+	if err != OK:
+		push_warning("SaveManager: could not record locale \"%s\" (error %d)." % [code, err])
+
+
+## Records the highest day the player has reached, so the menu can say where
+## they got to without keeping a session alive. Never decreases.
+func record_reached_day(day: int) -> void:
+	if day <= get_reached_day():
+		return
+	var config := ConfigFile.new()
+	config.load(PROFILE_PATH)
+	config.set_value(SECTION_META, KEY_REACHED_DAY, day)
+	var err := config.save(PROFILE_PATH)
+	if err != OK:
+		push_warning("SaveManager: could not record day %d (error %d)." % [day, err])
+
+
+## The highest day on record, or 1 when nothing was recorded yet.
+func get_reached_day() -> int:
+	if not FileAccess.file_exists(PROFILE_PATH):
+		return 1
+	var config := ConfigFile.new()
+	if config.load(PROFILE_PATH) != OK:
+		return 1
+	var value: Variant = config.get_value(SECTION_META, KEY_REACHED_DAY, 1)
+	if typeof(value) != TYPE_INT and typeof(value) != TYPE_FLOAT:
+		return 1
+	return maxi(1, int(value))
 
 
 ## Deletes the saved profile. Used by the recalibrate shortcut.

@@ -23,9 +23,10 @@ extends MinigameController
 ## enough that the two read as two separate events rather than one.
 @export var night_delay: float = 1.6
 
-@export_multiline var night_text: String = ""
+## What the player is told once the lights are off, while the night comes in
+## on its own. The words come from the locale files via the narration id
+## below, so what is spoken and what is shown cannot drift apart.
 @export var night_audio: StringName = &""
-
 var _switch: Node3D = null
 var _day_night: DayNightController = null
 
@@ -61,11 +62,18 @@ func _on_switch() -> void:
 ## Nothing more is asked of the player. The night is brought in on a timer and
 ## the lamps answer it themselves.
 func _on_success() -> void:
-	if not night_text.strip_edges().is_empty():
-		instruct(night_text, night_audio)
+	_announce_night()
 	if _day_night == null or not is_inside_tree():
 		return
 	get_tree().create_timer(maxf(0.0, night_delay)).timeout.connect(_bring_night_in)
+
+
+## Shows and speaks the night prompt: one narration id, one localization key,
+## so the ear and the eye always get the same sentence.
+func _announce_night() -> void:
+	var key := NarrationTexts.key_for(night_audio)
+	if not key.is_empty() and LocalizationManager.has(key):
+		instruct(LocalizationManager.text(key), night_audio)
 
 
 func _bring_night_in() -> void:

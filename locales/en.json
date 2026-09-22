@@ -1,0 +1,202 @@
+{
+  "ui": {
+    "count": "%d of %d",
+    "done": "Done.",
+    "energy_meter": {
+      "title": "City power"
+    },
+    "cursor": {
+      "hint": "Step back into view"
+    },
+    "accessibility": {
+      "title": "How the game should feel",
+      "subtitle_settings": "Hold your hand over a box to change it",
+      "subtitle_actions": "Hold your hand over a box to choose",
+      "on": "On",
+      "off": "Off",
+      "sitting_down": "Sitting down",
+      "standing_up": "Standing up",
+      "dwell": {
+        "quick": "Quick",
+        "standard": "Standard",
+        "slow": "Slow",
+        "slowest": "Slowest"
+      },
+      "swipe": {
+        "small_movement": "Small movement",
+        "standard": "Standard",
+        "big_movement": "Big movement"
+      },
+      "smoothing": {
+        "off": "Off",
+        "light": "Light",
+        "medium": "Medium",
+        "heavy": "Heavy"
+      },
+      "hand": {
+        "either": "Either hand",
+        "left": "Left hand",
+        "right": "Right hand"
+      },
+      "tiles": {
+        "acc_dwell": "Hold time",
+        "acc_swipe": "Swipe size",
+        "acc_smoothing": "Steadying",
+        "acc_hand": "Which hand",
+        "acc_seated": "Seated play",
+        "acc_motion": "Calmer screen",
+        "acc_narration": "Spoken words",
+        "acc_timers": "Timers",
+        "acc_lang": "English",
+        "acc_more": "More settings and setup",
+        "acc_reset": "Back to standard settings",
+        "acc_calibrate": "Set up how I move",
+        "acc_done": "Done",
+        "acc_back": "Back to settings"
+      }
+    },
+    "menu": {
+      "title": "City Power",
+      "subtitle": "Keep the city's lights on.",
+      "play": "Play City Power",
+      "energy_slice": "Energy Slice",
+      "settings": "Settings",
+      "welcome": "City Power. Hold your hand over a box to choose.",
+      "day": "Day %d"
+    },
+    "energy_slice": {
+      "title": "Energy slice",
+      "instructions": "Sweep through OIL, GAS and COAL.\nLeave WATER, WIND and SOLAR alone.\nMissing fossil fuel or cutting clean energy costs a life.\n12 clean cuts restore one missing life.\nMove one hand across a target, or drag the mouse.",
+      "start": "Start",
+      "score": "SCORE  %d",
+      "lives": "LIVES  %d / %d",
+      "hud_full": "Cut OIL, GAS, COAL   |   Avoid WATER, WIND, SOLAR   |   %d x combo",
+      "hud_recovery": "Cut OIL, GAS, COAL   |   Avoid WATER, WIND, SOLAR   |   Life back: %d / %d",
+      "pause": "Pause",
+      "paused": "Paused",
+      "pause_hint": "Take your time. Targets are frozen.",
+      "continue": "Continue",
+      "menu": "Main menu",
+      "game_over": "Run over",
+      "game_over_hint": "Score: %d\nCut fossil fuels, protect renewables, and build combos.",
+      "retry": "Play again",
+      "missed": "Missed %s  -1 life",
+      "protect": "Protect %s  -1 life",
+      "life_gained": "+%d  Extra life!",
+      "combo": "+%d  x%d combo",
+      "ready": "Get ready",
+      "oil": "OIL",
+      "gas": "GAS",
+      "coal": "COAL",
+      "water": "WATER",
+      "wind": "WIND",
+      "solar": "SOLAR"
+    },
+    "pause": {
+      "title": "Paused",
+      "open_tile": "Pause",
+      "resume": "Keep playing",
+      "settings": "Settings",
+      "main_menu": "Main menu"
+    }
+  },
+  "gameplay": {
+    "hydro": {
+      "hydro_blockage": {
+        "instruction": "Sweep the branches out of the water.",
+        "completion": "The water is flowing. The turbine is turning."
+      }
+    },
+    "solar": {
+      "solar_alignment": {
+        "instruction": "Move your hand to point the panel at the sun.",
+        "completion": "The panel is facing the sun. It makes more power now."
+      },
+      "solar_clouds": {
+        "instruction": "Sweep the clouds away from the panel.",
+        "completion": "The sun is back on the panel."
+      }
+    },
+    "battery": {
+      "battery_storage": {
+        "instruction": "Hold your hand on the battery to store the extra power.",
+        "completion": "The battery kept the power and gave it back.",
+        "give_back": "The sun has gone. Hold your hand on the battery to give the power back."
+      },
+      "solar_clouds_battery": {
+        "instruction": "These clouds will not move. Hold your hand on the battery.",
+        "completion": "Stored power is keeping the lights on."
+      }
+    },
+    "wind": {
+      "wind_alignment": {
+        "instruction": "Move your hand to turn each turbine into the wind.",
+        "completion": "The blades face the wind. They are spinning fast."
+      },
+      "wind_obstruction": {
+        "instruction": "Hold your hand on the branch to clear the blades.",
+        "completion": "The blades are clear and turning again."
+      }
+    },
+    "smart_city": {
+      "smart_lighting": {
+        "instruction": "Hold your hand on the switch to turn off the daytime lights.",
+        "completion": "The lights turn themselves on when it gets dark.",
+        "night": "Night is coming. Watch the lights turn themselves on."
+      }
+    }
+  },
+  "calibration": {
+    "step_count": "Step %d of %d",
+    "move_first": "Move your hand toward the next edge first",
+    "left": {
+      "prompt": "Move your hand as far LEFT as is comfortable",
+      "hint": "Then hold it still"
+    },
+    "right": {
+      "prompt": "Now as far RIGHT as is comfortable",
+      "hint": "Then hold it still"
+    },
+    "up": {
+      "prompt": "Now as far UP as is comfortable",
+      "hint": "Then hold it still"
+    },
+    "down": {
+      "prompt": "Now as far DOWN as is comfortable",
+      "hint": "Then hold it still"
+    },
+    "skip": "Press SPACE to skip and use standard settings",
+    "got_it": "Got it",
+    "ready": "Ready",
+    "looking_for_you": "Looking for you",
+    "i_can_see_you": "I can see you"
+  },
+  "completion": {
+    "title": "YOU HELPED THE CITY",
+    "heading": "What you found out",
+    "stars": "%d of %d stars",
+    "working": "working",
+    "not_yet": "not yet",
+    "session_complete": "You helped the city. The power is working.",
+    "sites": {
+      "hydro": "The water plant",
+      "solar": "The solar farm",
+      "battery": "The battery station",
+      "wind": "The wind farm",
+      "smart_city": "The city lights"
+    },
+    "concepts": {
+      "flowing_water_turns_turbines": "flowing water turns turbines",
+      "panels_facing_the_sun_make_power": "panels facing the sun make more power",
+      "clouds_cut_solar_output": "clouds cut solar output",
+      "storage_covers_the_gap": "when the sun goes, storage covers the gap",
+      "surplus_power_can_be_stored": "surplus power can be stored",
+      "turbines_face_the_wind": "turbines face the wind",
+      "maintenance_keeps_generation_up": "maintenance keeps generation up",
+      "automation_avoids_waste": "automation avoids waste"
+    },
+    "next_day": "Play another day",
+    "main_menu": "Main menu",
+    "day_reached": "You reached day %d"
+  }
+}

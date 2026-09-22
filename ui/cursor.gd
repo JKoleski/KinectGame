@@ -29,8 +29,9 @@ const FADE_SECONDS: float = 0.25
 @export var hint_label_path: NodePath
 
 ## Plain, unhurried, and not a correction. Nothing here says the player did
-## anything wrong, because they did not.
-@export var hint_text: String = "Step back into view"
+## anything wrong, because they did not. Key into the locale files; the words
+## live there, not here.
+@export var hint_key: String = "ui.cursor.hint"
 
 var _hand: Sprite2D
 var _ring: CanvasItem
@@ -49,8 +50,8 @@ func _ready() -> void:
 	_hint = get_node_or_null(hint_path) as Control
 	_hint_label = get_node_or_null(hint_label_path) as Label
 
-	if _hint_label != null:
-		_hint_label.text = hint_text
+	if _hint_label != null and not hint_key.is_empty():
+		_hint_label.text = LocalizationManager.text(hint_key)
 	if _hint != null:
 		_hint.visible = false
 		_hint.modulate.a = 0.0

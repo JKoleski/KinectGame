@@ -1,8 +1,8 @@
 ## Teaches the game the player's own comfortable range.
 ##
-## Four prompts, one per edge, each confirmed by holding the hand still. Nothing
-## is timed, nothing can be failed, and the whole screen can be skipped with a
-## working default profile.
+## Four prompts, one per edge, each confirmed by holding the hand still. The
+## player moves toward each new edge before another hold can start. Nothing can
+## be failed, and the whole screen can be skipped with a working default profile.
 ##
 ## Two design decisions drive the code. Confirmation uses dwell rather than a
 ## button because dwell is the only selection gesture the game has, and a player
@@ -19,34 +19,35 @@ const EDGE_MIN: int = -1
 const EDGE_MAX: int = 1
 
 ## Order matters: horizontal first, because sideways reach is the one every
-## minigame depends on.
+## minigame depends on. Prompt and hint are localization keys, resolved per
+## step; the audio ids are untouched semantic ids for AudioManager.
 const STEPS: Array[Dictionary] = [
 	{
 		"axis": AXIS_HORIZONTAL,
 		"edge": EDGE_MIN,
-		"prompt": "Move your hand as far LEFT as is comfortable",
-		"hint": "Then hold it still",
+		"prompt_key": "calibration.left.prompt",
+		"hint_key": "calibration.left.hint",
 		"audio": &"calibrate_left",
 	},
 	{
 		"axis": AXIS_HORIZONTAL,
 		"edge": EDGE_MAX,
-		"prompt": "Now as far RIGHT as is comfortable",
-		"hint": "Then hold it still",
+		"prompt_key": "calibration.right.prompt",
+		"hint_key": "calibration.right.hint",
 		"audio": &"calibrate_right",
 	},
 	{
 		"axis": AXIS_VERTICAL,
 		"edge": EDGE_MAX,
-		"prompt": "Now as far UP as is comfortable",
-		"hint": "Then hold it still",
+		"prompt_key": "calibration.up.prompt",
+		"hint_key": "calibration.up.hint",
 		"audio": &"calibrate_up",
 	},
 	{
 		"axis": AXIS_VERTICAL,
 		"edge": EDGE_MIN,
-		"prompt": "Now as far DOWN as is comfortable",
-		"hint": "Then hold it still",
+		"prompt_key": "calibration.down.prompt",
+		"hint_key": "calibration.down.hint",
 		"audio": &"calibrate_down",
 	},
 ]
@@ -59,6 +60,9 @@ const TRAIL_SAMPLE_SECONDS: float = 0.02
 ## Beat between confirming one edge and asking for the next, so the player sees
 ## their own success before the prompt changes.
 const STEP_PAUSE_SECONDS: float = 0.9
+## Smaller than the minimum accepted calibration span, so limited reach still
+## works while a pose held at one edge cannot count for the next one.
+const REARM_DISTANCE_METRES: float = 0.035
 
 const COLOUR_BACKGROUND := Color(0.043, 0.059, 0.078)
 const COLOUR_TEXT := Color(1.0, 1.0, 1.0)
@@ -70,17 +74,21 @@ const COLOUR_DIM := Color(0.42, 0.47, 0.54)
 @export var hint_label_path: NodePath
 @export var skip_label_path: NodePath
 @export var status_label_path: NodePath
+@export var step_label_path: NodePath
 
 var _prompt: Label
 var _hint: Label
 var _skip: Label
 var _status: Label
+var _step_label: Label
 
 var _dwell: DwellDetector
 var _step_index: int = -1
 var _current_axis: int = -1
 var _pause_left: float = 0.0
 var _finished: bool = false
+var _needs_rearm: bool = false
+var _previous_capture: Vector3 = Vector3.ZERO
 
 var _trail: Array[Vector2] = []
 var _trail_timer: float = 0.0
@@ -96,6 +104,7 @@ func _ready() -> void:
 	_hint = get_node_or_null(hint_label_path) as Label
 	_skip = get_node_or_null(skip_label_path) as Label
 	_status = get_node_or_null(status_label_path) as Label
+	_step_label = get_node_or_null(step_label_path) as Label
 
 	_dwell = DwellDetector.new()
 	_dwell.name = "ConfirmDwell"
@@ -106,7 +115,7 @@ func _ready() -> void:
 	add_child(_dwell)
 
 	if _skip != null:
-		_skip.text = "Press SPACE to skip and use standard settings"
+		_skip.text = LocalizationManager.text(&"calibration.skip")
 
 	_advance_step()
 	set_process(true)
@@ -130,12 +139,23 @@ func _process(delta: float) -> void:
 		0.5 + offset.y / TRAIL_REFERENCE_SPAN
 	)
 
-	_sample_trail(delta)
+	if _tracked:
+		_sample_trail(delta)
+	else:
+		_trail.clear()
 
 	if _pause_left > 0.0:
 		_pause_left -= delta
 		if _pause_left <= 0.0:
+			_pause_left = 0.0
 			_advance_step()
+		_update_status()
+		queue_redraw()
+		return
+
+	if _needs_rearm:
+		_try_rearm(offset)
+		_update_status()
 		queue_redraw()
 		return
 
@@ -222,7 +242,7 @@ func _draw_step_dots(size: Vector2) -> void:
 	var count := STEPS.size()
 	var spacing := 64.0
 	var total := spacing * float(count - 1)
-	var origin := Vector2(size.x * 0.5 - total * 0.5, size.y - 110.0)
+	var origin := Vector2(size.x * 0.5 - total * 0.5, size.y * 0.85)
 	for i in count:
 		var centre := origin + Vector2(spacing * float(i), 0.0)
 		var done := i < _step_index or _finished
@@ -242,6 +262,7 @@ func _advance_step() -> void:
 		return
 
 	var step := STEPS[_step_index]
+	_needs_rearm = _step_index > 0
 	var axis := int(step["axis"])
 	# begin_calibration clears both ends of an axis, so it runs once per axis
 	# rather than once per prompt. Calling it again for the second edge would
@@ -251,20 +272,41 @@ func _advance_step() -> void:
 		AccessibilityManager.begin_calibration(axis)
 
 	if _prompt != null:
-		_prompt.text = str(step["prompt"])
+		_prompt.text = LocalizationManager.text(str(step["prompt_key"]))
 	if _hint != null:
-		_hint.text = str(step["hint"])
+		_hint.text = LocalizationManager.text(&"calibration.move_first") if _needs_rearm else LocalizationManager.text(str(step["hint_key"]))
+	if _step_label != null:
+		var step_format := LocalizationManager.text(&"calibration.step_count")
+		_step_label.text = step_format % [_step_index + 1, STEPS.size()] if step_format.contains("%d") else step_format
 	AudioManager.play_instruction(step["audio"] as StringName)
 
 
-func _on_confirm() -> void:
-	if _finished or _step_index < 0 or _step_index >= STEPS.size():
+## A new edge only arms after a real move in that edge's direction. The player
+## can take as long as needed; losing tracking never counts as a release.
+func _try_rearm(offset: Vector3) -> void:
+	if not _tracked or not _needs_rearm:
 		return
 	var step := STEPS[_step_index]
+	var axis := int(step["axis"])
+	var direction := int(step["edge"])
+	var distance := offset.x - _previous_capture.x if axis == AXIS_HORIZONTAL else offset.y - _previous_capture.y
+	if distance * float(direction) < REARM_DISTANCE_METRES:
+		return
+	_needs_rearm = false
+	_dwell.reset()
+	if _hint != null:
+		_hint.text = LocalizationManager.text(str(step["hint_key"]))
+
+
+func _on_confirm() -> void:
+	if _finished or not _tracked or _needs_rearm or _pause_left > 0.0 or _step_index < 0 or _step_index >= STEPS.size():
+		return
+	var step := STEPS[_step_index]
+	_previous_capture = AccessibilityManager.get_calibration_offset()
 	AccessibilityManager.record_calibration_extreme(int(step["axis"]), int(step["edge"]))
 	AudioManager.play_sfx(&"confirm")
 	if _prompt != null:
-		_prompt.text = "Got it"
+		_prompt.text = LocalizationManager.text(&"calibration.got_it")
 	if _hint != null:
 		_hint.text = ""
 	_pause_left = STEP_PAUSE_SECONDS
@@ -274,10 +316,10 @@ func _update_status() -> void:
 	if _status == null:
 		return
 	if not _tracked:
-		_status.text = "Looking for you"
+		_status.text = LocalizationManager.text(&"calibration.looking_for_you")
 		_status.add_theme_color_override("font_color", COLOUR_DIM)
 		return
-	_status.text = "I can see you"
+	_status.text = LocalizationManager.text(&"calibration.i_can_see_you")
 	_status.add_theme_color_override("font_color", COLOUR_TRAIL)
 
 
@@ -301,7 +343,7 @@ func _hand_off(profile: AccessibilityProfile) -> void:
 	set_process(false)
 	SaveManager.save_profile(profile)
 	if _prompt != null:
-		_prompt.text = "Ready"
+		_prompt.text = LocalizationManager.text(&"calibration.ready")
 	if _hint != null:
 		_hint.text = ""
 	if _skip != null:

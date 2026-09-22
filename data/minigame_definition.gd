@@ -16,15 +16,12 @@ extends Resource
 @export var id: StringName = &""
 @export var title: String = ""
 
-## The one sentence on screen while the activity is running.
-@export_multiline var instruction_text: String = ""
-
 ## Semantic narration id handed to AudioManager. A missing recording is silent,
-## never fatal.
+## never fatal. The words themselves live in locales/<locale>.json under
+## gameplay.<site_id>.<id>.instruction.
 @export var instruction_audio: StringName = &""
 
 ## What is said once the player has done it. Never a score, never a time.
-@export_multiline var completion_text: String = ""
 @export var completion_audio: StringName = &""
 
 ## How many reported actions finish the activity.
@@ -37,7 +34,9 @@ extends Resource
 ## tells the world layer which site to light up.
 @export var site_id: StringName = &""
 
-## What the player met here, for the completion summary.
+## What the player met here, for the completion summary. A concept id, not a
+## sentence: the completion screen reads the words for it from
+## completion.concepts.<id> in the locale files.
 @export var concept_tags: PackedStringArray = PackedStringArray()
 
 ## 0 means use the player's calibrated dwell duration, which is nearly always
@@ -59,15 +58,25 @@ extends Resource
 @export var uses_stored_energy: bool = false
 
 
-## The instruction, with a usable fallback so a half-filled resource still puts
-## words on screen rather than nothing.
+## The instruction, from locales/<locale>.json at
+## gameplay.<site_id>.<id>.instruction. With no words there, a half-filled
+## resource still puts something on screen: the title, then the id.
 func instruction() -> String:
-	if not instruction_text.strip_edges().is_empty():
-		return instruction_text
+	var key := _text_key("instruction")
+	if LocalizationManager.has(key):
+		return LocalizationManager.text(key)
 	return title if not title.is_empty() else String(id)
 
 
+## What is said once the player has done it, from
+## gameplay.<site_id>.<id>.completion, falling back to the shared "Done." in
+## ui.done.
 func completion() -> String:
-	if not completion_text.strip_edges().is_empty():
-		return completion_text
-	return "Done."
+	var key := _text_key("completion")
+	if LocalizationManager.has(key):
+		return LocalizationManager.text(key)
+	return LocalizationManager.text(&"ui.done")
+
+
+func _text_key(kind: String) -> String:
+	return "gameplay.%s.%s.%s" % [String(site_id), String(id), kind]
