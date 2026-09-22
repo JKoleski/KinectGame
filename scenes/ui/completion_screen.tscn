@@ -1,0 +1,125 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://ui/completion_screen.gd" id="1_completion"]
+[ext_resource type="Script" path="res://ui/dwell_tile.gd" id="2_tile"]
+[ext_resource type="PackedScene" path="res://scenes/ui/cursor.tscn" id="3_cursor"]
+
+[node name="CompletionScreen" type="Control"]
+texture_filter = 2
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1_completion")
+title_label_path = NodePath("Layout/Title")
+star_row_path = NodePath("Layout/Stars")
+systems_list_path = NodePath("Layout/Body/Systems")
+concepts_label_path = NodePath("Layout/Body/Concepts/Text")
+again_tile_path = NodePath("Again")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.043137, 0.058824, 0.078431, 1)
+
+[node name="Layout" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 90.0
+offset_top = 30.0
+offset_right = -90.0
+offset_bottom = -350.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/separation = 16
+
+[node name="Title" type="Label" parent="Layout"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 88
+text = "YOU HELPED THE CITY"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Stars" type="HBoxContainer" parent="Layout"]
+custom_minimum_size = Vector2(0, 120)
+layout_mode = 2
+mouse_filter = 2
+alignment = 1
+theme_override_constants/separation = 28
+
+[node name="Body" type="HBoxContainer" parent="Layout"]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 2
+theme_override_constants/separation = 60
+
+[node name="Systems" type="VBoxContainer" parent="Layout/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_constants/separation = 12
+
+[node name="Concepts" type="VBoxContainer" parent="Layout/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_constants/separation = 16
+
+[node name="Heading" type="Label" parent="Layout/Body/Concepts"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.647059, 0.698039, 0.776471, 1)
+theme_override_font_sizes/font_size = 36
+text = "What you found out"
+
+[node name="Text" type="Label" parent="Layout/Body/Concepts"]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 30
+text = ""
+autowrap_mode = 3
+
+[node name="Again" type="PanelContainer" parent="."]
+custom_minimum_size = Vector2(640, 280)
+layout_mode = 1
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -320.0
+offset_top = -330.0
+offset_right = 320.0
+offset_bottom = -50.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+script = ExtResource("2_tile")
+target_id = &"completion_again"
+
+[node name="Label" type="Label" parent="Again"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 56
+text = "Start again"
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="Cursor" parent="." instance=ExtResource("3_cursor")]

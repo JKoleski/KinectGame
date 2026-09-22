@@ -1,0 +1,85 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://ui/calibration_ui.gd" id="1_calib"]
+
+[node name="Calibration" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1_calib")
+prompt_label_path = NodePath("Layout/Prompt")
+hint_label_path = NodePath("Layout/Hint")
+skip_label_path = NodePath("Skip")
+status_label_path = NodePath("Status")
+
+[node name="Layout" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 120.0
+offset_top = 110.0
+offset_right = -120.0
+offset_bottom = -420.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/separation = 40
+
+[node name="Prompt" type="Label" parent="Layout"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 92
+text = "Getting ready"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Hint" type="Label" parent="Layout"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.823529, 0.290196, 1)
+theme_override_font_sizes/font_size = 56
+text = ""
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Status" type="Label" parent="."]
+layout_mode = 1
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -600.0
+offset_top = -260.0
+offset_right = 600.0
+offset_bottom = -180.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.372549, 0.788235, 1, 1)
+theme_override_font_sizes/font_size = 44
+text = "Looking for you"
+horizontal_alignment = 1
+
+[node name="Skip" type="Label" parent="."]
+layout_mode = 1
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -700.0
+offset_top = -64.0
+offset_right = 700.0
+offset_bottom = -16.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.419608, 0.470588, 0.541176, 1)
+theme_override_font_sizes/font_size = 34
+text = "Press SPACE to skip and use standard settings"
+horizontal_alignment = 1

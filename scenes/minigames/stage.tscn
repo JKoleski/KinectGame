@@ -1,0 +1,77 @@
+; Everything every minigame scene needs and none of it gameplay.
+;
+; Camera, sun, sky, ground, the day/night controller, the two UI pieces inside a
+; CanvasLayer at 10, and the hand cursor at 80 as its own layer above them. A
+; minigame scene instances this once and then only has to build its own site
+; around the origin.
+;
+; THE CAMERA LIVES HERE ON PURPOSE. Targets are picked in screen space against a
+; fixed pixel radius, so every site has to be framed identically or the same
+; 140 px target would silently demand different precision at different
+; activities. One camera in one shared scene is how that stays true: pitch -27
+; degrees, distance 15, field of view 50, matching CityController and ASSETS.md
+; exactly. Do not move it in a minigame scene.
+;
+; The cursor is a sibling of the UI layer rather than a child of it, because it
+; carries its own CanvasLayer at 80 and has to stay on top of the panel.
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://world/day_night_controller.gd" id="s_day_night"]
+[ext_resource type="PackedScene" path="res://scenes/ui/instruction_panel.tscn" id="p_instruction"]
+[ext_resource type="PackedScene" path="res://scenes/ui/energy_meter.tscn" id="p_energy"]
+[ext_resource type="PackedScene" path="res://scenes/ui/cursor.tscn" id="p_cursor"]
+
+[sub_resource type="Environment" id="env_stage"]
+background_mode = 1
+background_color = Color(0.184314, 0.658824, 0.878431, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.184314, 0.658824, 0.878431, 1)
+ambient_light_energy = 0.45
+
+[sub_resource type="PlaneMesh" id="mesh_stage_ground"]
+size = Vector2(260, 260)
+
+[sub_resource type="StandardMaterial3D" id="mat_stage_ground"]
+albedo_color = Color(0.298039, 0.482353, 0.278431, 1)
+roughness = 1.0
+
+[node name="Stage" type="Node3D"]
+
+[node name="Camera" type="Camera3D" parent="."]
+position = Vector3(0, 8.41, 13.3651)
+rotation_degrees = Vector3(-27, 0, 0)
+fov = 50
+near = 0.1
+far = 600.0
+current = true
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+position = Vector3(0, 24, 0)
+rotation_degrees = Vector3(-52, 42, 0)
+light_color = Color(1, 0.972549, 0.901961, 1)
+light_energy = 1.15
+light_specular = 0.15
+shadow_enabled = true
+
+[node name="Environment" type="WorldEnvironment" parent="."]
+environment = SubResource("env_stage")
+
+[node name="Ground" type="MeshInstance3D" parent="."]
+mesh = SubResource("mesh_stage_ground")
+surface_material_override/0 = SubResource("mat_stage_ground")
+
+[node name="DayNight" type="Node" parent="."]
+script = ExtResource("s_day_night")
+light_path = NodePath("../Sun")
+environment_path = NodePath("../Environment")
+transition_time = 2.0
+auto_cycle = false
+
+[node name="UILayer" type="CanvasLayer" parent="."]
+layer = 10
+
+[node name="InstructionPanel" parent="UILayer" instance=ExtResource("p_instruction")]
+
+[node name="EnergyMeter" parent="UILayer" instance=ExtResource("p_energy")]
+
+[node name="Cursor" parent="." instance=ExtResource("p_cursor")]

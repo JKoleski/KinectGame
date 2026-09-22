@@ -1,0 +1,18 @@
+; Session step 5, which is session step 3's scene with one field changed.
+;
+; This is an INHERITED scene: every node, every model and the whole controller
+; come from solar_clouds.tscn, and the only override is which
+; MinigameDefinition the controller is handed. That definition carries
+; `clouds_removable = false` and `uses_stored_energy = true`, which is what turns
+; "sweep the clouds away" into "these clouds will not move, use what you stored".
+;
+; The file exists only because SceneManager resolves a minigame from its id, as
+; res://scenes/minigames/<id>.tscn. There is no second scene and no second
+; controller.
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/minigames/solar_clouds.tscn" id="p_base"]
+[ext_resource type="Resource" path="res://data/minigames/solar_clouds_battery.tres" id="r_definition"]
+
+[node name="SolarClouds" instance=ExtResource("p_base")]
+definition = ExtResource("r_definition")

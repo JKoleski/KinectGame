@@ -1,0 +1,44 @@
+; One street light: the Kenney post, a glowing head and a small omni light.
+;
+; Its own scene so ModelRow can stamp a row of them and the smart-lighting
+; controller can switch them by walking ModelRow.get_copies(), rather than the
+; scene file carrying ten hand-placed lamps and the controller ten node paths.
+;
+; "Lit" is three things at once, never brightness alone: the head mesh becomes
+; visible, it is unshaded bright yellow, and the omni light throws a pool on the
+; pavement. A player who cannot see the colour still sees the shape appear.
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="PackedScene" path="res://assets/models/roads/light-square.glb" id="m_light"]
+
+[sub_resource type="SphereMesh" id="mesh_head"]
+radius = 0.34
+height = 0.68
+radial_segments = 12
+rings = 6
+
+[sub_resource type="StandardMaterial3D" id="mat_head"]
+albedo_color = Color(1, 0.835294, 0.192157, 1)
+shading_mode = 0
+emission_enabled = true
+emission = Color(1, 0.835294, 0.192157, 1)
+emission_energy_multiplier = 2.2
+
+[node name="StreetLamp" type="Node3D"]
+
+[node name="Model" parent="." instance=ExtResource("m_light")]
+scale = Vector3(5, 5, 5)
+
+[node name="Head" type="MeshInstance3D" parent="."]
+position = Vector3(0, 2.78, -0.75)
+mesh = SubResource("mesh_head")
+surface_material_override/0 = SubResource("mat_head")
+visible = false
+cast_shadow = 0
+
+[node name="Glow" type="OmniLight3D" parent="."]
+position = Vector3(0, 2.6, -0.75)
+light_color = Color(1, 0.898039, 0.6, 1)
+light_energy = 0.5
+omni_range = 4.0
+visible = false

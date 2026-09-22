@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="MinigameDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/minigame_definition.gd" id="1_def"]
+
+[resource]
+script = ExtResource("1_def")
+id = &"solar_alignment"
+title = "Point the panel at the sun"
+instruction_text = "Move your hand to point the panel at the sun."
+instruction_audio = &"instruction_solar_alignment"
+completion_text = "The panel is facing the sun. It makes more power now."
+completion_audio = &"completion_solar_alignment"
+required_actions = 1
+site_id = &"solar"
+concept_tags = PackedStringArray("panels facing the sun make more power")
+dwell_duration_override = 0.0
+swipe_threshold_override = 0.0
+clouds_removable = true
+uses_stored_energy = false

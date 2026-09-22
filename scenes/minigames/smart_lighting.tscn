@@ -1,0 +1,189 @@
+; Smart city lighting. Switch the daytime lights off, then watch them come back
+; on by themselves when night falls.
+;
+; One dwell on the control cabinet is the whole interaction. Everything after it
+; happens without the player: DayNightController swings the sun down and the
+; lamps light themselves, which is the point being made.
+;
+; The lamps are stamped by ModelRow from street_lamp.tscn, so the controller
+; switches them through ModelRow.get_copies() and this file carries no list of
+; ten node paths.
+[gd_scene load_steps=18 format=3]
+
+[ext_resource type="Script" path="res://minigames/smart_city/smart_lighting_controller.gd" id="s_controller"]
+[ext_resource type="Resource" path="res://data/minigames/smart_lighting.tres" id="r_definition"]
+[ext_resource type="PackedScene" path="res://scenes/minigames/stage.tscn" id="p_stage"]
+[ext_resource type="PackedScene" path="res://scenes/minigames/street_lamp.tscn" id="p_lamp"]
+[ext_resource type="Script" path="res://components/dwell_target.gd" id="s_dwell"]
+[ext_resource type="Script" path="res://components/highlightable.gd" id="s_highlight"]
+[ext_resource type="Script" path="res://world/model_row.gd" id="s_model_row"]
+[ext_resource type="Script" path="res://world/city_building.gd" id="s_city_building"]
+[ext_resource type="PackedScene" path="res://assets/models/roads/road-straight.glb" id="m_road"]
+[ext_resource type="PackedScene" path="res://assets/models/industrial/building-c.glb" id="m_cabinet"]
+[ext_resource type="PackedScene" path="res://assets/models/commercial/building-a.glb" id="m_com_a"]
+[ext_resource type="PackedScene" path="res://assets/models/commercial/building-c.glb" id="m_com_c"]
+[ext_resource type="PackedScene" path="res://assets/models/commercial/building-f.glb" id="m_com_f"]
+[ext_resource type="PackedScene" path="res://assets/models/suburban/building-type-a.glb" id="m_sub_a"]
+[ext_resource type="PackedScene" path="res://assets/models/suburban/building-type-b.glb" id="m_sub_b"]
+
+[sub_resource type="PlaneMesh" id="mesh_plane"]
+size = Vector2(1, 1)
+
+[sub_resource type="StandardMaterial3D" id="mat_concrete"]
+albedo_color = Color(0.407843, 0.443137, 0.494118, 1)
+roughness = 1.0
+
+[sub_resource type="TorusMesh" id="mesh_halo"]
+inner_radius = 0.9
+outer_radius = 1.0
+rings = 8
+ring_segments = 44
+
+[sub_resource type="StandardMaterial3D" id="mat_halo"]
+albedo_color = Color(0.498039, 0.890196, 0.941176, 1)
+shading_mode = 0
+emission_enabled = true
+emission = Color(0.498039, 0.890196, 0.941176, 1)
+emission_energy_multiplier = 1.4
+
+[node name="SmartLighting" type="Node3D"]
+script = ExtResource("s_controller")
+definition = ExtResource("r_definition")
+success_hold = 7.0
+switch_path = NodePath("Site/Switch")
+lamp_rows = Array[NodePath]([NodePath("Site/LampsNorth"), NodePath("Site/LampsSouth")])
+day_night_path = NodePath("Stage/DayNight")
+city_root_path = NodePath("Site/City")
+night_delay = 1.6
+night_text = "Night is coming. Watch the lights turn themselves on."
+night_audio = &"instruction_smart_lighting_night"
+
+[node name="Stage" parent="." instance=ExtResource("p_stage")]
+
+[node name="Site" type="Node3D" parent="."]
+
+[node name="Road" type="Node3D" parent="Site"]
+position = Vector3(0, 0.02, -8)
+script = ExtResource("s_model_row")
+models = Array[PackedScene]([ExtResource("m_road")])
+count = 14
+step = Vector3(2.6, 0, 0)
+model_scale = 2.6
+yaw_degrees = 90.0
+centred = true
+shape_seed = 60
+
+[node name="PavementNorth" type="MeshInstance3D" parent="Site"]
+position = Vector3(0, 0.04, -11.4)
+scale = Vector3(36, 1, 3.2)
+mesh = SubResource("mesh_plane")
+surface_material_override/0 = SubResource("mat_concrete")
+cast_shadow = 0
+
+[node name="PavementSouth" type="MeshInstance3D" parent="Site"]
+position = Vector3(0, 0.04, -4.6)
+scale = Vector3(36, 1, 3.2)
+mesh = SubResource("mesh_plane")
+surface_material_override/0 = SubResource("mat_concrete")
+cast_shadow = 0
+
+[node name="LampsNorth" type="Node3D" parent="Site"]
+position = Vector3(0, 0, -11.2)
+rotation_degrees = Vector3(0, 180, 0)
+script = ExtResource("s_model_row")
+models = Array[PackedScene]([ExtResource("p_lamp")])
+count = 5
+step = Vector3(7, 0, 0)
+model_scale = 1.0
+centred = true
+shape_seed = 41
+
+[node name="LampsSouth" type="Node3D" parent="Site"]
+position = Vector3(3.5, 0, -4.8)
+script = ExtResource("s_model_row")
+models = Array[PackedScene]([ExtResource("p_lamp")])
+count = 4
+step = Vector3(7, 0, 0)
+model_scale = 1.0
+centred = true
+shape_seed = 42
+
+[node name="Switch" type="Node3D" parent="Site"]
+position = Vector3(-9, 0, -5)
+
+[node name="Model" parent="Site/Switch" instance=ExtResource("m_cabinet")]
+rotation_degrees = Vector3(0, 26, 0)
+scale = Vector3(2.2, 2.2, 2.2)
+
+[node name="Halo" type="MeshInstance3D" parent="Site/Switch"]
+position = Vector3(0, 0.3, 0)
+scale = Vector3(3, 1, 3)
+mesh = SubResource("mesh_halo")
+surface_material_override/0 = SubResource("mat_halo")
+visible = false
+cast_shadow = 0
+
+[node name="Dwell" type="Node3D" parent="Site/Switch"]
+position = Vector3(0, 1.6, 0)
+script = ExtResource("s_dwell")
+target_id = &"lighting_switch"
+radius = 185.0
+enabled = false
+
+[node name="Highlight" type="Node" parent="Site/Switch"]
+script = ExtResource("s_highlight")
+visual_path = NodePath("../Model")
+halo_path = NodePath("../Halo")
+highlight_energy = 0.55
+
+[node name="City" type="Node3D" parent="Site"]
+position = Vector3(2, 0, -16)
+
+[node name="Tower" type="Node3D" parent="Site/City"]
+position = Vector3(-7, 0, 0)
+script = ExtResource("s_city_building")
+model = ExtResource("m_com_a")
+model_scale = 2.4
+energy_required = 20.0
+status_mark_size = 0.6
+lit_energy = 0.55
+
+[node name="Offices" type="Node3D" parent="Site/City"]
+position = Vector3(-1.5, 0, 0.8)
+script = ExtResource("s_city_building")
+model = ExtResource("m_com_c")
+model_scale = 2.2
+model_yaw_degrees = 6
+energy_required = 20.0
+status_mark_size = 0.6
+lit_energy = 0.55
+
+[node name="Shops" type="Node3D" parent="Site/City"]
+position = Vector3(4, 0, 0.2)
+script = ExtResource("s_city_building")
+model = ExtResource("m_com_f")
+model_scale = 2.1
+model_yaw_degrees = -6
+energy_required = 15.0
+status_mark_size = 0.6
+lit_energy = 0.55
+
+[node name="House" type="Node3D" parent="Site/City"]
+position = Vector3(9.5, 0, 0.6)
+script = ExtResource("s_city_building")
+model = ExtResource("m_sub_a")
+model_scale = 2.1
+model_yaw_degrees = 172
+energy_required = 12.0
+status_mark_size = 0.6
+lit_energy = 0.55
+
+[node name="House2" type="Node3D" parent="Site/City"]
+position = Vector3(14, 0, 0.4)
+script = ExtResource("s_city_building")
+model = ExtResource("m_sub_b")
+model_scale = 2.1
+model_yaw_degrees = 186
+energy_required = 12.0
+status_mark_size = 0.6
+lit_energy = 0.55

@@ -1,0 +1,880 @@
+[gd_scene load_steps=60 format=3]
+
+[ext_resource type="Script" path="res://world/city_controller.gd" id="s_city_controller"]
+[ext_resource type="Script" path="res://world/renewable_site.gd" id="s_renewable_site"]
+[ext_resource type="Script" path="res://world/energy_network.gd" id="s_energy_network"]
+[ext_resource type="Script" path="res://world/day_night_controller.gd" id="s_day_night"]
+[ext_resource type="Script" path="res://world/city_building.gd" id="s_city_building"]
+[ext_resource type="Script" path="res://world/model_row.gd" id="s_model_row"]
+[ext_resource type="Script" path="res://world/procedural_cloud.gd" id="s_cloud"]
+[ext_resource type="Script" path="res://world/turbine_animation.gd" id="s_turbine"]
+[ext_resource type="Script" path="res://components/energy_producer.gd" id="s_energy_producer"]
+[ext_resource type="Script" path="res://components/energy_storage.gd" id="s_energy_storage"]
+[ext_resource type="Script" path="res://components/highlightable.gd" id="s_highlightable"]
+[ext_resource type="Script" path="res://minigames/base/flowing_water.gd" id="s_flowing_water"]
+[ext_resource type="Script" path="res://minigames/base/battery_gauge.gd" id="s_gauge"]
+[ext_resource type="PackedScene" path="res://scenes/minigames/waterwheel.tscn" id="p_waterwheel"]
+[ext_resource type="PackedScene" path="res://assets/models/industrial/solar-panel-landscape-group.glb" id="m_solar_group"]
+[ext_resource type="PackedScene" path="res://assets/models/industrial/windmill.glb" id="m_windmill"]
+[ext_resource type="PackedScene" path="res://assets/models/industrial/shipping-container-a.glb" id="m_container_a"]
+[ext_resource type="PackedScene" path="res://assets/models/industrial/shipping-container-b.glb" id="m_container_b"]
+[ext_resource type="PackedScene" path="res://assets/models/industrial/shipping-container-c.glb" id="m_container_c"]
+[ext_resource type="PackedScene" path="res://assets/models/industrial/detail-tank.glb" id="m_tank"]
+[ext_resource type="PackedScene" path="res://assets/models/industrial/detail-tank-large.glb" id="m_tank_large"]
+[ext_resource type="PackedScene" path="res://assets/models/industrial/building-e.glb" id="m_powerhouse"]
+[ext_resource type="PackedScene" path="res://assets/models/industrial/water-tower.glb" id="m_water_tower"]
+[ext_resource type="PackedScene" path="res://assets/models/nature/cliff_blockSlope_rock.glb" id="m_cliff_slope"]
+[ext_resource type="PackedScene" path="res://assets/models/nature/campfire_logs.glb" id="m_campfire_logs"]
+[ext_resource type="PackedScene" path="res://assets/models/nature/grass.glb" id="m_grass"]
+[ext_resource type="PackedScene" path="res://assets/models/nature/plant_bushSmall.glb" id="m_bush"]
+[ext_resource type="PackedScene" path="res://assets/models/industrial/building-c.glb" id="m_control_house"]
+[ext_resource type="PackedScene" path="res://assets/models/roads/road-straight.glb" id="m_road"]
+[ext_resource type="PackedScene" path="res://assets/models/roads/light-square.glb" id="m_light_square"]
+[ext_resource type="PackedScene" path="res://assets/models/nature/cliff_block_rock.glb" id="m_cliff_block"]
+[ext_resource type="PackedScene" path="res://assets/models/nature/log.glb" id="m_log"]
+[ext_resource type="PackedScene" path="res://assets/models/nature/log_large.glb" id="m_log_large"]
+[ext_resource type="PackedScene" path="res://assets/models/nature/tree_simple.glb" id="m_tree"]
+[ext_resource type="PackedScene" path="res://assets/models/nature/tree_pineDefaultA.glb" id="m_tree_pine"]
+[ext_resource type="PackedScene" path="res://assets/models/nature/rock_largeA.glb" id="m_rock"]
+[ext_resource type="PackedScene" path="res://assets/models/commercial/building-a.glb" id="m_com_a"]
+[ext_resource type="PackedScene" path="res://assets/models/commercial/building-b.glb" id="m_com_b"]
+[ext_resource type="PackedScene" path="res://assets/models/commercial/building-c.glb" id="m_com_c"]
+[ext_resource type="PackedScene" path="res://assets/models/commercial/building-d.glb" id="m_com_d"]
+[ext_resource type="PackedScene" path="res://assets/models/commercial/building-f.glb" id="m_com_f"]
+[ext_resource type="PackedScene" path="res://assets/models/commercial/building-h.glb" id="m_com_h"]
+[ext_resource type="PackedScene" path="res://assets/models/suburban/building-type-a.glb" id="m_sub_a"]
+[ext_resource type="PackedScene" path="res://assets/models/suburban/building-type-b.glb" id="m_sub_b"]
+[ext_resource type="PackedScene" path="res://assets/models/suburban/building-type-d.glb" id="m_sub_d"]
+[ext_resource type="PackedScene" path="res://assets/models/vehicles/van.glb" id="m_van"]
+[ext_resource type="PackedScene" path="res://assets/models/vehicles/sedan.glb" id="m_sedan"]
+
+[sub_resource type="PlaneMesh" id="mesh_ground"]
+size = Vector2(320, 120)
+
+[sub_resource type="StandardMaterial3D" id="mat_ground"]
+albedo_color = Color(0.298039, 0.482353, 0.278431, 1)
+roughness = 1.0
+
+[sub_resource type="StandardMaterial3D" id="mat_water"]
+albedo_color = Color(0.086275, 0.403922, 0.658824, 1)
+roughness = 0.3
+metallic = 0.15
+
+[sub_resource type="PlaneMesh" id="mesh_pad"]
+size = Vector2(1, 1)
+
+[sub_resource type="StandardMaterial3D" id="mat_concrete"]
+albedo_color = Color(0.407843, 0.443137, 0.494118, 1)
+roughness = 1.0
+
+[sub_resource type="BoxMesh" id="mesh_dam"]
+size = Vector3(1, 1, 1)
+
+[sub_resource type="StandardMaterial3D" id="mat_dam"]
+albedo_color = Color(0.658824, 0.690196, 0.741176, 1)
+roughness = 1.0
+
+[sub_resource type="StandardMaterial3D" id="mat_spill"]
+albedo_color = Color(0.85, 0.94, 0.98, 1)
+roughness = 0.2
+
+[sub_resource type="TorusMesh" id="mesh_halo"]
+inner_radius = 0.86
+outer_radius = 1.0
+rings = 8
+ring_segments = 40
+
+[sub_resource type="StandardMaterial3D" id="mat_halo"]
+albedo_color = Color(0.498039, 0.890196, 0.941176, 1)
+shading_mode = 0
+emission_enabled = true
+emission = Color(0.498039, 0.890196, 0.941176, 1)
+emission_energy_multiplier = 1.4
+
+[sub_resource type="Environment" id="env_city"]
+background_mode = 1
+background_color = Color(0.184314, 0.658824, 0.878431, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.184314, 0.658824, 0.878431, 1)
+ambient_light_energy = 0.45
+
+[node name="City" type="Node3D"]
+script = ExtResource("s_city_controller")
+ui_layer_path = NodePath("UILayer")
+camera_path = NodePath("Camera")
+energy_network_path = NodePath("EnergyNetwork")
+day_night_path = NodePath("DayNight")
+pan_time = 0.9
+camera_pitch_degrees = -27
+camera_yaw_degrees = -18
+camera_distance = 15
+
+[node name="Camera" type="Camera3D" parent="."]
+transform = Transform3D(0.951057, 0, 0.309017, 0.140291, 0.891007, -0.431771, -0.275336, 0.45399, 0.847398, -4.13004, 9.00986, 12.711)
+fov = 50
+near = 0.1
+far = 600.0
+current = true
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.743145, 0, 0.669131, 0.527282, 0.615661, -0.585606, -0.411958, 0.788011, 0.457526, 0, 24, 0)
+light_color = Color(1, 0.972549, 0.901961, 1)
+light_energy = 1.15
+light_specular = 0.15
+shadow_enabled = true
+
+[node name="Environment" type="WorldEnvironment" parent="."]
+environment = SubResource("env_city")
+
+[node name="Ground" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 70, 0, 0)
+mesh = SubResource("mesh_ground")
+surface_material_override/0 = SubResource("mat_ground")
+
+[node name="World" type="Node3D" parent="."]
+
+[node name="HydroSite" type="Node3D" parent="World"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 0, 0, 0)
+script = ExtResource("s_renewable_site")
+site_id = &"hydro"
+display_name = "Hydro plant"
+associated_minigames = Array[StringName]([&"hydro_blockage"])
+producer_path = NodePath("Producer")
+highlightable_path = NodePath("Highlight")
+camera_focus_offset = Vector3(0, 2, -2)
+broken_output = 0.0
+restored_output = 55
+
+[node name="Visual" type="Node3D" parent="World/HydroSite"]
+
+[node name="UpperWater" type="MeshInstance3D" parent="World/HydroSite/Visual"]
+transform = Transform3D(19.4, 0, 0, 0, 1, 0, 0, 0, 26, 0, 2.5, -19)
+mesh = SubResource("mesh_pad")
+surface_material_override/0 = SubResource("mat_water")
+cast_shadow = 0
+
+[node name="Dam" type="MeshInstance3D" parent="World/HydroSite/Visual"]
+transform = Transform3D(19, 0, 0, 0, 2.6, 0, 0, 0, 2, 0, 1.3, -5)
+mesh = SubResource("mesh_dam")
+surface_material_override/0 = SubResource("mat_dam")
+
+[node name="DamCrest" type="MeshInstance3D" parent="World/HydroSite/Visual"]
+transform = Transform3D(19.6, 0, 0, 0, 0.28, 0, 0, 0, 2.8, 0, 2.72, -5)
+mesh = SubResource("mesh_dam")
+surface_material_override/0 = SubResource("mat_concrete")
+
+[node name="ToeWall" type="MeshInstance3D" parent="World/HydroSite/Visual"]
+position = Vector3(0, 0.28, -3.2)
+scale = Vector3(19.4, 0.56, 1.5)
+mesh = SubResource("mesh_dam")
+surface_material_override/0 = SubResource("mat_concrete")
+
+[node name="Buttress0" type="MeshInstance3D" parent="World/HydroSite/Visual"]
+position = Vector3(-8.6, 1.3, -3.8)
+scale = Vector3(1.2, 2.6, 1.2)
+mesh = SubResource("mesh_dam")
+surface_material_override/0 = SubResource("mat_concrete")
+
+[node name="Buttress1" type="MeshInstance3D" parent="World/HydroSite/Visual"]
+position = Vector3(-2.3, 1.3, -3.8)
+scale = Vector3(1.2, 2.6, 1.2)
+mesh = SubResource("mesh_dam")
+surface_material_override/0 = SubResource("mat_concrete")
+
+[node name="Buttress2" type="MeshInstance3D" parent="World/HydroSite/Visual"]
+position = Vector3(2.3, 1.3, -3.8)
+scale = Vector3(1.2, 2.6, 1.2)
+mesh = SubResource("mesh_dam")
+surface_material_override/0 = SubResource("mat_concrete")
+
+[node name="Buttress3" type="MeshInstance3D" parent="World/HydroSite/Visual"]
+position = Vector3(8.6, 1.3, -3.8)
+scale = Vector3(1.2, 2.6, 1.2)
+mesh = SubResource("mesh_dam")
+surface_material_override/0 = SubResource("mat_concrete")
+
+[node name="Waterwheel" parent="World/HydroSite/Visual" instance=ExtResource("p_waterwheel")]
+position = Vector3(2.9, 1.05, -1.6)
+scale = Vector3(1.15, 1.15, 1.15)
+
+[node name="Spill0" type="MeshInstance3D" parent="World/HydroSite/Visual"]
+position = Vector3(-5.45, 1.55, -3.9)
+scale = Vector3(2.6, 1.9, 0.35)
+mesh = SubResource("mesh_dam")
+surface_material_override/0 = SubResource("mat_spill")
+cast_shadow = 0
+
+[node name="Spill1" type="MeshInstance3D" parent="World/HydroSite/Visual"]
+position = Vector3(0, 1.55, -3.9)
+scale = Vector3(2.6, 1.9, 0.35)
+mesh = SubResource("mesh_dam")
+surface_material_override/0 = SubResource("mat_spill")
+cast_shadow = 0
+
+[node name="Spill2" type="MeshInstance3D" parent="World/HydroSite/Visual"]
+position = Vector3(5.45, 1.55, -3.9)
+scale = Vector3(2.6, 1.9, 0.35)
+mesh = SubResource("mesh_dam")
+surface_material_override/0 = SubResource("mat_spill")
+cast_shadow = 0
+
+[node name="SpillWater" type="Node3D" parent="World/HydroSite/Visual"]
+script = ExtResource("s_flowing_water")
+surfaces = Array[NodePath]([NodePath("../Spill0"), NodePath("../Spill1"), NodePath("../Spill2")])
+flow_speed = 1.1
+flow_direction = Vector2(0, 1)
+water_color = Color(0.396078, 0.686275, 0.85098, 1)
+foam_color = Color(1, 1, 1, 1)
+band_count = 6
+uv_tiling = Vector2(1, 2)
+softness = 0.4
+flowing = true
+
+[node name="LowerWater" type="MeshInstance3D" parent="World/HydroSite/Visual"]
+transform = Transform3D(17, 0, 0, 0, 1, 0, 0, 0, 16, 0, 0.05, 3)
+mesh = SubResource("mesh_pad")
+surface_material_override/0 = SubResource("mat_water")
+cast_shadow = 0
+
+[node name="RiverWater" type="Node3D" parent="World/HydroSite/Visual"]
+script = ExtResource("s_flowing_water")
+surfaces = Array[NodePath]([NodePath("../LowerWater")])
+flow_speed = 0.26
+flow_direction = Vector2(0, 1)
+water_color = Color(0.086275, 0.403922, 0.658824, 1)
+foam_color = Color(0.396078, 0.686275, 0.85098, 1)
+band_count = 4
+uv_tiling = Vector2(2, 4)
+softness = 0.9
+flowing = true
+
+[node name="GorgeWest" type="Node3D" parent="World/HydroSite/Visual"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, -9.6, 0, 1)
+script = ExtResource("s_model_row")
+models = Array[PackedScene]([ExtResource("m_cliff_block"), ExtResource("m_cliff_slope")])
+count = 9
+step = Vector3(0, 0, 2.5)
+model_scale = 2.5
+centred = true
+shape_seed = 18
+
+[node name="GorgeEast" type="Node3D" parent="World/HydroSite/Visual"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 9.6, 0, 1)
+script = ExtResource("s_model_row")
+models = Array[PackedScene]([ExtResource("m_cliff_slope"), ExtResource("m_cliff_block")])
+count = 9
+step = Vector3(0, 0, 2.5)
+model_scale = 2.5
+centred = true
+shape_seed = 19
+
+[node name="Apron" type="MeshInstance3D" parent="World/HydroSite/Visual"]
+transform = Transform3D(8, 0, 0, 0, 1, 0, 0, 0, 5, 5.8, 0.12, -1.8)
+mesh = SubResource("mesh_pad")
+surface_material_override/0 = SubResource("mat_concrete")
+cast_shadow = 0
+
+[node name="Powerhouse" parent="World/HydroSite/Visual" instance=ExtResource("m_powerhouse")]
+transform = Transform3D(1.69069, 0, -0.177698, 0, 1.7, 0, 0.177698, -0, 1.69069, 5.8, 0.13, -1.8)
+
+[node name="WaterTower" parent="World/HydroSite/Visual" instance=ExtResource("m_water_tower")]
+transform = Transform3D(1.46722, 0, 0.311868, -0, 1.5, 0, -0.311868, -0, 1.46722, -6.2, 0.13, -1.6)
+
+[node name="ApronWest" type="MeshInstance3D" parent="World/HydroSite/Visual"]
+transform = Transform3D(5, 0, 0, 0, 1, 0, 0, 0, 4.4, -6.2, 0.12, -1.6)
+mesh = SubResource("mesh_pad")
+surface_material_override/0 = SubResource("mat_concrete")
+cast_shadow = 0
+
+[node name="Tanks" type="Node3D" parent="World/HydroSite/Visual"]
+transform = Transform3D(0.994522, 0, -0.104528, 0, 1, 0, 0.104528, -0, 0.994522, 8.6, 0.13, 1.4)
+script = ExtResource("s_model_row")
+models = Array[PackedScene]([ExtResource("m_tank")])
+count = 2
+step = Vector3(1.6, 0, 0)
+model_scale = 1.4
+centred = true
+shape_seed = 15
+
+[node name="Logs" type="Node3D" parent="World/HydroSite/Visual"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, -1.5, 0.12, 2.6)
+script = ExtResource("s_model_row")
+models = Array[PackedScene]([ExtResource("m_log"), ExtResource("m_log_large"), ExtResource("m_campfire_logs")])
+count = 4
+step = Vector3(2.6, 0, 0.9)
+model_scale = 1.7
+yaw_jitter = 60.0
+position_jitter = Vector3(0.5, 0, 0.5)
+centred = true
+shape_seed = 16
+
+[node name="Trees" type="Node3D" parent="World/HydroSite/Visual"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 14, 0, 4)
+script = ExtResource("s_model_row")
+models = Array[PackedScene]([ExtResource("m_tree"), ExtResource("m_tree_pine"), ExtResource("m_rock"), ExtResource("m_bush")])
+count = 3
+rows = 2
+step = Vector3(2.6, 0, 0.6)
+row_step = Vector3(0.8, 0, 3.2)
+model_scale = 1.9
+yaw_jitter = 180.0
+position_jitter = Vector3(0.7, 0, 0.7)
+centred = true
+shape_seed = 17
+
+[node name="Halo" type="MeshInstance3D" parent="World/HydroSite/Visual"]
+transform = Transform3D(11, 0, 0, 0, 0.6, 0, 0, 0, 6.5, 0, 0.3, -1)
+mesh = SubResource("mesh_halo")
+surface_material_override/0 = SubResource("mat_halo")
+visible = false
+cast_shadow = 0
+
+[node name="Producer" type="Node" parent="World/HydroSite"]
+script = ExtResource("s_energy_producer")
+source_kind = &"hydro"
+maximum_output = 60.0
+active = true
+
+[node name="Highlight" type="Node" parent="World/HydroSite"]
+script = ExtResource("s_highlightable")
+visual_path = NodePath("../Visual")
+halo_path = NodePath("../Visual/Halo")
+
+[node name="SolarSite" type="Node3D" parent="World"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 36, 0, 0)
+script = ExtResource("s_renewable_site")
+site_id = &"solar"
+display_name = "Solar farm"
+associated_minigames = Array[StringName]([&"solar_alignment", &"solar_clouds", &"solar_clouds_battery"])
+producer_path = NodePath("Producer")
+highlightable_path = NodePath("Highlight")
+camera_focus_offset = Vector3(0, 1, 0)
+broken_output = 0.0
+restored_output = 50
+
+[node name="Visual" type="Node3D" parent="World/SolarSite"]
+
+[node name="Pad" type="MeshInstance3D" parent="World/SolarSite/Visual"]
+transform = Transform3D(24, 0, 0, 0, 1, 0, 0, 0, 15, 0, 0.02, 0)
+mesh = SubResource("mesh_pad")
+surface_material_override/0 = SubResource("mat_concrete")
+cast_shadow = 0
+
+[node name="Panels" type="Node3D" parent="World/SolarSite/Visual"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 0, 0.58, 0)
+script = ExtResource("s_model_row")
+models = Array[PackedScene]([ExtResource("m_solar_group")])
+count = 3
+rows = 3
+step = Vector3(4.6, 0, 0)
+row_step = Vector3(0, 0, 4.2)
+model_scale = 2.2
+pitch_degrees = 20.0
+centred = true
+shape_seed = 20
+
+[node name="Inverter" parent="World/SolarSite/Visual" instance=ExtResource("m_control_house")]
+transform = Transform3D(1.38564, 0, 0.8, -0, 1.6, 0, -0.8, -0, 1.38564, 11.5, 0, 5.5)
+
+[node name="Fence" type="Node3D" parent="World/SolarSite/Visual"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 0, 0, 8)
+script = ExtResource("s_model_row")
+models = Array[PackedScene]([ExtResource("m_bush"), ExtResource("m_grass")])
+count = 9
+step = Vector3(2.6, 0, 0)
+model_scale = 2.2
+yaw_jitter = 180.0
+position_jitter = Vector3(0.4, 0, 0.5)
+centred = true
+shape_seed = 21
+
+[node name="Halo" type="MeshInstance3D" parent="World/SolarSite/Visual"]
+transform = Transform3D(9, 0, 0, 0, 0.6, 0, 0, 0, 6.5, 0, 0.3, 0)
+mesh = SubResource("mesh_halo")
+surface_material_override/0 = SubResource("mat_halo")
+visible = false
+cast_shadow = 0
+
+[node name="Producer" type="Node" parent="World/SolarSite"]
+script = ExtResource("s_energy_producer")
+source_kind = &"solar"
+maximum_output = 55.0
+active = true
+
+[node name="Highlight" type="Node" parent="World/SolarSite"]
+script = ExtResource("s_highlightable")
+visual_path = NodePath("../Visual")
+halo_path = NodePath("../Visual/Halo")
+
+[node name="BatterySite" type="Node3D" parent="World"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 68, 0, 0)
+script = ExtResource("s_renewable_site")
+site_id = &"battery"
+display_name = "Battery station"
+associated_minigames = Array[StringName]([&"battery_storage"])
+producer_path = NodePath("Producer")
+highlightable_path = NodePath("Highlight")
+camera_focus_offset = Vector3(0, 1.6, 0)
+broken_output = 0.0
+restored_output = 30
+
+[node name="Visual" type="Node3D" parent="World/BatterySite"]
+
+[node name="Pad" type="MeshInstance3D" parent="World/BatterySite/Visual"]
+transform = Transform3D(21, 0, 0, 0, 1, 0, 0, 0, 13.5, 0, 0.02, -1)
+mesh = SubResource("mesh_pad")
+surface_material_override/0 = SubResource("mat_concrete")
+cast_shadow = 0
+
+[node name="Containers" type="Node3D" parent="World/BatterySite/Visual"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 0, 0, -1)
+script = ExtResource("s_model_row")
+models = Array[PackedScene]([ExtResource("m_container_a")])
+count = 6
+rows = 2
+step = Vector3(3.2, 0, 0)
+row_step = Vector3(0, 0, 2.6)
+model_scale = 3.4
+yaw_degrees = 90.0
+centred = true
+shape_seed = 30
+
+[node name="Tanks" type="Node3D" parent="World/BatterySite/Visual"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 12, 0, 3)
+script = ExtResource("s_model_row")
+models = Array[PackedScene]([ExtResource("m_tank"), ExtResource("m_tank_large")])
+count = 2
+step = Vector3(0, 0, 2.8)
+model_scale = 1.4
+yaw_degrees = 90.0
+centred = true
+shape_seed = 32
+
+[node name="ControlHouse" parent="World/BatterySite/Visual" instance=ExtResource("m_control_house")]
+transform = Transform3D(1.29904, 0, -0.75, 0, 1.5, 0, 0.75, -0, 1.29904, -8.5, 0, 4.5)
+
+[node name="Yard" type="Node3D" parent="World/BatterySite/Visual"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 0, 0, 9.5)
+script = ExtResource("s_model_row")
+models = Array[PackedScene]([ExtResource("m_bush"), ExtResource("m_grass"), ExtResource("m_rock")])
+count = 7
+step = Vector3(3, 0, 0)
+model_scale = 2.0
+yaw_jitter = 180.0
+position_jitter = Vector3(0.5, 0, 0.6)
+centred = true
+shape_seed = 33
+
+[node name="Halo" type="MeshInstance3D" parent="World/BatterySite/Visual"]
+transform = Transform3D(9.5, 0, 0, 0, 0.6, 0, 0, 0, 6, 0, 0.3, -1)
+mesh = SubResource("mesh_halo")
+surface_material_override/0 = SubResource("mat_halo")
+visible = false
+cast_shadow = 0
+
+[node name="Producer" type="Node" parent="World/BatterySite"]
+script = ExtResource("s_energy_producer")
+source_kind = &"battery"
+maximum_output = 34.0
+active = true
+
+[node name="Storage" type="Node" parent="World/BatterySite"]
+script = ExtResource("s_energy_storage")
+capacity = 200.0
+charge_rate = 40.0
+discharge_rate = 30.0
+stored_energy = 130.0
+
+[node name="Gauge" type="Sprite3D" parent="World/BatterySite"]
+position = Vector3(0, 4.4, -1)
+pixel_size = 0.028
+billboard = 1
+shaded = false
+no_depth_test = true
+texture_filter = 0
+script = ExtResource("s_gauge")
+storage_path = NodePath("../Storage")
+
+[node name="Highlight" type="Node" parent="World/BatterySite"]
+script = ExtResource("s_highlightable")
+visual_path = NodePath("../Visual")
+halo_path = NodePath("../Visual/Halo")
+
+[node name="SmartCitySite" type="Node3D" parent="World"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 100, 0, 10)
+script = ExtResource("s_renewable_site")
+site_id = &"smart_city"
+display_name = "Smart city lighting"
+associated_minigames = Array[StringName]([&"smart_lighting"])
+producer_path = NodePath("Producer")
+highlightable_path = NodePath("Highlight")
+camera_focus_offset = Vector3(0, 1.8, -3)
+broken_output = 0.0
+restored_output = 20
+
+[node name="Visual" type="Node3D" parent="World/SmartCitySite"]
+
+[node name="PavementNorth" type="MeshInstance3D" parent="World/SmartCitySite/Visual"]
+transform = Transform3D(30, 0, 0, 0, 1, 0, 0, 0, 2.6, 0, 0.04, -2.6)
+mesh = SubResource("mesh_pad")
+surface_material_override/0 = SubResource("mat_concrete")
+cast_shadow = 0
+
+[node name="PavementSouth" type="MeshInstance3D" parent="World/SmartCitySite/Visual"]
+transform = Transform3D(30, 0, 0, 0, 1, 0, 0, 0, 2.6, 0, 0.04, 2.6)
+mesh = SubResource("mesh_pad")
+surface_material_override/0 = SubResource("mat_concrete")
+cast_shadow = 0
+
+[node name="LightsNorth" type="Node3D" parent="World/SmartCitySite/Visual"]
+transform = Transform3D(-1, 0, -0, 0, 1, -0, 0, -0, -1, -2, 0, -2.4)
+script = ExtResource("s_model_row")
+models = Array[PackedScene]([ExtResource("m_light_square")])
+count = 5
+step = Vector3(6, 0, 0)
+model_scale = 3.4
+centred = true
+shape_seed = 41
+
+[node name="LightsSouth" type="Node3D" parent="World/SmartCitySite/Visual"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 1, 0, 2.4)
+script = ExtResource("s_model_row")
+models = Array[PackedScene]([ExtResource("m_light_square")])
+count = 5
+step = Vector3(6, 0, 0)
+model_scale = 3.4
+centred = true
+shape_seed = 42
+
+[node name="Traffic" type="Node3D" parent="World/SmartCitySite/Visual"]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, -0, 0, -5, 0, 0.6)
+script = ExtResource("s_model_row")
+models = Array[PackedScene]([ExtResource("m_sedan")])
+count = 2
+step = Vector3(0, 0, 13)
+model_scale = 1.1
+centred = true
+shape_seed = 43
+
+[node name="Halo" type="MeshInstance3D" parent="World/SmartCitySite/Visual"]
+transform = Transform3D(14, 0, 0, 0, 0.6, 0, 0, 0, 3.6, 0, 0.3, 0)
+mesh = SubResource("mesh_halo")
+surface_material_override/0 = SubResource("mat_halo")
+visible = false
+cast_shadow = 0
+
+[node name="Producer" type="Node" parent="World/SmartCitySite"]
+script = ExtResource("s_energy_producer")
+source_kind = &"solar"
+maximum_output = 24.0
+active = true
+
+[node name="Highlight" type="Node" parent="World/SmartCitySite"]
+script = ExtResource("s_highlightable")
+visual_path = NodePath("../Visual")
+halo_path = NodePath("../Visual/Halo")
+
+[node name="WindSite" type="Node3D" parent="World"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 142, 0, 0)
+script = ExtResource("s_renewable_site")
+site_id = &"wind"
+display_name = "Wind farm"
+associated_minigames = Array[StringName]([&"wind_alignment", &"wind_obstruction"])
+producer_path = NodePath("Producer")
+highlightable_path = NodePath("Highlight")
+camera_focus_offset = Vector3(0, 3.4, -1)
+broken_output = 0.0
+restored_output = 45
+
+[node name="Visual" type="Node3D" parent="World/WindSite"]
+
+[node name="Turbine0" parent="World/WindSite/Visual" instance=ExtResource("m_windmill")]
+transform = Transform3D(2.28254, 0, 0.741641, -0, 2.4, 0, -0.741641, -0, 2.28254, -8.5, 0, -4.5)
+
+[node name="Turbine1" parent="World/WindSite/Visual" instance=ExtResource("m_windmill")]
+transform = Transform3D(2.68521, 0, -0.282227, 0, 2.7, 0, 0.282227, -0, 2.68521, 0.5, 0, 0)
+
+[node name="Turbine2" parent="World/WindSite/Visual" instance=ExtResource("m_windmill")]
+transform = Transform3D(2.0098, 0, -0.894821, 0, 2.2, 0, 0.894821, -0, 2.0098, 9, 0, -3.5)
+
+[node name="Ground" type="Node3D" parent="World/WindSite/Visual"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, -1, 0, 8.6)
+script = ExtResource("s_model_row")
+models = Array[PackedScene]([ExtResource("m_grass"), ExtResource("m_bush"), ExtResource("m_rock"), ExtResource("m_tree")])
+count = 6
+rows = 2
+step = Vector3(3.6, 0, 0.5)
+row_step = Vector3(1.2, 0, 3)
+model_scale = 2.0
+yaw_jitter = 180.0
+position_jitter = Vector3(0.8, 0, 0.8)
+centred = true
+shape_seed = 53
+
+[node name="Halo" type="MeshInstance3D" parent="World/WindSite/Visual"]
+transform = Transform3D(13, 0, 0, 0, 0.6, 0, 0, 0, 7, 0, 0.3, -1)
+mesh = SubResource("mesh_halo")
+surface_material_override/0 = SubResource("mat_halo")
+visible = false
+cast_shadow = 0
+
+[node name="Producer" type="Node" parent="World/WindSite"]
+script = ExtResource("s_energy_producer")
+source_kind = &"wind"
+maximum_output = 50.0
+active = true
+
+[node name="Rotor0" type="Node" parent="World/WindSite"]
+script = ExtResource("s_turbine")
+blades_path = NodePath("../Visual/Turbine0/windmill/blades")
+producer_path = NodePath("../Producer")
+spin_axis = Vector3(1, 0, 0)
+max_degrees_per_second = 150
+idle_degrees_per_second = 12
+
+[node name="Rotor1" type="Node" parent="World/WindSite"]
+script = ExtResource("s_turbine")
+blades_path = NodePath("../Visual/Turbine1/windmill/blades")
+producer_path = NodePath("../Producer")
+spin_axis = Vector3(1, 0, 0)
+max_degrees_per_second = 132
+idle_degrees_per_second = 14
+
+[node name="Rotor2" type="Node" parent="World/WindSite"]
+script = ExtResource("s_turbine")
+blades_path = NodePath("../Visual/Turbine2/windmill/blades")
+producer_path = NodePath("../Producer")
+spin_axis = Vector3(1, 0, 0)
+max_degrees_per_second = 114
+idle_degrees_per_second = 16
+
+[node name="Highlight" type="Node" parent="World/WindSite"]
+script = ExtResource("s_highlightable")
+visual_path = NodePath("../Visual")
+halo_path = NodePath("../Visual/Halo")
+
+[node name="Buildings" type="Node3D" parent="World"]
+
+[node name="Tower" type="Node3D" parent="World/Buildings"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 84.5, 0, 4.4)
+script = ExtResource("s_city_building")
+model = ExtResource("m_com_a")
+model_scale = 2.6
+model_yaw_degrees = 0
+energy_required = 25
+priority = 1
+status_mark_size = 0.62
+status_mark_clearance = 0.12
+lit_energy = 0.45
+
+[node name="Offices" type="Node3D" parent="World/Buildings"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 91.5, 0, 5.1)
+script = ExtResource("s_city_building")
+model = ExtResource("m_com_c")
+model_scale = 2.4
+model_yaw_degrees = 6
+energy_required = 30
+priority = 1
+status_mark_size = 0.62
+status_mark_clearance = 0.12
+lit_energy = 0.45
+
+[node name="Shops" type="Node3D" parent="World/Buildings"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 98.5, 0, 4.5)
+script = ExtResource("s_city_building")
+model = ExtResource("m_com_f")
+model_scale = 2.2
+model_yaw_degrees = -5
+energy_required = 20
+priority = 0
+status_mark_size = 0.62
+status_mark_clearance = 0.12
+lit_energy = 0.45
+
+[node name="Apartments" type="Node3D" parent="World/Buildings"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 106, 0, 5.1)
+script = ExtResource("s_city_building")
+model = ExtResource("m_com_b")
+model_scale = 2.5
+model_yaw_degrees = 3
+energy_required = 25
+priority = 1
+status_mark_size = 0.62
+status_mark_clearance = 0.12
+lit_energy = 0.45
+
+[node name="Library" type="Node3D" parent="World/Buildings"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 113.5, 0, 4.5)
+script = ExtResource("s_city_building")
+model = ExtResource("m_com_h")
+model_scale = 2.3
+model_yaw_degrees = -8
+energy_required = 20
+priority = 0
+status_mark_size = 0.62
+status_mark_clearance = 0.12
+lit_energy = 0.45
+
+[node name="School" type="Node3D" parent="World/Buildings"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 102.5, 0, 16.2)
+script = ExtResource("s_city_building")
+model = ExtResource("m_com_d")
+model_scale = 2.8
+model_yaw_degrees = 180
+energy_required = 25
+priority = 5
+status_mark_size = 0.62
+status_mark_clearance = 0.12
+lit_energy = 0.45
+
+[node name="House" type="Node3D" parent="World/Buildings"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 88, 0, 15.8)
+script = ExtResource("s_city_building")
+model = ExtResource("m_sub_a")
+model_scale = 2.2
+model_yaw_degrees = 172
+energy_required = 15
+priority = 0
+status_mark_size = 0.62
+status_mark_clearance = 0.12
+lit_energy = 0.45
+
+[node name="House2" type="Node3D" parent="World/Buildings"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 94.5, 0, 16)
+script = ExtResource("s_city_building")
+model = ExtResource("m_sub_b")
+model_scale = 2.2
+model_yaw_degrees = 188
+energy_required = 15
+priority = 0
+status_mark_size = 0.62
+status_mark_clearance = 0.12
+lit_energy = 0.45
+
+[node name="House3" type="Node3D" parent="World/Buildings"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 110.5, 0, 15.6)
+script = ExtResource("s_city_building")
+model = ExtResource("m_sub_d")
+model_scale = 2.2
+model_yaw_degrees = 176
+energy_required = 15
+priority = 0
+status_mark_size = 0.62
+status_mark_clearance = 0.12
+lit_energy = 0.45
+
+[node name="BusCharger" type="Node3D" parent="World/Buildings"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 118.5, 0, 13.6)
+script = ExtResource("s_city_building")
+model = ExtResource("m_van")
+model_scale = 1.6
+model_yaw_degrees = -90.0
+energy_required = 10
+priority = 2
+draw_status_mark = true
+status_mark_size = 0.5
+status_mark_clearance = 0.15
+lit_energy = 0.45
+
+[node name="Landscape" type="Node3D" parent="World"]
+
+[node name="MainRoad" type="Node3D" parent="World/Landscape"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 96, 0.02, 10)
+script = ExtResource("s_model_row")
+models = Array[PackedScene]([ExtResource("m_road")])
+count = 64
+step = Vector3(2.4, 0, 0)
+model_scale = 2.4
+yaw_degrees = 90.0
+centred = true
+shape_seed = 60
+
+[node name="Woods" type="Node3D" parent="World/Landscape"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 62, 0, -24)
+script = ExtResource("s_model_row")
+models = Array[PackedScene]([ExtResource("m_tree"), ExtResource("m_tree_pine"), ExtResource("m_rock"), ExtResource("m_bush"), ExtResource("m_tree_pine"), ExtResource("m_grass")])
+count = 22
+rows = 3
+step = Vector3(8, 0, 1.2)
+row_step = Vector3(3, 0, 8)
+model_scale = 2.4
+yaw_jitter = 180.0
+position_jitter = Vector3(3, 0, 3)
+centred = true
+shape_seed = 61
+
+[node name="Verge" type="Node3D" parent="World/Landscape"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 62, 0, 24)
+script = ExtResource("s_model_row")
+models = Array[PackedScene]([ExtResource("m_grass"), ExtResource("m_bush"), ExtResource("m_tree"), ExtResource("m_rock")])
+count = 24
+rows = 2
+step = Vector3(7.4, 0, 0.8)
+row_step = Vector3(2, 0, 9)
+model_scale = 2.2
+yaw_jitter = 180.0
+position_jitter = Vector3(2.6, 0, 3)
+centred = true
+shape_seed = 62
+
+[node name="Clouds" type="Node3D" parent="World"]
+
+[node name="Cloud0" type="Node3D" parent="World/Clouds"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 6, 13, -14)
+script = ExtResource("s_cloud")
+puff_count = 5
+radius = 1.6
+flatten = 0.42
+spread = 0.9
+shape_seed = 101
+
+[node name="Cloud1" type="Node3D" parent="World/Clouds"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 30, 15, -18)
+script = ExtResource("s_cloud")
+puff_count = 6
+radius = 2
+flatten = 0.42
+spread = 0.9
+shape_seed = 102
+
+[node name="Cloud2" type="Node3D" parent="World/Clouds"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 72, 12.5, -12)
+script = ExtResource("s_cloud")
+puff_count = 4
+radius = 1.4
+flatten = 0.42
+spread = 0.9
+shape_seed = 103
+
+[node name="Cloud3" type="Node3D" parent="World/Clouds"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 106, 16, -20)
+script = ExtResource("s_cloud")
+puff_count = 6
+radius = 2.2
+flatten = 0.42
+spread = 0.9
+shape_seed = 104
+
+[node name="Cloud4" type="Node3D" parent="World/Clouds"]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, -0, 1, 138, 14, -16)
+script = ExtResource("s_cloud")
+puff_count = 5
+radius = 1.8
+flatten = 0.42
+spread = 0.9
+shape_seed = 105
+
+[node name="EnergyNetwork" type="Node" parent="."]
+script = ExtResource("s_energy_network")
+feed_game_manager = true
+storage_covers_shortfall = false
+
+[node name="DayNight" type="Node" parent="."]
+script = ExtResource("s_day_night")
+light_path = NodePath("../Sun")
+environment_path = NodePath("../Environment")
+transition_time = 2.0
+auto_cycle = false
+
+[node name="UILayer" type="CanvasLayer" parent="."]
+layer = 10

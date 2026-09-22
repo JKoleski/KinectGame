@@ -1,0 +1,61 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+
+    <!--
+      Why net48.
+
+      Kinect for Windows SDK 2.0 shipped in 2014. Its Microsoft.Kinect.dll
+      targets .NET Framework 4.5 and talks to the KinectMonitor Windows service
+      through native interop. Microsoft never ported it and never will; the
+      product was discontinued in 2015. .NET Core and .NET 5+ cannot host it.
+
+      net48 is the last .NET Framework release, loads a 4.5-targeted assembly
+      without a binding redirect, and is present on every Windows 10 and 11
+      install, so nothing extra is deployed with the bridge.
+    -->
+    <TargetFramework>net48</TargetFramework>
+
+    <!--
+      x64, and not negotiable. The Kinect v2 runtime service and its driver are
+      64-bit only; a 32-bit client cannot open the sensor. AnyCPU would work on
+      a 64-bit OS but would produce a binary that silently fails if it ever ran
+      32-bit, so it is pinned.
+    -->
+    <PlatformTarget>x64</PlatformTarget>
+
+    <!-- Matches SimBridge, so BridgeCore.cs cannot drift into newer C#. -->
+    <LangVersion>7.3</LangVersion>
+
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>KinectV2Bridge</AssemblyName>
+    <RootNamespace>KinectBridge.V2</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The one shared source file. All three bridges link this exact file. -->
+    <Compile Include="..\Shared\BridgeCore.cs" Link="Shared\BridgeCore.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      The SDK 2.0 installer sets KINECTSDK20_DIR, normally
+      C:\Program Files\Microsoft SDKs\Kinect\v2.0_1409\
+    -->
+    <Reference Include="Microsoft.Kinect">
+      <HintPath>$(KINECTSDK20_DIR)Lib\net45\Microsoft.Kinect.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="System" />
+  </ItemGroup>
+
+  <Target Name="CheckKinectSdk" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(KINECTSDK20_DIR)' == ''"
+           Text="Kinect for Windows SDK 2.0 not found: KINECTSDK20_DIR is not set. Install the v2.0 SDK, or build bridge/SimBridge instead if you have no sensor. See bridge/README.md." />
+    <Error Condition="!Exists('$(KINECTSDK20_DIR)Lib\net45\Microsoft.Kinect.dll')"
+           Text="KINECTSDK20_DIR is set to '$(KINECTSDK20_DIR)' but Lib\net45\Microsoft.Kinect.dll is not there." />
+  </Target>
+
+</Project>

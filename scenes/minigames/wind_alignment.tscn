@@ -1,0 +1,134 @@
+; Wind farm, turbines turned into the wind by moving a hand left and right.
+;
+; Same component as the solar farm: RotatableTarget owns the yaw, and neither
+; this scene nor its controller writes a rotation. What the score is spent on is
+; the difference. Here it sets the EnergyProducer's efficiency, and the three
+; TurbineAnimation nodes read that producer, so the blades physically speed up
+; as the aim improves. The player is told "turn the blades into the wind" and
+; sees the blades answer.
+;
+; The wind direction is a flat arrow painted on the ground rather than a
+; billboard. A billboard always faces the camera, so it cannot point anywhere;
+; a quad lying in the XZ plane under a 27 degree camera reads as a direction.
+[gd_scene load_steps=17 format=3]
+
+[ext_resource type="Script" path="res://minigames/wind/wind_alignment_controller.gd" id="s_controller"]
+[ext_resource type="Resource" path="res://data/minigames/wind_alignment.tres" id="r_definition"]
+[ext_resource type="PackedScene" path="res://scenes/minigames/stage.tscn" id="p_stage"]
+[ext_resource type="Script" path="res://components/rotatable_target.gd" id="s_rotatable"]
+[ext_resource type="Script" path="res://components/energy_producer.gd" id="s_producer"]
+[ext_resource type="Script" path="res://world/turbine_animation.gd" id="s_turbine"]
+[ext_resource type="Script" path="res://world/model_row.gd" id="s_model_row"]
+[ext_resource type="PackedScene" path="res://assets/models/industrial/windmill.glb" id="m_windmill"]
+[ext_resource type="PackedScene" path="res://assets/models/nature/grass.glb" id="m_grass"]
+[ext_resource type="PackedScene" path="res://assets/models/nature/plant_bushSmall.glb" id="m_bush"]
+[ext_resource type="PackedScene" path="res://assets/models/nature/rock_largeA.glb" id="m_rock"]
+[ext_resource type="Texture2D" path="res://assets/ui/symbols/arrow_wind.svg" id="t_arrow"]
+[ext_resource type="Texture2D" path="res://assets/ui/symbols/energy_bolt_on.svg" id="t_bolt"]
+
+[sub_resource type="PlaneMesh" id="mesh_arrow"]
+size = Vector2(11, 5.5)
+
+[sub_resource type="StandardMaterial3D" id="mat_arrow"]
+transparency = 1
+shading_mode = 0
+albedo_texture = ExtResource("t_arrow")
+texture_filter = 0
+
+[node name="WindAlignment" type="Node3D"]
+script = ExtResource("s_controller")
+definition = ExtResource("r_definition")
+success_hold = 3.2
+rotatable_path = NodePath("Rotatable")
+producer_path = NodePath("Producer")
+output_glow_path = NodePath("Site/OutputGlow")
+align_hold = 0.9
+
+[node name="Stage" parent="." instance=ExtResource("p_stage")]
+
+[node name="Producer" type="Node" parent="."]
+script = ExtResource("s_producer")
+source_kind = &"wind"
+maximum_output = 50.0
+active = true
+
+[node name="Rotatable" type="Node" parent="."]
+script = ExtResource("s_rotatable")
+visual_path = NodePath("../Site/Turbines")
+min_angle = -75.0
+max_angle = 75.0
+target_angle = -40.0
+success_tolerance = 22.0
+input_sensitivity = 1.0
+
+[node name="Site" type="Node3D" parent="."]
+
+[node name="Turbines" type="Node3D" parent="Site"]
+position = Vector3(0, 0, -13)
+
+[node name="Turbine0" parent="Site/Turbines" instance=ExtResource("m_windmill")]
+position = Vector3(-8, 0, 1.5)
+scale = Vector3(2.3, 2.3, 2.3)
+
+[node name="Turbine1" parent="Site/Turbines" instance=ExtResource("m_windmill")]
+position = Vector3(0, 0, -1)
+scale = Vector3(2.6, 2.6, 2.6)
+
+[node name="Turbine2" parent="Site/Turbines" instance=ExtResource("m_windmill")]
+position = Vector3(8, 0, 1.5)
+scale = Vector3(2.2, 2.2, 2.2)
+
+[node name="WindArrow" type="MeshInstance3D" parent="Site"]
+position = Vector3(0, 0.06, -2.5)
+rotation_degrees = Vector3(0, 130, 0)
+mesh = SubResource("mesh_arrow")
+surface_material_override/0 = SubResource("mat_arrow")
+cast_shadow = 0
+
+[node name="Ground" type="Node3D" parent="Site"]
+position = Vector3(0, 0, -19)
+script = ExtResource("s_model_row")
+models = Array[PackedScene]([ExtResource("m_grass"), ExtResource("m_bush"), ExtResource("m_rock")])
+count = 9
+rows = 2
+step = Vector3(4.2, 0, 0.6)
+row_step = Vector3(1.4, 0, 4)
+model_scale = 2.4
+yaw_jitter = 180.0
+position_jitter = Vector3(1, 0, 1)
+centred = true
+shape_seed = 53
+
+[node name="OutputGlow" type="Sprite3D" parent="Site"]
+position = Vector3(-10, 2.4, -6)
+pixel_size = 0.024
+billboard = 1
+shaded = false
+no_depth_test = true
+texture_filter = 0
+modulate = Color(1, 1, 1, 0)
+texture = ExtResource("t_bolt")
+
+[node name="Rotor0" type="Node" parent="Site"]
+script = ExtResource("s_turbine")
+blades_path = NodePath("../Turbines/Turbine0/windmill/blades")
+producer_path = NodePath("../../Producer")
+spin_axis = Vector3(1, 0, 0)
+max_degrees_per_second = 150
+idle_degrees_per_second = 6
+
+[node name="Rotor1" type="Node" parent="Site"]
+script = ExtResource("s_turbine")
+blades_path = NodePath("../Turbines/Turbine1/windmill/blades")
+producer_path = NodePath("../../Producer")
+spin_axis = Vector3(1, 0, 0)
+max_degrees_per_second = 132
+idle_degrees_per_second = 5
+
+[node name="Rotor2" type="Node" parent="Site"]
+script = ExtResource("s_turbine")
+blades_path = NodePath("../Turbines/Turbine2/windmill/blades")
+producer_path = NodePath("../../Producer")
+spin_axis = Vector3(1, 0, 0)
+max_degrees_per_second = 168
+idle_degrees_per_second = 7

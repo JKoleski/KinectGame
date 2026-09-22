@@ -1,0 +1,156 @@
+# City Power — architecture
+
+A Kinect game where the player keeps a small city's renewable energy running.
+Designed first for people with intellectual disabilities, limited range of
+movement, seated play, and one-arm play. Accessibility is the design, not a
+settings menu bolted on at the end.
+
+Engine: **Godot 4.7.2**, GDScript, **3D**.
+
+Read `CONTRACTS.md` before writing any code. Read `PROTOCOL.md` before touching
+anything under `input/adapters/` or `bridge/`.
+
+## Why 3D, and what the pivot cost
+
+The project was first scaffolded in 2D with generated sprites, then moved to 3D
+with Kenney models. The move touched the presentation and world layers and
+nothing below them: `input/`, all six autoloads, the accessibility profile, the
+minigame definitions and the entire `bridge/` tree were not edited at all. They
+speak in metres and a normalized 0..1 hand position, which has no dimension.
+
+That is worth stating plainly because it is the clearest evidence the layering
+was real rather than decorative. Changing the art direction of a Kinect game
+after the input stack was finished cost nothing in the input stack.
+
+What the pivot did discard: the generated world sprites (panels, turbines,
+buildings, debris, clouds, dam, street lights). What it kept: every generated UI
+sprite, because a 3D game still has a 2D interface, and the cursor, dwell ring,
+energy pips, icons and stars were all built for that.
+
+## Five layers
+
+| Layer | Folder | Knows about |
+| --- | --- | --- |
+| Device / input | `input/adapters`, `input/models` | UDP, JSON, Kinect generations |
+| Normalized input | `autoload/input_manager.gd`, `autoload/accessibility_manager.gd`, `input/gestures` | metres, 0..1 ranges, gesture thresholds |
+| Gameplay components | `components/` | interaction, rotation, energy |
+| Minigame orchestration | `minigames/` | objectives, completion |
+| World and global state | `world/`, `autoload/game_manager.gd` | progression, city energy |
+| Presentation | `ui/`, feedback nodes | how any of it looks and sounds |
+
+Hardware-specific code stops dead at `input/adapters/`. A minigame that mentions
+a Kinect is a bug.
+
+## Folder map
+
+```
+/autoload      GameManager InputManager AudioManager SceneManager
+               AccessibilityManager SaveManager
+/input
+  /adapters    input_adapter.gd kinect_bridge_adapter.gd
+               kinect_v1_adapter.gd kinect_v2_adapter.gd mouse_keyboard_adapter.gd
+  /models      generic_joint.gd joint_data.gd player_input_state.gd
+  /gestures    swipe_detector.gd dwell_detector.gd movement_detector.gd lean_detector.gd
+/components    interactable dwell_target swipe_receiver rotatable_target
+               movable_target highlightable energy_producer energy_consumer
+               energy_storage completion_trigger feedback_emitter tutorial_prompt
+/minigames
+  /base        minigame_controller.gd objective.gd
+  /hydro       hydro_blockage_controller.gd
+  /solar       solar_alignment_controller.gd solar_cloud_controller.gd
+  /wind        wind_alignment_controller.gd wind_obstruction_controller.gd
+  /battery     battery_storage_controller.gd
+  /smart_city  smart_lighting_controller.gd
+/world         city_controller.gd energy_network.gd renewable_site.gd
+               city_building.gd day_night_controller.gd
+/ui            cursor dwell_progress instruction_panel energy_meter
+               accessibility_ui completion_screen calibration_ui
+/data          *.gd resource scripts + *.tres minigame definitions
+/scenes        main.tscn city.tscn calibration.tscn minigames/*.tscn ui/*.tscn
+/assets
+  /models      Kenney GLBs by pack, each with its own Textures/colormap.png
+  /kenney      raw downloaded packs, carries .gdignore so Godot skips them
+  /sprites     2D interface art only (cursor, dwell ring, icons, pips, stars)
+  /audio /fonts
+/bridge        KinectV1Bridge/ KinectV2Bridge/ SimBridge/   (C#, outside the game)
+/docs          this file, CONTRACTS.md, PROTOCOL.md, ASSETS.md
+```
+
+## Interaction vocabulary
+
+Four gestures for the entire game. Nothing else is ever required.
+
+1. **Small hand movement left/right** — rotate and aim. Solar panels, wind turbines.
+2. **Small swipe left/right** — push things away. Hydro debris, clouds.
+3. **Hold hand still over a large target** — select, activate, remove. Everything else.
+4. **Small torso lean** — optional binary choice. Never required for progression.
+
+No grabbing, no closed hand, no both arms, no crouching, no jumping, no reaching.
+Hand open/closed is Kinect v2 only with no v1 equivalent, so it is absent from the
+protocol entirely and dwell does its job everywhere.
+
+## Session script
+
+`GameManager` drives a fixed sequence. Roughly five minutes. The camera moves the
+player between activities; the player never navigates a menu to get anywhere.
+
+| Step | Site | Minigame | Concept introduced |
+| --- | --- | --- | --- |
+| 0 | — | calibration | the player's own comfortable range |
+| 1 | Hydro plant | `hydro_blockage` | flowing water turns turbines |
+| 2 | Solar farm | `solar_alignment` | panels facing the sun make more power |
+| 3 | Solar farm | `solar_clouds` | clouds cut solar output |
+| 4 | Battery station | `battery_storage` | surplus power can be stored |
+| 5 | Solar farm | `solar_clouds_battery` | when the sun goes, storage covers the gap |
+| 6 | Wind farm | `wind_alignment` | turbines face the wind |
+| 7 | Wind farm | `wind_obstruction` | maintenance keeps generation up |
+| 8 | Smart city | `smart_lighting` | automation avoids waste |
+| 9 | — | completion | the systems working together |
+
+Steps 3 and 5 share a scene and differ only by their `MinigameDefinition`: the
+first lets the clouds be swept away, the second does not and routes the player to
+the battery. That difference is data, not a second controller.
+
+## Progression and scoring
+
+Stars measure how much of the session the player went through, never how well
+they moved. A player who takes four minutes on one panel earns the same stars as
+one who takes twenty seconds.
+
+```
+stars = 1 + (completed_minigames >= 3) + (completed_minigames >= 6)
+```
+
+The completion screen lists which systems are working and which concepts the
+player met. No numbers about speed, accuracy, or range appear anywhere.
+
+## Running without a Kinect
+
+The mouse/keyboard adapter is registered permanently at priority 0 and reports
+available at all times, so the project runs from the editor with no sensor and no
+bridge. Mouse position maps straight to normalized 0..1 across the viewport;
+`A`/`D` or arrow keys fire swipes; holding the cursor still performs dwell exactly
+as a hand would. `F1` cycles a debug overlay showing the active adapter, the
+normalized cursor, and the live calibration span.
+
+`bridge/SimBridge` replays synthetic skeletons over the real UDP protocol,
+announcing itself as `kinect_v1` or `kinect_v2`, which is how adapter switching
+and device compensation get tested without hardware.
+
+## Asset policy
+
+1. Kenney.nl packs for everything in the 3D world. Six packs, all CC0, all in
+   the same low-poly flat-shaded style so they sit together without clashing.
+2. Aseprite-generated sprites for the 2D interface layer, which is unaffected by
+   the world being 3D.
+3. Procedural Godot primitives rather than blocking on a missing asset.
+
+Every external asset gets a line in `docs/ASSETS.md` naming the pack, the file,
+and the licence. Missing art never blocks gameplay work.
+
+## Verification
+
+- `godot --headless --path . --quit` must import with no script errors.
+- The session must be completable end to end using mouse/keyboard alone.
+- `bridge/SimBridge` must drive the game with the sensor adapters selected,
+  proving the adapter switch and the protocol without hardware.

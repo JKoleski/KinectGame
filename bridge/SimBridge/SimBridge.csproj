@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+
+    <!--
+      net7.0 because this is the one bridge that must build and run on any dev
+      machine with nothing but the .NET SDK. It links no Kinect assembly, so it
+      has no reason to be pinned to .NET Framework like the other two.
+    -->
+    <TargetFramework>net7.0</TargetFramework>
+
+    <!--
+      C# 7.3 is the highest version Kinect-era net48 projects get by default.
+      Pinning it here means BridgeCore.cs cannot pick up a modern language
+      feature that would break KinectV1Bridge and KinectV2Bridge silently,
+      since neither of those can be compiled on a machine without an SDK.
+    -->
+    <LangVersion>7.3</LangVersion>
+
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>SimBridge</AssemblyName>
+    <RootNamespace>KinectBridge.Sim</RootNamespace>
+
+    <!-- The wire format is invariant-culture JSON; do not let a locale in. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The one shared source file. All three bridges link this exact file. -->
+    <Compile Include="..\Shared\BridgeCore.cs" Link="Shared\BridgeCore.cs" />
+  </ItemGroup>
+
+</Project>

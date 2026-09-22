@@ -1,0 +1,150 @@
+; Wind farm maintenance. A branch is caught in one rotor and the blades have
+; stopped.
+;
+; One target, one gesture: hold a hand over the branch. The DwellTarget is 190
+; screen pixels, well over the 140 px floor, because it is the only thing on
+; screen the player has to hit and there is no reason to make it tight.
+;
+; The stopped rotor is the whole of the "broken" state: the producer sits at
+; zero efficiency and TurbineAnimation, which reads that producer, holds the
+; blades still. Nothing has to be said about a fault.
+[gd_scene load_steps=16 format=3]
+
+[ext_resource type="Script" path="res://minigames/wind/wind_obstruction_controller.gd" id="s_controller"]
+[ext_resource type="Resource" path="res://data/minigames/wind_obstruction.tres" id="r_definition"]
+[ext_resource type="PackedScene" path="res://scenes/minigames/stage.tscn" id="p_stage"]
+[ext_resource type="Script" path="res://components/dwell_target.gd" id="s_dwell"]
+[ext_resource type="Script" path="res://components/movable_target.gd" id="s_movable"]
+[ext_resource type="Script" path="res://components/highlightable.gd" id="s_highlight"]
+[ext_resource type="Script" path="res://components/energy_producer.gd" id="s_producer"]
+[ext_resource type="Script" path="res://world/turbine_animation.gd" id="s_turbine"]
+[ext_resource type="Script" path="res://world/model_row.gd" id="s_model_row"]
+[ext_resource type="PackedScene" path="res://assets/models/industrial/windmill.glb" id="m_windmill"]
+[ext_resource type="PackedScene" path="res://assets/models/nature/log.glb" id="m_branch"]
+[ext_resource type="PackedScene" path="res://assets/models/nature/grass.glb" id="m_grass"]
+[ext_resource type="PackedScene" path="res://assets/models/nature/tree_simple.glb" id="m_tree"]
+[ext_resource type="Texture2D" path="res://assets/ui/symbols/energy_bolt_on.svg" id="t_bolt"]
+
+[sub_resource type="TorusMesh" id="mesh_halo"]
+inner_radius = 0.88
+outer_radius = 1.0
+rings = 8
+ring_segments = 40
+
+[sub_resource type="StandardMaterial3D" id="mat_halo"]
+albedo_color = Color(0.498039, 0.890196, 0.941176, 1)
+shading_mode = 0
+emission_enabled = true
+emission = Color(0.498039, 0.890196, 0.941176, 1)
+emission_energy_multiplier = 1.4
+
+[node name="WindObstruction" type="Node3D"]
+script = ExtResource("s_controller")
+definition = ExtResource("r_definition")
+success_hold = 3.4
+branch_path = NodePath("Site/Branch")
+producer_path = NodePath("Producer")
+output_glow_path = NodePath("Site/OutputGlow")
+
+[node name="Stage" parent="." instance=ExtResource("p_stage")]
+
+[node name="Producer" type="Node" parent="."]
+script = ExtResource("s_producer")
+source_kind = &"wind"
+maximum_output = 50.0
+active = true
+
+[node name="Site" type="Node3D" parent="."]
+
+[node name="Turbine" parent="Site" instance=ExtResource("m_windmill")]
+position = Vector3(0, 0, -7.5)
+scale = Vector3(2.7, 2.7, 2.7)
+
+[node name="TurbineFarWest" parent="Site" instance=ExtResource("m_windmill")]
+position = Vector3(-11, 0, -14)
+rotation_degrees = Vector3(0, 24, 0)
+scale = Vector3(2.4, 2.4, 2.4)
+
+[node name="TurbineFarEast" parent="Site" instance=ExtResource("m_windmill")]
+position = Vector3(10, 0, -13)
+rotation_degrees = Vector3(0, -18, 0)
+scale = Vector3(2.3, 2.3, 2.3)
+
+[node name="Branch" type="Node3D" parent="Site"]
+position = Vector3(0.9, 4.17, -6.9)
+
+[node name="Model" parent="Site/Branch" instance=ExtResource("m_branch")]
+rotation_degrees = Vector3(0, 12, 58)
+scale = Vector3(5, 5, 5)
+
+[node name="Halo" type="MeshInstance3D" parent="Site/Branch"]
+rotation_degrees = Vector3(-63, 0, 0)
+scale = Vector3(2.4, 1, 2.4)
+mesh = SubResource("mesh_halo")
+surface_material_override/0 = SubResource("mat_halo")
+visible = false
+cast_shadow = 0
+
+[node name="Dwell" type="Node3D" parent="Site/Branch"]
+script = ExtResource("s_dwell")
+target_id = &"wind_branch"
+radius = 190.0
+enabled = false
+
+[node name="Movable" type="Node" parent="Site/Branch"]
+script = ExtResource("s_movable")
+visual_path = NodePath("../Model")
+step_distance = 14.0
+push_axis = Vector3(0.8, -0.55, 0.3)
+steps_to_clear = 1
+travel_time = 0.8
+
+[node name="Highlight" type="Node" parent="Site/Branch"]
+script = ExtResource("s_highlight")
+visual_path = NodePath("../Model")
+halo_path = NodePath("../Halo")
+highlight_energy = 0.7
+
+[node name="Ground" type="Node3D" parent="Site"]
+position = Vector3(0, 0, -17)
+script = ExtResource("s_model_row")
+models = Array[PackedScene]([ExtResource("m_grass"), ExtResource("m_tree")])
+count = 8
+rows = 2
+step = Vector3(4.6, 0, 0.5)
+row_step = Vector3(1.6, 0, 4)
+model_scale = 2.4
+yaw_jitter = 180.0
+position_jitter = Vector3(1, 0, 1)
+centred = true
+shape_seed = 57
+
+[node name="OutputGlow" type="Sprite3D" parent="Site"]
+position = Vector3(-10, 2.4, -6)
+pixel_size = 0.024
+billboard = 1
+shaded = false
+no_depth_test = true
+texture_filter = 0
+modulate = Color(1, 1, 1, 0)
+texture = ExtResource("t_bolt")
+
+[node name="Rotor" type="Node" parent="Site"]
+script = ExtResource("s_turbine")
+blades_path = NodePath("../Turbine/windmill/blades")
+producer_path = NodePath("../../Producer")
+spin_axis = Vector3(1, 0, 0)
+max_degrees_per_second = 140
+idle_degrees_per_second = 0
+
+[node name="RotorWest" type="Node" parent="Site"]
+script = ExtResource("s_turbine")
+blades_path = NodePath("../TurbineFarWest/windmill/blades")
+spin_axis = Vector3(1, 0, 0)
+idle_degrees_per_second = 90
+
+[node name="RotorEast" type="Node" parent="Site"]
+script = ExtResource("s_turbine")
+blades_path = NodePath("../TurbineFarEast/windmill/blades")
+spin_axis = Vector3(1, 0, 0)
+idle_degrees_per_second = 78

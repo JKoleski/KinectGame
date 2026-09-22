@@ -1,0 +1,58 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scenes/main.gd" id="1_main"]
+
+[sub_resource type="LabelSettings" id="LabelSettings_title"]
+font_size = 128
+font_color = Color(1, 1, 1, 1)
+
+[node name="Main" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1_main")
+title_label_path = NodePath("Layout/Title")
+status_label_path = NodePath("Layout/Status")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.043137, 0.058824, 0.078431, 1)
+
+[node name="Layout" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 160.0
+offset_top = 160.0
+offset_right = -160.0
+offset_bottom = -160.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+alignment = 1
+theme_override_constants/separation = 48
+
+[node name="Title" type="Label" parent="Layout"]
+layout_mode = 2
+text = "City Power"
+label_settings = SubResource("LabelSettings_title")
+horizontal_alignment = 1
+
+[node name="Status" type="Label" parent="Layout"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.823529, 0.290196, 1)
+theme_override_font_sizes/font_size = 48
+text = "Starting up"
+horizontal_alignment = 1
+autowrap_mode = 3
