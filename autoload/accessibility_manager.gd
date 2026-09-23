@@ -63,6 +63,21 @@ func normalize_hand(state: PlayerInputState) -> Vector2:
 	return _last_normalized
 
 
+## Map one named hand through the same calibrated range as the primary cursor.
+## The slicing activity uses this for two-hand play; an absent joint is omitted.
+func normalize_joint(state: PlayerInputState, id: int) -> Vector2:
+	if state == null or not state.player_tracked:
+		return Vector2(-1.0, -1.0)
+	var hand := state.get_joint(id)
+	if hand == null or not hand.is_usable():
+		return Vector2(-1.0, -1.0)
+	var rel := hand.position - state.shoulder_center()
+	return Vector2(
+		clampf(inverse_lerp(_profile.left_limit, _profile.right_limit, rel.x), 0.0, 1.0),
+		clampf(inverse_lerp(_profile.down_limit, _profile.up_limit, rel.y), 0.0, 1.0)
+	)
+
+
 func get_dwell_duration() -> float:
 	return _profile.dwell_duration
 

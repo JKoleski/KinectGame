@@ -22,9 +22,9 @@ const MINIMUM_SIDE: float = 280.0
 ## target the player is clearly aiming at should still count.
 const EDGE_FORGIVENESS: float = 24.0
 
-const COLOUR_FILL := Color(0.043, 0.059, 0.078, 0.94)
-const COLOUR_BORDER := Color(0.541, 0.604, 0.753)
-const COLOUR_BORDER_FOCUSED := Color(1.0, 0.824, 0.290)
+const COLOUR_FILL := Color("12313d")
+const COLOUR_BORDER := Color("54808a")
+const COLOUR_BORDER_FOCUSED := Color("ffca6d")
 
 @export var target_id: StringName = &""
 @export var enabled: bool = true
@@ -124,16 +124,16 @@ func _build_styles() -> void:
 	_style_idle = StyleBoxFlat.new()
 	_style_idle.bg_color = COLOUR_FILL
 	_style_idle.border_color = COLOUR_BORDER
-	_style_idle.set_border_width_all(4)
-	_style_idle.set_corner_radius_all(24)
-	_style_idle.set_content_margin_all(36)
+	_style_idle.set_border_width_all(2)
+	_style_idle.set_corner_radius_all(14)
+	_style_idle.set_content_margin_all(30)
 
 	_style_focused = StyleBoxFlat.new()
 	_style_focused.bg_color = COLOUR_FILL
 	_style_focused.border_color = COLOUR_BORDER_FOCUSED
-	_style_focused.set_border_width_all(12)
-	_style_focused.set_corner_radius_all(24)
-	_style_focused.set_content_margin_all(28)
+	_style_focused.set_border_width_all(7)
+	_style_focused.set_corner_radius_all(14)
+	_style_focused.set_content_margin_all(25)
 
 
 func _apply_style() -> void:

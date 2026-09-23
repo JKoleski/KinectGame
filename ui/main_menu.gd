@@ -14,13 +14,13 @@ class_name MainMenu
 extends Control
 
 const COLOUR_TITLE := Color(1.0, 1.0, 1.0)
-const COLOUR_SUBTITLE := Color(0.541, 0.604, 0.753)
-const COLOUR_TILE_TITLE := Color(0.541, 0.604, 0.753)
+const COLOUR_SUBTITLE := Color("b5d9d9")
+const COLOUR_TILE_TITLE := Color("b5d9d9")
 const COLOUR_TILE_VALUE := Color(1.0, 1.0, 1.0)
 const COLOUR_DAY := Color(1.0, 0.824, 0.290)
 
-const TILE_SIZE := Vector2(460.0, 320.0)
-const ICON_SIZE := Vector2(96.0, 96.0)
+const TILE_SIZE := Vector2(480.0, 280.0)
+const ICON_SIZE := Vector2(80.0, 80.0)
 
 const ICON_PLAY: Texture2D = preload("res://assets/ui/symbols/icon_play.svg")
 const ICON_SETTINGS: Texture2D = preload("res://assets/ui/symbols/icon_settings.svg")
@@ -104,7 +104,7 @@ func _make_tile(id: StringName, icon: Texture2D) -> DwellTile:
 	var column := VBoxContainer.new()
 	column.name = "Column"
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_theme_constant_override("separation", 12)
+	column.add_theme_constant_override("separation", 10)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tile.add_child(column)
 
@@ -119,7 +119,7 @@ func _make_tile(id: StringName, icon: Texture2D) -> DwellTile:
 
 	var words := Label.new()
 	words.name = "Words"
-	words.add_theme_font_size_override("font_size", 40)
+	words.add_theme_font_size_override("font_size", 36)
 	words.add_theme_color_override("font_color", COLOUR_TILE_VALUE)
 	words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -130,7 +130,7 @@ func _make_tile(id: StringName, icon: Texture2D) -> DwellTile:
 	var detail := Label.new()
 	detail.name = "Detail"
 	detail.text = _tile_detail(id)
-	detail.add_theme_font_size_override("font_size", 26)
+	detail.add_theme_font_size_override("font_size", 23)
 	detail.add_theme_color_override("font_color", COLOUR_TILE_TITLE)
 	detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -185,12 +185,23 @@ func _on_energy_slice() -> void:
 func _fit_layout() -> void:
 	if _tiles == null:
 		return
-	var viewport_width := get_viewport_rect().size.x
-	var available := viewport_width - 96.0 - 2.0 * 32.0
+	var viewport := get_viewport_rect().size
+	var viewport_width := viewport.x
+	var preview := get_node_or_null(^"Layout/Hero/CityPreview") as Control
+	var hero := get_node_or_null(^"Layout/Hero") as Control
+	if preview != null:
+		preview.visible = viewport_width >= 1450.0 and viewport.y >= 800.0
+	if hero != null:
+		hero.custom_minimum_size.y = 360.0 if preview != null and preview.visible else 225.0
+	var available := viewport_width - 128.0 - 2.0 * 22.0
 	var tile_width := minf(TILE_SIZE.x, maxf(DwellTile.MINIMUM_SIDE, available / 3.0))
 	for tile in [_play_tile, _settings_tile, _energy_tile]:
 		if tile != null:
 			tile.custom_minimum_size = Vector2(tile_width, TILE_SIZE.y)
+	if _title != null:
+		_title.add_theme_font_size_override("font_size", 72 if viewport_width < 1450.0 else 104)
+	if _subtitle != null:
+		_subtitle.add_theme_font_size_override("font_size", 30 if viewport_width < 1450.0 else 37)
 
 
 func _on_locale_changed(_code: String) -> void:

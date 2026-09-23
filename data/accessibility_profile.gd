@@ -18,7 +18,7 @@ extends Resource
 ## 0 none .. 0.9 heavy
 @export var input_smoothing: float = 0.25
 ## Normalized units, not metres.
-@export var swipe_threshold: float = 0.18
+@export var swipe_threshold: float = 0.32
 @export var swipe_max_duration: float = 1.2
 @export var dead_zone: float = 0.02
 @export var seated_mode: bool = true

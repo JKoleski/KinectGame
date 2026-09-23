@@ -142,7 +142,7 @@ func _drive_calibration(scene: Node) -> void:
 func _drive_minigame(game: MinigameController, delta: float) -> void:
 	if game.state != MinigameController.State.ACTIVE:
 		return
-	if game.has_method("visit_hand_x"):
+	if game.has_method("visit_hand_position"):
 		_drive_route(game)
 		return
 
@@ -180,7 +180,7 @@ func _drive_route(game: MinigameController) -> void:
 	var carrying := bool(game.get("carrying_energy"))
 	var delivering := int(game.get("phase")) == 1
 	var x := 0.85 if carrying and delivering else 0.5 if carrying or delivering else 0.15
-	_adapter.set_normalized_for_test(Vector2(x, 0.5))
+	_adapter.set_normalized_for_test(Vector2(x, 0.35 if x == 0.5 else 0.75))
 
 
 # --- Step 9 ------------------------------------------------------------------

@@ -24,20 +24,25 @@ The original paths are unchanged. A separate 32-pixel aim mark identifies the
 centre used for target selection. The mark has a white rim, dark centre, and
 yellow dot. The hand retains its white fill and black outline.
 
-The panel uses the geometry from `Vector/Grey/button_rectangle_flat.svg`.
-Its grey fill changes from `#DADCE7` to `#F7FAFB`, and its outer border changes
-from `#989AAF` to `#172D3B`, matching the instruction badges. The white inner
-rim and original paths remain unchanged. Both the instruction panel and tracking
-hint use 10-pixel patches on every side. Their existing 56-pixel text insets
-remain unchanged.
+The cursor's tracking hint uses panel geometry from
+`Vector/Grey/button_rectangle_flat.svg`. Its grey fill changes from `#DADCE7`
+to `#F7FAFB`, and its outer border changes from `#989AAF` to `#172D3B`.
+The instruction panel now uses a dark Godot `StyleBoxFlat` so its text stays
+legible over the 3D story scenes.
 Stars come from `Vector/Yellow/star.svg` and `star_outline.svg`. The empty star
 uses the original outer and inner contours with an even-odd fill rule, removing
 the source artwork's solid interior. Its viewport is 128 by 120 with a 64 by 60
 viewBox. A filled star and a hollow star remain different shapes, and the
 completion screen retains its written star count.
-Energy Slice uses the same Kenney filled star as each life icon. Its oil,
-gas, coal, water, wind, and solar target symbols are drawn in
-`minigames/energy_slice/energy_slice.gd`; each target also has a text label.
+Energy Slice uses the same Kenney filled star as each life icon. Its six flying
+energy targets are 3D Kenney props selected in
+`minigames/energy_slice/energy_slice_visuals.gd`: industrial tanks for oil and
+gas, a Nature Kit rock for coal, an industrial water tower for water, a windmill
+for wind, and a solar panel for solar. Rings and written labels distinguish the
+two target classes while they move. The props come from the existing
+[City Kit (Industrial)](https://kenney.nl/assets/city-kit-industrial) and
+[Nature Kit](https://kenney.nl/assets/nature-kit) downloads, both CC0. The menu
+city preview also reuses the existing suburban and commercial Kenney buildings.
 
 `assets/ui/kenney/LICENSE-cursor.txt` and `LICENSE-ui.txt` accompany the runtime
 copies. Kenney does not require attribution, but this log records the source.

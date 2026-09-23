@@ -5,8 +5,8 @@ Designed first for people with intellectual disabilities, limited range of
 movement, seated play, and one-arm play. Accessibility is the design, not a
 settings menu bolted on at the end.
 
-Engine: **Godot 4.7.2**, GDScript. The City Power story uses 3D; the optional
-Energy Slice scene uses a 2D playfield.
+Engine: **Godot 4.7.2**, GDScript. The City Power story uses 3D. Energy Slice
+renders Kenney 3D energy props beneath a 2D blade, labels, and HUD.
 
 Read `CONTRACTS.md` before writing any code. Read `PROTOCOL.md` before touching
 anything under `input/adapters/` or `bridge/`.
@@ -62,7 +62,7 @@ a Kinect is a bug.
   /wind        wind_alignment_controller.gd wind_obstruction_controller.gd
   /battery     battery_storage_controller.gd
   /smart_city  smart_lighting_controller.gd
-  /energy_slice energy_slice.gd energy_slice_rules.gd
+  /energy_slice energy_slice.gd energy_slice_rules.gd energy_slice_visuals.gd
 /world         city_controller.gd energy_network.gd renewable_site.gd
                city_building.gd day_night_controller.gd
 /ui            cursor dwell_progress instruction_panel energy_meter
@@ -81,24 +81,27 @@ a Kinect is a bug.
 
 ## Interaction vocabulary
 
-The City Power story uses three core hand actions. Energy Slice adds a
-continuous one-hand sweep through a moving target.
+The City Power story uses broad calibrated movement and three core hand
+actions. Energy Slice adds continuous sweeps through moving 3D targets.
 
-1. **Comfortable hand travel left/right** — aim solar panels and wind turbines;
-   carry energy between the Solar, Battery, and City zones.
-2. **Small swipe left/right** — ease logs and a branch out in visible steps;
+1. **Comfortable hand travel left/right** — aim solar panels and wind turbines.
+2. **Broad swipe left/right** — ease logs and a branch out in visible steps;
    clear clouds. Direction and movement speed do not change the step size.
 3. **Hold hand still over a large target** — select a district cabinet or use
    stored power. The active cabinet glows.
+4. **Diagonal reach** — carry energy from up-left Solar to down-centre Battery,
+   then to up-right City. Both hands can bridge two stations at once.
 
 A small torso lean remains an optional binary choice and is never required.
 
-No grabbing, no closed hand, no both arms, no crouching, no jumping, no reaching.
+No grabbing, no closed hand, no crouching, and no jumping. Two-hand use is
+optional in the battery activity and Energy Slice.
 Hand open/closed is Kinect v2 only with no v1 equivalent, so it is absent from the
 protocol entirely and dwell does its job everywhere. The standalone Energy
 Slice game uses score and lives; those rules do not affect the story session.
 All main-story movement uses the player's calibrated range. There is no
-deadline or speed score. Small, slow movements count as fully as large ones.
+deadline or speed score. The small-swipe setting remains available for players
+who prefer a shorter movement.
 
 ## Session script
 

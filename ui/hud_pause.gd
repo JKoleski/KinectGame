@@ -5,8 +5,8 @@
 ## the activity is paused, which is the point: it is the way out of the pause
 ## overlay too (via that overlay's own tiles).
 ##
-## The tile is modest on purpose: an icon and one word, top-left, out of the
-## way of the instruction panel below and the energy meter above.
+## Keep a generous dwell target in the quiet corner below the world when space
+## permits; on shorter displays it returns to the top-left.
 class_name HudPause
 extends DwellTile
 
@@ -21,24 +21,33 @@ var _overlay: PauseOverlay = null
 
 func _ready() -> void:
 	target_id = &"hud_pause"
-	custom_minimum_size = Vector2(320.0, 280.0)
+	custom_minimum_size = Vector2(280.0, 280.0)
 	activated.connect(_on_activated)
 	super()
 	_build_contents()
+	get_viewport().size_changed.connect(_fit_layout)
+	_fit_layout()
+
+
+func _fit_layout() -> void:
+	var viewport := get_viewport().get_visible_rect().size
+	set_anchors_preset(Control.PRESET_TOP_LEFT)
+	size = Vector2(280.0, 280.0)
+	position = Vector2(32.0, viewport.y - 312.0) if viewport.x >= 1500.0 and viewport.y >= 850.0 else Vector2(24.0, 24.0)
 
 
 func _build_contents() -> void:
 	var column := VBoxContainer.new()
 	column.name = "Column"
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_theme_constant_override("separation", 12)
+	column.add_theme_constant_override("separation", 6)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(column)
 
 	var picture := TextureRect.new()
 	picture.name = "Icon"
 	picture.texture = ICON
-	picture.custom_minimum_size = Vector2(112.0, 112.0)
+	picture.custom_minimum_size = Vector2(72.0, 72.0)
 	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -47,7 +56,7 @@ func _build_contents() -> void:
 	var word := Label.new()
 	word.name = "Word"
 	word.text = LocalizationManager.text(&"ui.pause.open_tile")
-	word.add_theme_font_size_override("font_size", 36)
+	word.add_theme_font_size_override("font_size", 28)
 	word.add_theme_color_override("font_color", COLOUR_WORD)
 	word.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	word.mouse_filter = Control.MOUSE_FILTER_IGNORE

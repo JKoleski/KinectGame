@@ -54,6 +54,8 @@ func _ready() -> void:
 		_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_panel.visible = false
 		_panel.modulate.a = 0.0
+	get_viewport().size_changed.connect(_fit_layout)
+	_fit_layout()
 
 	# Anyone who wants to put an instruction on screen finds this through the
 	# group, so no minigame has to know where the panel lives in the tree.
@@ -140,3 +142,21 @@ func get_site() -> StringName:
 
 func get_text() -> String:
 	return _text.text if _text != null else ""
+
+
+func _fit_layout() -> void:
+	if _panel == null:
+		return
+	var viewport := get_viewport().get_visible_rect().size
+	var half_width := minf(560.0, maxf(120.0, (viewport.x - 28.0) * 0.5))
+	var height := minf(176.0, viewport.y * 0.34)
+	var bottom := -minf(42.0, viewport.y * 0.05)
+	_panel.offset_left = -half_width
+	_panel.offset_right = half_width
+	_panel.offset_bottom = bottom
+	_panel.offset_top = bottom - height
+	var compact := viewport.x < 1000.0 or viewport.y < 650.0
+	if _icon != null:
+		_icon.custom_minimum_size = Vector2(64.0, 64.0) if compact else Vector2(92.0, 92.0)
+	if _text != null:
+		_text.add_theme_font_size_override("font_size", 28 if compact else 40)

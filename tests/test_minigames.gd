@@ -75,6 +75,7 @@ func _run() -> void:
 	await _test_solar_alignment_completes()
 	await _test_solar_clouds_completes()
 	await _test_battery_storage_completes()
+	await _test_battery_two_hand_bridge()
 	await _test_solar_clouds_battery_completes()
 	await _test_wind_alignment_completes()
 	await _test_wind_obstruction_completes()
@@ -313,10 +314,10 @@ func _test_battery_storage_completes() -> void:
 	_expect(not dwell.enabled, "the old passive dwell cannot charge the battery")
 
 	for trip in 4:
-		_point_at(Vector2(0.15, 0.5))
+		_point_at(Vector2(0.15, 0.75))
 		await _wait_frames(4)
 		_expect(bool(game.get("carrying_energy")), "solar zone picks up power for trip %d" % (trip + 1))
-		_point_at(Vector2(0.5, 0.5))
+		_point_at(Vector2(0.5, 0.35))
 		await _wait_frames(4)
 		_expect(storage.block_count() == trip + 1, "battery gains one block after trip %d" % (trip + 1))
 		_expect(int(game.get("completed_trips")) == trip + 1, "only the completed hand journey counts")
@@ -329,9 +330,27 @@ func _test_battery_storage_completes() -> void:
 		"one of the two actions is done and the activity is still running")
 
 	_expect(int(game.get("phase")) == 1, "full storage changes the route to the city")
-	_point_at(Vector2(0.85, 0.5))
+	_point_at(Vector2(0.85, 0.75))
 	await _wait_for_state(game, MinigameController.State.COMPLETE)
 	_expect(game.state == MinigameController.State.COMPLETE, "reaches COMPLETE")
+	_close(game)
+
+
+func _test_battery_two_hand_bridge() -> void:
+	_begin("battery_storage: a two-hand bridge counts once and needs a new reach")
+	var game := _open(&"battery_storage")
+	if game == null:
+		return
+	await _activate(game)
+	var storage := (game.get_node(^"Site/Battery") as Node3D).get_node(^"Storage") as EnergyStorage
+	var bridge := {&"left": Vector2(0.15, 0.75), &"right": Vector2(0.5, 0.35)}
+	game.call("_try_two_hand_transfer", bridge)
+	_expect(storage.block_count() == 1, "both hands connect solar and battery")
+	game.call("_try_two_hand_transfer", bridge)
+	_expect(storage.block_count() == 1, "holding that pose does not repeat the transfer")
+	game.call("_try_two_hand_transfer", {&"left": Vector2(0.5, 0.5), &"right": Vector2(0.5, 0.5)})
+	game.call("_try_two_hand_transfer", bridge)
+	_expect(storage.block_count() == 2, "leaving and returning makes a second trip")
 	_close(game)
 
 

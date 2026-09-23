@@ -61,7 +61,7 @@
       "play": "City Power spielen",
       "play_detail": "Die Stadt mit sauberer Energie versorgen",
       "energy_slice": "Energie-Schnitt",
-      "energy_slice_detail": "Fossile Energie treffen · Saubere schonen",
+      "energy_slice_detail": "Fossile Energie schneiden · Erneuerbare schonen",
       "settings": "Einstellungen",
       "settings_detail": "Bewegung, Ton und Sprache",
       "hint": "Hand auf eine Karte halten zum Wählen",
@@ -70,7 +70,7 @@
     },
     "energy_slice": {
       "title": "Energie schneiden",
-      "instructions": "Triff ÖL, GAS und KOHLE.\nSchone WASSER, WIND und SONNE.\nVerpasst du fossile Energie oder triffst erneuerbare, verlierst du ein Leben.\n12 richtige Treffer geben ein Leben zurück.\nStreiche mit einer Hand oder ziehe die Maus.",
+      "instructions": "Schneide ÖL, GAS und KOHLE im Flug.\nSchone WASSER, WIND und SONNE.\nEin fossiles Ziel verpasst oder ein erneuerbares getroffen: ein Leben weg.\n12 richtige Schnitte geben ein Leben zurück.\nStreiche mit einer oder beiden Händen oder ziehe die Maus.",
       "start": "Start",
       "score": "PUNKTE  %d",
       "lives": "LEBEN  %d / %d",
@@ -124,9 +124,9 @@
     },
     "battery": {
       "battery_storage": {
-        "instruction": "Bewege deine Hand von den Solarpanels zur Batterie. Wiederhole es, bis vier Blöcke leuchten.",
+        "instruction": "Greife links oben zu Solar, dann unten zur Batterie. Vier Wege. Zwei Hände gehen auch.",
         "completion": "Die Batterie hat den Strom gespeichert und wieder abgegeben.",
-        "give_back": "Die Sonne ist weg. Bewege deine Hand von der Batterie zur Stadt, damit die Häuser Licht haben.",
+        "give_back": "Die Sonne ist weg. Greife unten zur Batterie und dann rechts oben zur Stadt, damit die Häuser Licht haben.",
         "zone_solar": "Solar",
         "zone_battery": "Batterie",
         "zone_city": "Stadt"

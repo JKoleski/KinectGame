@@ -547,11 +547,13 @@ func _test_main_menu_offers_three_choices() -> void:
 	)
 	_expect(ResourceLoader.exists("res://scenes/minigames/energy_slice.tscn"), "energy slicing scene exists")
 
-	var title := menu.get_node_or_null(NodePath("Layout/Title")) as Label
+	var title := menu.get_node_or_null(NodePath("Layout/Hero/Text/Title")) as Label
 	_expect(
 		title != null and not title.text.is_empty(),
 		"the title says something"
 	)
+	_expect(menu.get_node_or_null(^"Layout/Hero/CityPreview") != null,
+		"the menu shows the city the player will power")
 	var hint := menu.get_node_or_null(^"Layout/Hint") as Label
 	_expect(hint != null and not hint.text.is_empty(), "the menu explains how to choose")
 	for id: StringName in ids:

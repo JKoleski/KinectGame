@@ -18,11 +18,13 @@ hint_label_path = NodePath("Hint/Centre/Panel/Inset/Row/Text")
 
 [node name="DwellRing" type="Sprite2D" parent="."]
 texture_filter = 2
+scale = Vector2(0.72, 0.72)
 texture = ExtResource("5_ring")
 script = ExtResource("2_dwell")
 
 [node name="Hand" type="Sprite2D" parent="."]
 texture_filter = 2
+scale = Vector2(0.76, 0.76)
 texture = ExtResource("3_hand")
 
 [node name="Aim" type="Sprite2D" parent="Hand"]

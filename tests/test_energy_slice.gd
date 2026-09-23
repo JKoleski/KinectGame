@@ -53,9 +53,18 @@ func _check_scene() -> void:
 	assert(game._targets.size() == 1)
 	assert(Rules.is_fossil(game._targets[0].kind))
 	assert(game._targets[0].has("lane"))
+	var first_visual := game._targets[0].get("visual") as Node3D
+	assert(first_visual != null)
+	assert(not first_visual.find_children("*", "MeshInstance3D", true, false).is_empty())
 	var original: Vector2 = game._targets[0].position
 	game._advance_targets(0.1)
 	assert(Vector2(game._targets[0].position).distance_to(original) > 5.0)
+	game._split_target(game._targets[0])
+	assert(game._fragments.size() == 2)
+	for fragment in game._fragments:
+		assert(fragment.visual is Node3D)
+	game._start_game()
+	assert(game._fragments.is_empty())
 	# Spared renewables must leave the board without consuming a life or a spawn slot.
 	game._targets.clear()
 	game._targets.append({"kind": &"solar", "lane": 1,

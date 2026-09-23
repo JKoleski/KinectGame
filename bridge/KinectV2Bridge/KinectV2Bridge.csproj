@@ -45,7 +45,7 @@
       C:\Program Files\Microsoft SDKs\Kinect\v2.0_1409\
     -->
     <Reference Include="Microsoft.Kinect">
-      <HintPath>$(KINECTSDK20_DIR)Lib\net45\Microsoft.Kinect.dll</HintPath>
+      <HintPath>$(KINECTSDK20_DIR)Assemblies\Microsoft.Kinect.dll</HintPath>
       <Private>true</Private>
     </Reference>
     <Reference Include="System" />
@@ -54,8 +54,8 @@
   <Target Name="CheckKinectSdk" BeforeTargets="ResolveAssemblyReferences">
     <Error Condition="'$(KINECTSDK20_DIR)' == ''"
            Text="Kinect for Windows SDK 2.0 not found: KINECTSDK20_DIR is not set. Install the v2.0 SDK, or build bridge/SimBridge instead if you have no sensor. See bridge/README.md." />
-    <Error Condition="!Exists('$(KINECTSDK20_DIR)Lib\net45\Microsoft.Kinect.dll')"
-           Text="KINECTSDK20_DIR is set to '$(KINECTSDK20_DIR)' but Lib\net45\Microsoft.Kinect.dll is not there." />
+    <Error Condition="!Exists('$(KINECTSDK20_DIR)Assemblies\Microsoft.Kinect.dll')"
+           Text="KINECTSDK20_DIR is set to '$(KINECTSDK20_DIR)' but Assemblies\Microsoft.Kinect.dll is not there." />
   </Target>
 
 </Project>

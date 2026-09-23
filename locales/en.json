@@ -61,7 +61,7 @@
       "play": "Play City Power",
       "play_detail": "Restore the clean energy city",
       "energy_slice": "Energy Slice",
-      "energy_slice_detail": "Cut fossil fuels · Save clean power",
+      "energy_slice_detail": "Slash fossil energy · Protect renewables",
       "settings": "Settings",
       "settings_detail": "Movement, sound and language",
       "hint": "Hold your hand on a card to choose",
@@ -70,7 +70,7 @@
     },
     "energy_slice": {
       "title": "Energy slice",
-      "instructions": "Sweep through OIL, GAS and COAL.\nLeave WATER, WIND and SOLAR alone.\nMissing fossil fuel or cutting clean energy costs a life.\n12 clean cuts restore one missing life.\nMove one hand across a target, or drag the mouse.",
+      "instructions": "Slash OIL, GAS and COAL as they fly.\nSpare WATER, WIND and SOLAR.\nMiss a fossil or cut a renewable: lose a life.\n12 good cuts restore one life.\nSweep either or both hands, or drag the mouse.",
       "start": "Start",
       "score": "SCORE  %d",
       "lives": "LIVES  %d / %d",
@@ -124,9 +124,9 @@
     },
     "battery": {
       "battery_storage": {
-        "instruction": "Move your hand from the solar panels to the battery. Repeat until four blocks glow.",
+        "instruction": "Reach up-left to Solar, then down to Battery. Make four trips. Two hands work too.",
         "completion": "The battery kept the power and gave it back.",
-        "give_back": "The sun has gone. Move your hand from the battery to the city to light the homes.",
+        "give_back": "The sun has gone. Reach down to the battery, then up-right to the city to light the homes.",
         "zone_solar": "Solar",
         "zone_battery": "Battery",
         "zone_city": "City"

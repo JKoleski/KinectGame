@@ -1,14 +1,17 @@
-## Carry solar power to the battery in four comfortable hand trips. When the
-## sun fades, carry the stored power to the city. Zones are wide and a visit
-## counts on entry, with no hold, speed threshold, or time limit.
+## Carry solar power along a diagonal route four times, then deliver it to the
+## city. The route uses the player's calibrated horizontal and vertical reach.
+## Two tracked hands can bridge adjacent stations at once; one hand remains enough.
 extends MinigameController
 
 enum Phase { CHARGING, DELIVERING }
 
-const SOLAR_MAX_X := 0.31
-const BATTERY_MIN_X := 0.37
-const BATTERY_MAX_X := 0.63
-const CITY_MIN_X := 0.69
+const SOLAR_MAX_X := 0.24
+const SOLAR_MIN_Y := 0.60
+const BATTERY_MIN_X := 0.42
+const BATTERY_MAX_X := 0.58
+const BATTERY_MAX_Y := 0.44
+const CITY_MIN_X := 0.76
+const CITY_MIN_Y := 0.60
 const TRIPS_TO_FILL := 4
 const ROUTE_KEYS: Array[String] = [
 	"gameplay.battery.battery_storage.zone_solar",
@@ -30,6 +33,7 @@ var _storage: EnergyStorage
 var _highlight: Highlightable
 var _dwell: DwellTarget
 var _route_cards: Array[PanelContainer] = []
+var _two_hand_ready: bool = true
 
 
 func _on_intro() -> void:
@@ -66,6 +70,7 @@ func _on_input_enabled(enabled: bool) -> void:
 	if not enabled:
 		# A missing hand or pause cannot finish a trip from a stale cursor position.
 		carrying_energy = false
+		_two_hand_ready = true
 	_refresh_route()
 
 
@@ -77,27 +82,74 @@ func _process(delta: float) -> void:
 		return
 	if not is_input_enabled() or not InputManager.is_player_tracked() or _storage == null:
 		return
-	visit_hand_x(InputManager.get_normalized_hand_position().x)
+	var hands := InputManager.get_normalized_hands()
+	if _try_two_hand_transfer(hands):
+		return
+	visit_hand_position(InputManager.get_normalized_hand_position())
 
 
-## Public so the same visit sequence can be checked with a synthetic hand.
-## Input remains gated here; tests do not bypass pause or tracking.
-func visit_hand_x(x: float) -> void:
+## Public so the same diagonal visit sequence can be checked with a synthetic
+## hand. Input remains gated here; tests do not bypass pause or tracking.
+func visit_hand_position(point: Vector2) -> void:
 	if not is_input_enabled() or not InputManager.is_player_tracked() or _storage == null:
 		return
 	if phase == Phase.CHARGING:
-		if not carrying_energy and x <= SOLAR_MAX_X:
+		if not carrying_energy and _in_solar(point):
 			carrying_energy = true
 			_refresh_route()
-		elif carrying_energy and x >= BATTERY_MIN_X and x <= BATTERY_MAX_X:
+		elif carrying_energy and _in_battery(point):
 			_finish_charge_trip()
-	elif not carrying_energy and x >= BATTERY_MIN_X and x <= BATTERY_MAX_X:
+	elif not carrying_energy and _in_battery(point):
 		carrying_energy = true
 		_refresh_route()
-	elif carrying_energy and x >= CITY_MIN_X:
-		carrying_energy = false
-		_refresh_route()
-		complete_objective()
+	elif carrying_energy and _in_city(point):
+		_finish_delivery_trip()
+
+
+func _in_solar(point: Vector2) -> bool:
+	return point.x <= SOLAR_MAX_X and point.y >= SOLAR_MIN_Y
+
+
+func _in_battery(point: Vector2) -> bool:
+	return point.x >= BATTERY_MIN_X and point.x <= BATTERY_MAX_X and point.y <= BATTERY_MAX_Y
+
+
+func _in_city(point: Vector2) -> bool:
+	return point.x >= CITY_MIN_X and point.y >= CITY_MIN_Y
+
+
+## A simultaneous reach with both hands powers a station as soon as each hand
+## occupies one end of the route. One hand must leave before it can count again.
+func _try_two_hand_transfer(hands: Dictionary) -> bool:
+	if not is_input_enabled() or not InputManager.is_player_tracked() or _storage == null:
+		return false
+	if hands.size() < 2:
+		_two_hand_ready = true
+		return false
+	var left: Vector2 = hands.get(&"left", Vector2(-1.0, -1.0))
+	var right: Vector2 = hands.get(&"right", Vector2(-1.0, -1.0))
+	var paired := false
+	if phase == Phase.CHARGING:
+		paired = (_in_solar(left) and _in_battery(right)) or (_in_solar(right) and _in_battery(left))
+	else:
+		paired = (_in_battery(left) and _in_city(right)) or (_in_battery(right) and _in_city(left))
+	if not paired:
+		_two_hand_ready = true
+		return false
+	if not _two_hand_ready:
+		return true
+	_two_hand_ready = false
+	if phase == Phase.CHARGING:
+		_finish_charge_trip()
+	else:
+		_finish_delivery_trip()
+	return true
+
+
+func _finish_delivery_trip() -> void:
+	carrying_energy = false
+	_refresh_route()
+	complete_objective()
 
 
 func _finish_charge_trip() -> void:
@@ -140,20 +192,29 @@ func _refresh_route_labels(_code: String = "") -> void:
 		return
 	for i in range(3):
 		var label := _route_cards[i].get_node(^"Content/Label") as Label
-		label.text = LocalizationManager.text(ROUTE_KEYS[i])
+		label.text = "%s  %s" % [LocalizationManager.text(ROUTE_KEYS[i]), "↓" if i == 1 else "↑"]
 
 
 func _resize_route_ui() -> void:
 	if _route_cards.size() != 3:
 		return
-	var compact := get_viewport().get_visible_rect().size.x < 1000.0
+	var viewport := get_viewport().get_visible_rect().size
+	var compact := viewport.x < 1000.0 or viewport.y < 800.0
+	var route := get_node(^"RouteLayer/Route") as HBoxContainer
+	var instruction_height := minf(176.0, viewport.y * 0.34)
+	var instruction_bottom := minf(42.0, viewport.y * 0.05)
+	var route_height := 78.0 if compact else 110.0
+	route.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	route.position = Vector2(viewport.x * 0.08,
+		viewport.y - instruction_bottom - instruction_height - route_height - (34.0 if compact else 140.0))
+	route.size = Vector2(viewport.x * 0.84, route_height)
 	for card in _route_cards:
 		var content := card.get_node(^"Content") as HBoxContainer
 		var icon := card.get_node(^"Content/Icon") as TextureRect
 		var label := card.get_node(^"Content/Label") as Label
 		content.add_theme_constant_override(&"separation", 8 if compact else 16)
 		icon.custom_minimum_size = Vector2(52, 52) if compact else Vector2(76, 76)
-		label.add_theme_font_size_override(&"font_size", 20 if compact else 30)
+		label.add_theme_font_size_override(&"font_size", 20 if compact else 28)
 	_refresh_route()
 
 
@@ -174,10 +235,10 @@ func _refresh_route() -> void:
 
 func _card_style(active: bool) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.92, 0.99, 0.96, 0.94) if active else Color(0.91, 0.95, 0.96, 0.88)
-	style.border_color = Color(0.06, 0.35, 0.39) if active else Color(0.26, 0.35, 0.39)
-	style.set_border_width_all(6 if active else 2)
-	style.set_corner_radius_all(18)
+	style.bg_color = Color("12313d") if active else Color(0.07, 0.16, 0.20, 0.82)
+	style.border_color = Color("58e6d0") if active else Color("52727a")
+	style.set_border_width_all(5 if active else 2)
+	style.set_corner_radius_all(12)
 	style.content_margin_left = 12.0
 	style.content_margin_right = 12.0
 	style.content_margin_top = 8.0

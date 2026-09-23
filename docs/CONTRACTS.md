@@ -117,6 +117,7 @@ func is_player_tracked() -> bool
 func get_player_state() -> PlayerInputState
 func get_hand_position() -> Vector3              # raw metres
 func get_normalized_hand_position() -> Vector2   # 0..1, calibrated, smoothed
+func get_normalized_hands() -> Dictionary         # left/right -> calibrated 0..1; mouse exposes one
 func get_torso_position() -> Vector3
 func get_active_source() -> StringName
 func get_device_info() -> Dictionary
@@ -137,6 +138,7 @@ signal calibration_completed(profile: AccessibilityProfile)
 
 func get_profile() -> AccessibilityProfile
 func normalize_hand(state: PlayerInputState) -> Vector2   # clamped 0..1
+func normalize_joint(state: PlayerInputState, id: int) -> Vector2  # -1,-1 if absent
 func get_dwell_duration() -> float
 func get_swipe_threshold() -> float      # normalized units, not metres
 func get_swipe_max_duration() -> float
@@ -178,7 +180,7 @@ class_name AccessibilityProfile extends Resource
 @export var movement_sensitivity: float = 1.0
 @export var dwell_duration: float = 1.4     # seconds
 @export var input_smoothing: float = 0.25   # 0 none .. 0.9 heavy
-@export var swipe_threshold: float = 0.18   # normalized units
+@export var swipe_threshold: float = 0.32   # normalized units; shorter setting available
 @export var swipe_max_duration: float = 1.2
 @export var dead_zone: float = 0.02
 @export var seated_mode: bool = true
@@ -866,11 +868,13 @@ other is the pulse-or-stop pair that the one-task-at-a-time rule turns into.
 `success_hold` is a pause to watch the water start flowing, not a clock. Nothing
 is measured during it and nothing can be lost.
 
-The battery activity reads `InputManager.get_normalized_hand_position().x` and
-accepts visits to broad Solar, Battery, and City zones. Four Solar-to-Battery
-trips fill the four gauge blocks; a Battery-to-City trip delivers power after
-sunset. `visit_hand_x(x)` is gated by active, tracked input, so a paused or lost
-player cannot complete a trip. Parking a hand in one zone adds nothing.
+The battery activity reads the calibrated 2D hand position and accepts diagonal
+visits to up-left Solar, down-centre Battery, and up-right City. Four
+Solar-to-Battery trips fill the four gauge blocks; a Battery-to-City trip
+delivers power after sunset. Two Kinect hands can bridge adjacent zones for a
+trip, but one hand is sufficient. `visit_hand_position(point)` is gated by
+active, tracked input, so a paused or lost player cannot complete a trip.
+Parking a hand in one zone adds nothing.
 
 Smart lighting exports `switch_paths: Array[NodePath]` for three district
 cabinets. Only the current cabinet's large `DwellTarget` is enabled, and each

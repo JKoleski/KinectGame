@@ -39,7 +39,7 @@ const DWELL_KEYS: Array = [
 	&"ui.accessibility.dwell.slowest",
 ]
 
-const SWIPE_VALUES: Array = [0.10, 0.18, 0.26]
+const SWIPE_VALUES: Array = [0.18, 0.32, 0.44]
 const SWIPE_KEYS: Array = [
 	&"ui.accessibility.swipe.small_movement",
 	&"ui.accessibility.swipe.standard",

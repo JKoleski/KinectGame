@@ -7,7 +7,15 @@
 [gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://ui/instruction_panel.gd" id="1_instruction"]
-[ext_resource type="Texture2D" path="res://assets/ui/kenney/panel.svg" id="2_panel"]
+
+[sub_resource type="StyleBoxFlat" id="Style_instruction"]
+bg_color = Color(0.055, 0.14, 0.18, 0.96)
+border_width_left = 7
+border_color = Color(0.42, 0.88, 0.81, 1)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_left = 12
+corner_radius_bottom_right = 12
 
 [node name="InstructionPanel" type="Control"]
 texture_filter = 2
@@ -23,25 +31,21 @@ panel_path = NodePath("Panel")
 icon_path = NodePath("Panel/Inset/Row/Icon")
 text_path = NodePath("Panel/Inset/Row/Text")
 
-[node name="Panel" type="NinePatchRect" parent="."]
+[node name="Panel" type="Panel" parent="."]
 layout_mode = 1
 anchors_preset = 7
 anchor_left = 0.5
 anchor_top = 1.0
 anchor_right = 0.5
 anchor_bottom = 1.0
-offset_left = -620.0
-offset_top = -268.0
-offset_right = 620.0
-offset_bottom = -56.0
+offset_left = -560.0
+offset_top = -218.0
+offset_right = 560.0
+offset_bottom = -42.0
 grow_horizontal = 2
 grow_vertical = 0
 mouse_filter = 2
-texture = ExtResource("2_panel")
-patch_margin_left = 10
-patch_margin_top = 10
-patch_margin_right = 10
-patch_margin_bottom = 10
+theme_override_styles/panel = SubResource("Style_instruction")
 
 [node name="Inset" type="MarginContainer" parent="Panel"]
 layout_mode = 1
@@ -51,18 +55,18 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-theme_override_constants/margin_left = 40
-theme_override_constants/margin_top = 36
-theme_override_constants/margin_right = 40
-theme_override_constants/margin_bottom = 36
+theme_override_constants/margin_left = 28
+theme_override_constants/margin_top = 24
+theme_override_constants/margin_right = 28
+theme_override_constants/margin_bottom = 24
 
 [node name="Row" type="HBoxContainer" parent="Panel/Inset"]
 layout_mode = 2
 mouse_filter = 2
-theme_override_constants/separation = 36
+theme_override_constants/separation = 24
 
 [node name="Icon" type="TextureRect" parent="Panel/Inset/Row"]
-custom_minimum_size = Vector2(112, 112)
+custom_minimum_size = Vector2(92, 92)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_filter = 2
@@ -74,8 +78,8 @@ layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 4
 mouse_filter = 2
-theme_override_colors/font_color = Color(0.043137, 0.054902, 0.078431, 1)
-theme_override_font_sizes/font_size = 54
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 40
 text = ""
 vertical_alignment = 1
 autowrap_mode = 3

@@ -14,10 +14,8 @@
 //   every leg joint
 // Dwell replaces hand state everywhere in the game, so nothing is lost.
 //
-// UNVERIFIED. This file has never been compiled. The machine it was written on
-// has no Kinect SDK 2.0 and no .NET Framework reference assemblies, so the
-// Microsoft.Kinect API usage below has not been checked against the real
-// thing. See bridge/README.md.
+// Builds against Kinect for Windows SDK 2.0. Sensor streaming still needs
+// verification with a connected Kinect v2 device.
 
 using System;
 using System.Collections.Generic;

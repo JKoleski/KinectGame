@@ -10,10 +10,11 @@ Built for players with intellectual disabilities, limited range of movement,
 seated play, and one-arm play. The City Power story has no lives, no timers by
 default, and no game over. The optional Energy Slice game has a score and lives.
 
-The main story asks for repeatable, comfortable movement: two swipes ease each
-log from the hydro intake, four hand journeys move surplus solar power into a
+The main story asks for repeatable, comfortable movement: broad swipes ease each
+log from the hydro intake, four diagonal reaches move surplus solar power into a
 battery, three swipes loosen a turbine branch, and three large district controls
-switch off lights that are wasting power in daylight. Water, storage, turbine
+switch off lights that are wasting power in daylight. The battery also accepts
+an optional two-hand bridge between stations. Water, storage, turbine
 speed, and district lights change as the player acts. The solar and wind farms
 use gentle aiming; clouds and stored power show how the city adapts when a
 renewable source produces less. Progress depends on completed actions, not
@@ -37,8 +38,10 @@ Move the mouse to move the hand cursor, hold it still to dwell-select, and press
 `A`/`D` or the arrow keys to swipe. `F1` opens the input debug overlay.
 
 The main menu offers the City Power story, Energy Slice, and Settings. In Energy
-Slice, sweep one hand through oil, gas, and coal. Leave water, wind, and solar
-targets alone. A missed fossil target or a cut renewable target costs one of
+Slice, sweep either or both hands through flying 3D oil, gas, and coal props.
+Leave water, wind, and solar targets alone. The props use Kenney CC0 models,
+split on a cut, and can arrive in volleys for combo sweeps. A missed fossil
+target or a cut renewable target costs one of
 three lives. Correct cuts in a short sequence build a score combo, and twelve
 correct cuts restore one missing life. Targets arrive faster as the run goes
 on. With a mouse, drag across a target to cut it. The game has pause, retry,
@@ -129,16 +132,18 @@ CJK or right-to-left scripts need a font addition first; see
 
 ## Interaction vocabulary
 
-Four gestures, reused everywhere, nothing else:
+Five gestures, reused everywhere:
 
 1. Small hand movement left and right — aim and rotate
-2. Small swipe left or right — push things away
+2. Calibrated sweep left or right — push things away
 3. Hold your hand still over a large target — select or activate
-4. Small torso lean — an optional binary choice, never required
+4. Reach diagonally across the calibrated play area — carry energy between stations
+5. Small torso lean — an optional binary choice, never required
 
-Either hand works. Nothing asks you to grab, close your hand, raise both arms,
-crouch, or reach. Hand open/closed detection is Kinect v2 only and has no v1
+Either hand works. The battery has an optional two-hand shortcut, and Energy
+Slice accepts two hands at once; one hand can complete both games. Nothing asks
+you to grab, close your hand, crouch, or jump. Hand open/closed detection is Kinect v2 only and has no v1
 equivalent, so it is absent from the design entirely and dwell does that job.
-Energy Slice also uses a continuous one-hand sweep through a target. In the
-battery activity, moving between the illustrated Solar, Battery, and City zones
-carries energy; the zones use the player's calibrated reach.
+Energy Slice also uses continuous sweeps through flying targets. In the battery
+activity, moving up-left to Solar, down to Battery, then up-right to City carries
+energy; the zones use the player's calibrated horizontal and vertical reach.

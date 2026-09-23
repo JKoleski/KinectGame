@@ -87,6 +87,25 @@ func get_normalized_hand_position() -> Vector2:
 	return _smoothed
 
 
+## Both usable Kinect hands, in calibrated 0..1 coordinates. Mouse play keeps
+## one blade so the adapter's synthetic resting arm cannot cut targets.
+func get_normalized_hands() -> Dictionary:
+	var hands: Dictionary = {}
+	if not _tracked:
+		return hands
+	if get_active_source() == &"mouse_keyboard":
+		hands[&"right"] = _smoothed
+		return hands
+	for entry in [
+		[&"left", GenericJoint.Id.HAND_LEFT],
+		[&"right", GenericJoint.Id.HAND_RIGHT],
+	]:
+		var point := AccessibilityManager.normalize_joint(_state, int(entry[1]))
+		if point.x >= 0.0:
+			hands[entry[0]] = point
+	return hands
+
+
 func get_torso_position() -> Vector3:
 	var torso := _state.get_joint(GenericJoint.Id.TORSO)
 	if torso != null and torso.is_usable():

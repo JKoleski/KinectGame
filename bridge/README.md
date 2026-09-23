@@ -7,8 +7,8 @@ only its own. The wire format is `docs/PROTOCOL.md`. Read that first.
 | Project | Target | Needs | Builds on this machine |
 | --- | --- | --- | --- |
 | `SimBridge/` | `net7.0` | nothing | yes |
-| `KinectV1Bridge/` | `net48`, x86 | Kinect for Windows SDK 1.8 | no, SDK absent |
-| `KinectV2Bridge/` | `net48`, x64 | Kinect for Windows SDK 2.0 | no, SDK absent |
+| `KinectV1Bridge/` | `net48`, x86 | Kinect for Windows SDK 1.8 | yes |
+| `KinectV2Bridge/` | `net48`, x64 | Kinect for Windows SDK 2.0 | yes |
 
 All three link one file, `Shared/BridgeCore.cs`. It holds the packet types, the
 JSON writer, the eleven joint names, the UDP sender, and the body-lock rule. No
@@ -104,7 +104,7 @@ near mode and the bridge says so instead of throwing.
 Install Kinect for Windows SDK 2.0 from the Microsoft Download Center, search
 for "Kinect for Windows SDK 2.0". The installer sets `KINECTSDK20_DIR`, normally
 `C:\Program Files\Microsoft SDKs\Kinect\v2.0_1409\`. The project reads that
-variable to find `Lib\net45\Microsoft.Kinect.dll`. The sensor needs a USB 3.0
+variable to find `Assemblies\Microsoft.Kinect.dll`. The sensor needs a USB 3.0
 port and the KinectMonitor service.
 
 ```
@@ -149,9 +149,8 @@ sensor.
 anywhere.
 
 All three pin `<LangVersion>7.3</LangVersion>`. That is the version a net48
-project gets by default, so building `SimBridge` on any machine catches a modern
-C# feature creeping into `Shared/BridgeCore.cs` where it would break the two
-bridges nobody can compile without a sensor.
+project gets by default, so building `SimBridge` also catches a modern C#
+feature creeping into `Shared/BridgeCore.cs` on machines without the SDKs.
 
 ## What is verified and what is not
 
@@ -159,17 +158,13 @@ bridges nobody can compile without a sensor.
 machine. Packets were captured off the wire by a UDP listener and validated
 field by field.
 
-`KinectV1Bridge` and `KinectV2Bridge` are written but never compiled. Neither
-SDK is installed here, and without the SDK assemblies there is nothing to
-compile against. Both files were type-checked against a hand-written
-reconstruction of each SDK's API, which catches typos and syntax errors in the
-bridge sources but says nothing about whether the reconstruction matches the
-real assemblies.
+Both sensor bridges compile in Release mode against the installed Kinect SDK
+assemblies on this development machine. The v2 project reads the SDK's
+`Assemblies\Microsoft.Kinect.dll` path. A connected Kinect v1 or v2 sensor has
+not yet been used to verify live streaming, tracking quality, or physical comfort.
 
-Check these first when an SDK is available:
+Hardware checks still needed:
 
-- Every `Microsoft.Kinect` type, member, and event signature the two bridges
-  use. A reconstructed API proves only internal consistency.
 - Whether v1 seated mode leaves `Spine` and `HipCenter` untracked as expected.
   `KinectV1Bridge` estimates both from the shoulders and marks them inferred,
   because the game needs `head`, `torso`, and one hand at state 1 or better to

@@ -43,6 +43,7 @@ func _process(_delta: float) -> bool:
 
 	_test_normalization_spans()
 	_test_normalization_is_device_independent()
+	_test_each_hand_uses_calibrated_reach()
 	_test_dwell_completes_after_profile_duration()
 	_test_dwell_survives_small_drift()
 	_test_dwell_decays_gradually_on_drift_out()
@@ -118,6 +119,28 @@ func _test_normalization_is_device_independent() -> void:
 	)
 	_expect_near(near_sensor.x, far_sensor.x, "horizontal reading is the same")
 	_expect_near(near_sensor.y, far_sensor.y, "vertical reading is the same")
+
+
+func _test_each_hand_uses_calibrated_reach() -> void:
+	_begin("both tracked hands use the same calibrated play area")
+	var profile := AccessibilityProfile.new()
+	profile.left_limit = -0.40
+	profile.right_limit = 0.40
+	profile.down_limit = -0.30
+	profile.up_limit = 0.30
+	_set_profile(profile)
+	var state := _body(Vector3(0.25, -0.20, 0.0))
+	var shoulder := state.shoulder_center()
+	state.set_joint(GenericJoint.Id.HAND_LEFT,
+		JointData.create(shoulder + Vector3(-0.25, 0.20, 0.0), GenericJoint.Tracking.TRACKED))
+	var left: Vector2 = _access.normalize_joint(state, GenericJoint.Id.HAND_LEFT)
+	var right: Vector2 = _access.normalize_joint(state, GenericJoint.Id.HAND_RIGHT)
+	_expect_near(left.x, 0.1875, "left hand reaches the left zone")
+	_expect_near(left.y, 0.833333, "left hand reaches the upper zone")
+	_expect_near(right.x, 0.8125, "right hand reaches the right zone")
+	_expect_near(right.y, 0.166667, "right hand reaches the lower zone")
+	var missing: Vector2 = _access.normalize_joint(_body(Vector3.ZERO), GenericJoint.Id.HAND_LEFT)
+	_expect(missing.x < 0.0, "an untracked second hand is omitted")
 
 
 # --- Dwell -------------------------------------------------------------------

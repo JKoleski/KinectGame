@@ -32,6 +32,8 @@ var _settings_layer: CanvasLayer = null
 func _ready() -> void:
 	layer = LAYER
 	_build()
+	get_viewport().size_changed.connect(_fit_layout)
+	_fit_layout()
 	LocalizationManager.locale_changed.connect(_on_locale_changed)
 
 
@@ -102,6 +104,34 @@ func _build() -> void:
 	var menu := _make_tile(&"pause_menu", ICON_MENU)
 	menu.activated.connect(_on_menu)
 	tiles.add_child(menu)
+
+
+func _fit_layout() -> void:
+	var viewport := get_viewport().get_visible_rect().size
+	var compact := viewport.x < 900.0 or viewport.y < 600.0
+	var medium := viewport.x < 1500.0 or viewport.y < 850.0
+	var gap := 12 if compact else (22 if medium else 36)
+	var width := minf(TILE_SIZE.x, (viewport.x - 40.0 - 2.0 * gap) / 3.0)
+	var height := minf(TILE_SIZE.y, viewport.y * (0.34 if compact else 0.40))
+	var layout := get_node(^"Layout") as VBoxContainer
+	var title := get_node(^"Layout/Title") as Label
+	var hint := get_node(^"Layout/Hint") as Label
+	var tiles := get_node(^"Layout/Tiles") as HBoxContainer
+	layout.add_theme_constant_override("separation", 16 if compact else (24 if medium else 36))
+	title.add_theme_font_size_override("font_size", 42 if compact else (64 if medium else 84))
+	hint.add_theme_font_size_override("font_size", 21 if compact else (27 if medium else 32))
+	tiles.add_theme_constant_override("separation", gap)
+	for tile in tiles.get_children():
+		var card := tile as DwellTile
+		if card == null:
+			continue
+		card.custom_minimum_size = Vector2(width, height)
+		var column := card.get_node(^"Column") as VBoxContainer
+		var picture := card.get_node(^"Column/Icon") as TextureRect
+		var words := card.get_node(^"Column/Words") as Label
+		column.add_theme_constant_override("separation", 8 if compact else 16)
+		picture.custom_minimum_size = Vector2(64, 64) if compact else (Vector2(88, 88) if medium else ICON_SIZE)
+		words.add_theme_font_size_override("font_size", 27 if compact else (36 if medium else 44))
 
 
 func _on_locale_changed(_code: String) -> void:

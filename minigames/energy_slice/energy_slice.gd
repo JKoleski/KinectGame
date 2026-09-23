@@ -1,6 +1,7 @@
 extends Control
 
 const Rules = preload("res://minigames/energy_slice/energy_slice_rules.gd")
+const Visuals = preload("res://minigames/energy_slice/energy_slice_visuals.gd")
 const KENNEY_STAR: Texture2D = preload("res://assets/ui/kenney/star.svg")
 const FOSSILS: Array[StringName] = [&"oil", &"gas", &"coal"]
 const RENEWABLES: Array[StringName] = [&"water", &"wind", &"solar"]
@@ -39,6 +40,8 @@ const BOARD := Color("101d30")
 var rules = Rules.new()
 var _rng := RandomNumberGenerator.new()
 var _targets: Array[Dictionary] = []
+var _fragments: Array[Dictionary] = []
+var _bursts: Array[Dictionary] = []
 var _elapsed := 0.0
 var _spawn_in := 0.9
 var _ready_in := 0.0
@@ -49,9 +52,9 @@ var _paused := false
 var _mouse_dragging := false
 var _cut_anchor := Vector2.ZERO
 var _hand := Vector2.ZERO
-var _trail_start := Vector2.ZERO
-var _trail_end := Vector2.ZERO
-var _trail_time := 0.0
+var _hands: Dictionary = {}
+var _anchors: Dictionary = {}
+var _trails: Array[Dictionary] = []
 var _message := ""
 var _message_extra := ""
 var _message_time := 0.0
@@ -65,11 +68,17 @@ var _overlay: Control
 var _overlay_orb: Panel
 var _dwell_button: Button
 var _dwell_time := 0.0
+var _stage_container: SubViewportContainer
+var _stage_view: SubViewport
+var _stage_camera: Camera3D
+var _actors: Node3D
+var _fx: Control
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	_rng.randomize()
+	_build_3d_stage()
 	_build_hud()
 	_on_resized()
 	LocalizationManager.locale_changed.connect(_on_locale_changed)
@@ -79,22 +88,21 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	_hand = Vector2(InputManager.get_normalized_hand_position().x * size.x,
-		(1.0 - InputManager.get_normalized_hand_position().y) * size.y)
+	_read_hands(delta)
 	_update_dwell(delta)
 	if not _running or _paused:
-		_cut_anchor = _hand
-		queue_redraw()
+		_reset_anchors()
+		_redraw_stage()
 		return
 	# A lost sensor must not silently spend lives while the player cannot act.
 	if not InputManager.is_player_tracked():
-		_cut_anchor = _hand
-		queue_redraw()
+		_reset_anchors()
+		_redraw_stage()
 		return
 	if _ready_in > 0.0:
 		_ready_in = maxf(0.0, _ready_in - delta)
-		_cut_anchor = _hand
-		queue_redraw()
+		_reset_anchors()
+		_redraw_stage()
 		return
 
 	_elapsed += delta
@@ -103,19 +111,110 @@ func _process(delta: float) -> void:
 		_spawn_in = _spawn_interval() if _spawn_target() else 0.25
 	_advance_targets(delta)
 	_handle_cut()
-	_trail_time = maxf(0.0, _trail_time - delta)
+	_advance_fragments(delta)
+	_advance_bursts(delta)
+	for index in range(_trails.size() - 1, -1, -1):
+		_trails[index].time = float(_trails[index].time) - delta
+		if float(_trails[index].time) <= 0.0:
+			_trails.remove_at(index)
 	_message_time = maxf(0.0, _message_time - delta)
 	_update_hud()
-	queue_redraw()
+	_redraw_stage()
 
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		_mouse_dragging = event.pressed
-		_cut_anchor = event.position
+		_anchors[&"right"] = event.position
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		if _running:
 			_toggle_pause()
+
+
+func _build_3d_stage() -> void:
+	_stage_container = SubViewportContainer.new()
+	_stage_container.name = "EnergyModels3D"
+	_stage_container.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_stage_container.stretch = true
+	_stage_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_stage_container)
+	_stage_view = SubViewport.new()
+	_stage_view.size = Vector2i(1280, 720)
+	_stage_view.transparent_bg = true
+	_stage_view.own_world_3d = true
+	_stage_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_stage_container.add_child(_stage_view)
+	var world := Node3D.new()
+	_stage_view.add_child(world)
+	_actors = Node3D.new()
+	_actors.name = "ThrownEnergy"
+	world.add_child(_actors)
+	_stage_camera = Camera3D.new()
+	_stage_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	_stage_camera.keep_aspect = Camera3D.KEEP_WIDTH
+	_stage_camera.size = 16.0
+	_stage_camera.position = Vector3(0.0, 0.0, 20.0)
+	world.add_child(_stage_camera)
+	_stage_camera.make_current()
+	var environment := WorldEnvironment.new()
+	environment.environment = Environment.new()
+	environment.environment.background_mode = Environment.BG_COLOR
+	environment.environment.background_color = Color.TRANSPARENT
+	environment.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.environment.ambient_light_color = Color("a7c9d0")
+	environment.environment.ambient_light_energy = 0.75
+	world.add_child(environment)
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-28.0, -24.0, 0.0)
+	light.light_energy = 1.5
+	world.add_child(light)
+	var fill := DirectionalLight3D.new()
+	fill.rotation_degrees = Vector3(20.0, 155.0, 0.0)
+	fill.light_color = Color("64dacc")
+	fill.light_energy = 0.45
+	world.add_child(fill)
+	_fx = Control.new()
+	_fx.name = "BladeAndLabels"
+	_fx.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fx.draw.connect(_draw_fx)
+	add_child(_fx)
+
+
+func _read_hands(delta: float) -> void:
+	var point := InputManager.get_normalized_hand_position()
+	_hand = Vector2(point.x * size.x, (1.0 - point.y) * size.y)
+	var next: Dictionary = {}
+	var live_hands := InputManager.get_normalized_hands()
+	for key in live_hands:
+		var normalized: Vector2 = live_hands[key]
+		var destination := Vector2(normalized.x * size.x, (1.0 - normalized.y) * size.y)
+		if _hands.has(key):
+			var smoothing := AccessibilityManager.get_smoothing()
+			var blend := 1.0 - pow(smoothing, maxf(delta, 0.001) * 60.0)
+			destination = Vector2(_hands[key]).lerp(destination, blend)
+		next[key] = destination
+	_hands = next
+	for key in _anchors.keys():
+		if not _hands.has(key):
+			_anchors.erase(key)
+
+
+func _reset_anchors() -> void:
+	_anchors = _hands.duplicate()
+	_cut_anchor = _hand
+
+
+func _screen_to_world(point: Vector2, depth: float = 0.0) -> Vector3:
+	var width := maxf(1.0, size.x)
+	return Vector3((point.x / width - 0.5) * 16.0,
+		(0.5 - point.y / maxf(1.0, size.y)) * 16.0 * size.y / width, depth)
+
+
+func _redraw_stage() -> void:
+	queue_redraw()
+	if _fx != null:
+		_fx.queue_redraw()
 
 
 func _board_top() -> float:
@@ -151,7 +250,7 @@ func _prepare_next_target() -> void:
 
 
 func _spawn_target() -> bool:
-	if _targets.size() >= 7:
+	if _targets.size() >= 8:
 		return false
 	if _next_kind == &"" or _next_lane < 0:
 		_prepare_next_target()
@@ -159,29 +258,51 @@ func _spawn_target() -> bool:
 		return false
 	var kind := _next_kind
 	var lane := _next_lane
-	var x := size.x * (0.17 + 0.165 * float(lane))
 	var pace := 1.0 + 0.35 * minf(_elapsed / 95.0, 1.0)
-	var height := maxf(420.0, size.y)
-	_targets.append({
-		"kind": kind,
-		"lane": lane,
-		"position": Vector2(x, _board_bottom() + _target_radius()),
-		"velocity": Vector2(_rng.randf_range(-65.0, 65.0) * size.x / 1920.0,
-			-0.98 * height * pace),
-		"pace": pace,
-		"radius": _target_radius(),
-	})
-	if _elapsed > 18.0 and Rules.is_fossil(kind) and _rng.randf() < 0.23 and _targets.size() < 6 and lane < 4:
-		var companion: Dictionary = _targets.back().duplicate()
-		companion.kind = FOSSILS[_rng.randi_range(0, FOSSILS.size() - 1)]
-		companion.lane = lane + 1
-		companion.position.x = size.x * (0.17 + 0.165 * float(lane + 1))
-		companion.position.y += 32.0
-		companion.velocity += Vector2(-40.0, -45.0)
-		_targets.append(companion)
+	_create_target(kind, lane, pace, 0.0)
+	# Throw matching fossil-energy props together: one long sweep can score
+	# several cuts, while protected renewable props stay in their own lane.
+	if _elapsed > 11.0 and Rules.is_fossil(kind) and _rng.randf() < 0.42:
+		var second_lane := lane + 1 if lane < 4 else lane - 1
+		if _lane_safe(second_lane, kind):
+			_create_target(FOSSILS[_rng.randi_range(0, FOSSILS.size() - 1)],
+				second_lane, pace, 0.10)
+	if _elapsed > 38.0 and Rules.is_fossil(kind) and _rng.randf() < 0.16:
+		var third_lane := lane - 1 if lane > 0 else lane + 2
+		if _lane_safe(third_lane, kind) and _targets.size() < 8:
+			_create_target(FOSSILS[_rng.randi_range(0, FOSSILS.size() - 1)],
+				third_lane, pace, 0.20)
 	_next_kind = &""
 	_prepare_next_target()
 	return true
+
+
+func _lane_safe(lane: int, kind: StringName) -> bool:
+	if lane < 0 or lane > 4:
+		return false
+	for target in _targets:
+		if Rules.is_fossil(target.kind) != Rules.is_fossil(kind) and abs(lane - int(target.lane)) < 2:
+			return false
+	return true
+
+
+func _create_target(kind: StringName, lane: int, pace: float, stagger: float) -> void:
+	var point := Vector2(size.x * (0.17 + 0.165 * float(lane)),
+		_board_bottom() + _target_radius() + stagger * size.y)
+	var visual := Visuals.create_target(kind) as Node3D
+	_actors.add_child(visual)
+	visual.position = _screen_to_world(point)
+	_targets.append({
+		"kind": kind,
+		"lane": lane,
+		"position": point,
+		"velocity": Vector2(_rng.randf_range(-55.0, 55.0) * size.x / 1920.0,
+			-(1.12 + stagger * 0.20) * maxf(420.0, size.y) * pace),
+		"pace": pace,
+		"radius": _target_radius(),
+		"visual": visual,
+		"spin": _rng.randf_range(-1.9, 1.9),
+	})
 
 
 func _advance_targets(delta: float) -> void:
@@ -191,12 +312,19 @@ func _advance_targets(delta: float) -> void:
 		velocity.y += maxf(420.0, size.y) * 0.91 * pow(float(target.pace), 2.0) * delta
 		target.velocity = velocity
 		target.position = Vector2(target.position) + velocity * delta
+		var visual := target.get("visual") as Node3D
+		if visual != null:
+			visual.position = _screen_to_world(target.position)
+			visual.rotation.y += float(target.get("spin", 0.0)) * delta
+			visual.rotation.z += float(target.get("spin", 0.0)) * delta * 0.4
 		_targets[index] = target
 		if velocity.y > 0.0 and Vector2(target.position).y > _board_bottom() + float(target.radius) * 2.0:
 			if Rules.is_fossil(target.kind):
 				rules.miss_fossil()
 				_flash(_t("missed") % _item(target.kind))
 				AudioManager.play_sfx(&"lights_off")
+			if visual != null:
+				visual.queue_free()
 			_targets.remove_at(index)
 			if rules.lives <= 0:
 				_game_over()
@@ -204,26 +332,36 @@ func _advance_targets(delta: float) -> void:
 
 
 func _handle_cut() -> void:
-	if not InputManager.is_player_tracked():
-		_cut_anchor = _hand
-		return
 	if InputManager.get_active_source() == &"mouse_keyboard" and not _mouse_dragging:
-		_cut_anchor = _hand
+		_reset_anchors()
 		return
-	if _cut_anchor.distance_to(_hand) < 18.0:
-		return
-	var start := _cut_anchor
-	_cut_anchor = _hand
-	_trail_start = start
-	_trail_end = _hand
-	_trail_time = 0.0 if AccessibilityManager.is_reduced_motion() else 0.13
+	for key in _hands:
+		var end: Vector2 = _hands[key]
+		if not _anchors.has(key):
+			_anchors[key] = end
+			continue
+		var start: Vector2 = _anchors[key]
+		_anchors[key] = end
+		if start.distance_to(end) < maxf(18.0, size.x * 0.012):
+			continue
+		if start.distance_to(end) > size.x * 0.43:
+			continue
+		if not AccessibilityManager.is_reduced_motion():
+			_trails.append({"start": start, "end": end, "time": 0.15,
+				"color": TEAL if key == &"right" else Color("ffd18c")})
+		_slice_between(start, end)
+		if not _running:
+			return
+
+
+func _slice_between(start: Vector2, end: Vector2) -> void:
 	var hit_fossil := false
 	var gained_life := false
 	var earned_points := 0
 	var mistake_text := ""
 	for index in range(_targets.size() - 1, -1, -1):
 		var target: Dictionary = _targets[index]
-		if Rules.segment_hits_circle(start, _hand, target.position, float(target.radius) + 24.0):
+		if Rules.segment_hits_circle(start, end, target.position, float(target.radius) + 14.0):
 			var result: Dictionary = rules.cut(target.kind, _elapsed)
 			if result.mistake:
 				mistake_text = _t("protect") % _item(target.kind)
@@ -233,6 +371,8 @@ func _handle_cut() -> void:
 				earned_points += int(result.points)
 				gained_life = gained_life or bool(result.life_gained)
 				AudioManager.play_sfx(&"confirm")
+			_split_target(target)
+			_emit_burst(target.position, AMBER if Rules.is_fossil(target.kind) else TEAL)
 			_targets.remove_at(index)
 			if rules.lives <= 0:
 				_game_over()
@@ -245,9 +385,71 @@ func _handle_cut() -> void:
 			AudioManager.play_sfx(&"minigame_success")
 
 
+func _split_target(target: Dictionary) -> void:
+	var original := target.get("visual") as Node3D
+	if original != null:
+		original.queue_free()
+	for side in [-1, 1]:
+		var fragment := Visuals.create_fragment(target.kind, side) as Node3D
+		_actors.add_child(fragment)
+		fragment.position = _screen_to_world(target.position)
+		_fragments.append({"visual": fragment, "position": Vector2(target.position),
+			"velocity": Vector2(float(side) * _rng.randf_range(150.0, 230.0),
+				_rng.randf_range(-210.0, -90.0)), "spin": float(side) * 4.5,
+			"time": 0.70})
+
+
+func _advance_fragments(delta: float) -> void:
+	for index in range(_fragments.size() - 1, -1, -1):
+		var part: Dictionary = _fragments[index]
+		part.time = float(part.time) - delta
+		var velocity: Vector2 = part.velocity
+		velocity.y += maxf(420.0, size.y) * 1.25 * delta
+		part.velocity = velocity
+		part.position = Vector2(part.position) + velocity * delta
+		var visual := part.visual as Node3D
+		visual.position = _screen_to_world(part.position)
+		visual.rotation.z += float(part.spin) * delta
+		_fragments[index] = part
+		if float(part.time) <= 0.0:
+			visual.queue_free()
+			_fragments.remove_at(index)
+
+
+func _emit_burst(point: Vector2, ink: Color) -> void:
+	if AccessibilityManager.is_reduced_motion():
+		return
+	for particle in range(10):
+		var angle := _rng.randf_range(0.0, TAU)
+		var speed := _rng.randf_range(90.0, 300.0)
+		_bursts.append({"position": point, "velocity": Vector2.RIGHT.rotated(angle) * speed,
+			"time": 0.42, "color": ink, "radius": _rng.randf_range(3.0, 8.0)})
+
+
+func _advance_bursts(delta: float) -> void:
+	for index in range(_bursts.size() - 1, -1, -1):
+		var spark: Dictionary = _bursts[index]
+		spark.time = float(spark.time) - delta
+		spark.position = Vector2(spark.position) + Vector2(spark.velocity) * delta
+		_bursts[index] = spark
+		if float(spark.time) <= 0.0:
+			_bursts.remove_at(index)
+
+
 func _start_game() -> void:
 	rules = Rules.new()
+	for target in _targets:
+		var visual := target.get("visual") as Node3D
+		if visual != null:
+			visual.queue_free()
+	for part in _fragments:
+		var visual := part.get("visual") as Node3D
+		if visual != null:
+			visual.queue_free()
 	_targets.clear()
+	_fragments.clear()
+	_bursts.clear()
+	_trails.clear()
 	_elapsed = 0.0
 	_spawn_in = 0.7
 	_ready_in = 1.4
@@ -257,7 +459,7 @@ func _start_game() -> void:
 	_paused = false
 	_message = ""
 	_message_extra = ""
-	_cut_anchor = _hand
+	_reset_anchors()
 	_close_overlay()
 	_update_hud()
 
@@ -277,7 +479,7 @@ func _toggle_pause() -> void:
 	else:
 		_close_overlay()
 		_ready_in = 1.0
-		_cut_anchor = _hand
+		_reset_anchors()
 	_update_hud()
 
 
@@ -288,42 +490,66 @@ func _flash(text: String, extra: String = "") -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color("08121f"))
+	draw_rect(Rect2(Vector2.ZERO, size), Color("091723"))
 	var top := _board_top()
 	var bottom := _board_bottom()
 	draw_rect(Rect2(12.0, top, size.x - 24.0, bottom - top), BOARD)
-	draw_rect(Rect2(12.0, top, size.x - 24.0, bottom - top), Color("38516a"), false, 3.0)
-	for line_index in range(1, 5):
-		var line_x := size.x * float(line_index) / 5.0
-		draw_line(Vector2(line_x, top + 8.0), Vector2(line_x, bottom - 8.0),
-			Color(0.35, 0.52, 0.62, 0.13), 2.0)
+	draw_rect(Rect2(12.0, top, size.x - 24.0, bottom - top), Color("32526b"), false, 2.0)
+	for line_index in range(1, 4):
+		var line_y := lerpf(top, bottom, float(line_index) / 4.0)
+		draw_line(Vector2(24.0, line_y), Vector2(size.x - 24.0, line_y),
+			Color(0.20, 0.43, 0.52, 0.10), 2.0)
+	# A quiet city silhouette keeps the arcade game tied to the city the player
+	# is restoring; the energy props and blade remain the focal point.
+	for block in range(18):
+		var width := size.x / 18.0
+		var height := (24.0 + float((block * 17) % 5) * 12.0) * size.y / 1080.0
+		draw_rect(Rect2(block * width, bottom - height, width - 4.0, height),
+			Color("162d3b"))
+		if rules.score > 0:
+			var power := clampf(float(rules.score) / 500.0, 0.0, 1.0)
+			if float(block) / 18.0 < power:
+				draw_rect(Rect2(block * width + width * 0.35, bottom - height + 10.0,
+					width * 0.22, 7.0), Color("89dac9"))
+
+
+func _draw_fx() -> void:
+	var top := _board_top()
+	var bottom := _board_bottom()
 	for target in _targets:
 		_draw_target(target)
 	if _running and not _paused and _ready_in <= 0.0 and _spawn_in <= 0.55 and _next_lane >= 0:
 		var cue_x := size.x * (0.17 + 0.165 * float(_next_lane))
 		var cue_ink := AMBER if Rules.is_fossil(_next_kind) else TEAL
-		draw_arc(Vector2(cue_x, bottom - 18.0), 34.0, PI, TAU, 18, cue_ink, 5.0, true)
-		_draw_centered(_item(_next_kind), Vector2(cue_x, bottom - 34.0), 21, cue_ink)
-	if _trail_time > 0.0:
-		var alpha := _trail_time / 0.13
-		draw_line(_trail_start, _trail_end, Color(0.22, 0.9, 0.95, 0.20 * alpha), 38.0)
-		draw_line(_trail_start, _trail_end, Color(0.7, 1.0, 1.0, 0.8 * alpha), 8.0)
+		_fx.draw_arc(Vector2(cue_x, bottom - 18.0), 32.0, PI, TAU, 18, cue_ink, 4.0, true)
+		_draw_centered(_item(_next_kind), Vector2(cue_x, bottom - 38.0), 20, cue_ink, -1.0, _fx)
+	for spark in _bursts:
+		var ink: Color = spark.color
+		ink.a = clampf(float(spark.time) / 0.42, 0.0, 1.0)
+		_fx.draw_circle(spark.position, float(spark.radius), ink)
+	for trail in _trails:
+		var alpha := clampf(float(trail.time) / 0.15, 0.0, 1.0)
+		var ink: Color = trail.color
+		_fx.draw_line(trail.start, trail.end, Color(ink.r, ink.g, ink.b, 0.18 * alpha), 34.0)
+		_fx.draw_line(trail.start, trail.end, Color(ink.r, ink.g, ink.b, 0.95 * alpha), 7.0)
 	if InputManager.is_player_tracked():
-		draw_circle(_hand, 32.0, Color(0.18, 0.89, 0.96, 0.13))
-		draw_circle(_hand, 22.0, Color(0.3, 0.95, 1.0, 0.24))
-		draw_arc(_hand, 16.0, 0.0, TAU, 28, Color("9cffff"), 3.0, true)
-		draw_circle(_hand, 8.0, Color.WHITE)
+		for key in _hands:
+			var point: Vector2 = _hands[key]
+			var ink := TEAL if key == &"right" else Color("ffd18c")
+			_fx.draw_circle(point, 27.0, Color(ink.r, ink.g, ink.b, 0.14))
+			_fx.draw_arc(point, 17.0, 0.0, TAU, 28, ink, 3.0, true)
+			_fx.draw_circle(point, 6.0, Color.WHITE)
 	if _message_time > 0.0:
-		_draw_centered(_message, Vector2(size.x * 0.5, top + 50.0), 28, Color.WHITE)
+		_draw_centered(_message, Vector2(size.x * 0.5, top + 50.0), 28, Color.WHITE, -1.0, _fx)
 		if not _message_extra.is_empty():
-			_draw_centered(_message_extra, Vector2(size.x * 0.5, top + 82.0), 24, Color("b5ffff"))
+			_draw_centered(_message_extra, Vector2(size.x * 0.5, top + 82.0), 24, Color("b5ffff"), -1.0, _fx)
 	if _running and not _paused and _ready_in > 0.0:
-		_draw_centered(_t("ready") + "  " + str(ceili(_ready_in)), size * 0.5, 42, Color.WHITE)
+		_draw_centered(_t("ready") + "  " + str(ceili(_ready_in)), size * 0.5, 42, Color.WHITE, -1.0, _fx)
 	if not _running and _overlay == null:
-		_draw_centered(_t("ready"), size * 0.5, 32, Color.WHITE)
+		_draw_centered(_t("ready"), size * 0.5, 32, Color.WHITE, -1.0, _fx)
 	for index in range(Rules.MAX_LIVES):
 		var colour := Color.WHITE if index < rules.lives else Color(0.24, 0.32, 0.38, 0.8)
-		draw_texture_rect(KENNEY_STAR, Rect2(Vector2(22.0 + index * 49.0, bottom + 22.0), Vector2(39.0, 38.0)), false, colour)
+		_fx.draw_texture_rect(KENNEY_STAR, Rect2(Vector2(22.0 + index * 49.0, bottom + 22.0), Vector2(39.0, 38.0)), false, colour)
 
 
 func _draw_target(target: Dictionary) -> void:
@@ -331,48 +557,26 @@ func _draw_target(target: Dictionary) -> void:
 	var radius: float = target.radius
 	var fossil: bool = Rules.is_fossil(target.kind)
 	var accent := AMBER if fossil else TEAL
-	draw_circle(point, radius + 9.0, accent.darkened(0.66))
-	draw_arc(point, radius + 6.0, 0.0, TAU, 36, accent, 5.0, true)
-	draw_circle(point, radius - 2.0, Color("243040") if fossil else Color("173c42"))
-	var p := point + Vector2(0.0, -10.0)
-	match target.kind:
-		&"oil":
-			draw_rect(Rect2(p + Vector2(-17, -21), Vector2(34, 42)), accent)
-			draw_line(p + Vector2(-17, -10), p + Vector2(17, -10), Color("473020"), 4.0)
-			draw_line(p + Vector2(-17, 10), p + Vector2(17, 10), Color("473020"), 4.0)
-		&"gas":
-			draw_rect(Rect2(p + Vector2(-16, -15), Vector2(32, 37)), accent)
-			draw_rect(Rect2(p + Vector2(-8, -23), Vector2(16, 9)), accent)
-			draw_line(p + Vector2(-10, 2), p + Vector2(10, 2), Color("473020"), 3.0)
-		&"coal":
-			draw_colored_polygon(PackedVector2Array([p + Vector2(-24, 14), p + Vector2(-14, -16),
-			p + Vector2(1, -24), p + Vector2(24, -7), p + Vector2(20, 17), p + Vector2(-5, 23)]), accent)
-		&"water":
-			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -28), p + Vector2(-23, 6),
-			p + Vector2(-15, 23), p + Vector2(0, 28), p + Vector2(15, 23), p + Vector2(23, 6)]), accent)
-		&"wind":
-			draw_circle(p, 6.0, accent)
-			for blade in range(3):
-				var angle := float(blade) * TAU / 3.0
-				var outer := p + Vector2.RIGHT.rotated(angle) * 25.0
-				draw_line(p, outer, accent, 8.0)
-				draw_circle(outer, 7.0, accent)
-		&"solar":
-			draw_circle(p, 15.0, accent)
-			for ray in range(8):
-				var direction := Vector2.RIGHT.rotated(float(ray) * TAU / 8.0)
-				draw_line(p + direction * 21.0, p + direction * 29.0, accent, 4.0)
-	_draw_centered(_item(target.kind), point + Vector2(0, radius - 12.0),
-		clampi(int(radius * 0.35), 17, 23), Color.WHITE, radius * 2.0 - 12.0)
+	var label := _item(target.kind)
+	var font := ThemeDB.fallback_font
+	var font_size := clampi(int(size.x * 0.016), 14, 20)
+	var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + 26.0
+	var plate := Rect2(point.x - width * 0.5, point.y + radius * 0.75, width, 31.0)
+	_fx.draw_rect(plate, Color("102c3b") if not fossil else Color("443021"))
+	_fx.draw_rect(plate, accent, false, 2.0)
+	_draw_centered(label, plate.position + Vector2(width * 0.5, 23.0), font_size,
+		Color.WHITE, -1.0, _fx)
 
 
-func _draw_centered(value: String, baseline: Vector2, font_size: int, ink: Color, max_width: float = -1.0) -> void:
+func _draw_centered(value: String, baseline: Vector2, font_size: int, ink: Color,
+		max_width: float = -1.0, canvas: CanvasItem = null) -> void:
 	var font := ThemeDB.fallback_font
 	var width_limit := max_width if max_width > 0.0 else maxf(80.0, size.x - 32.0)
 	while font_size > 15 and font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > width_limit:
 		font_size -= 1
 	var text_width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-	draw_string(font, baseline - Vector2(text_width * 0.5, 0.0), value,
+	var surface := canvas if canvas != null else self
+	surface.draw_string(font, baseline - Vector2(text_width * 0.5, 0.0), value,
 		HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
 
 
@@ -619,6 +823,8 @@ func _on_locale_changed(_code: String) -> void:
 
 
 func _on_resized() -> void:
+	if _fx != null:
+		_fx.queue_redraw()
 	_pause_button.custom_minimum_size = Vector2(180, 84) if size.x >= 1100.0 else Vector2(130, 66)
 	_score_label.add_theme_font_size_override("font_size", 23 if size.x < 900.0 else 30)
 	_life_label.add_theme_font_size_override("font_size", 19 if size.x < 900.0 else 26)

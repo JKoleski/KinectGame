@@ -78,9 +78,9 @@ layer = 10
 [node name="PauseTile" type="PanelContainer" parent="UILayer"]
 layout_mode = 1
 anchors_preset = 0
-offset_left = 36.0
+offset_left = 32.0
 offset_top = 36.0
-offset_right = 356.0
+offset_right = 312.0
 offset_bottom = 316.0
 grow_horizontal = 0
 grow_vertical = 0

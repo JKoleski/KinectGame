@@ -61,7 +61,7 @@
       "play": "Jogar City Power",
       "play_detail": "Leve energia limpa para a cidade",
       "energy_slice": "Corte a energia suja",
-      "energy_slice_detail": "Corte energia suja · Poupe a limpa",
+      "energy_slice_detail": "Corte energia fóssil · Poupe a renovável",
       "settings": "Ajustes",
       "settings_detail": "Movimento, som e idioma",
       "hint": "Segure a mão sobre um cartão para escolher",
@@ -70,7 +70,7 @@
     },
     "energy_slice": {
       "title": "Corte a energia suja",
-      "instructions": "Corte PETRÓLEO, GÁS e CARVÃO.\nPoupe ÁGUA, VENTO e SOL.\nErrar uma fonte suja ou cortar uma limpa tira uma vida.\n12 cortes certos devolvem uma vida.\nPasse uma mão pelo alvo ou arraste o mouse.",
+      "instructions": "Corte PETRÓLEO, GÁS e CARVÃO no ar.\nPoupe ÁGUA, VENTO e SOL.\nErrar uma fonte fóssil ou cortar uma renovável tira uma vida.\n12 cortes certos devolvem uma vida.\nUse uma ou as duas mãos, ou arraste o mouse.",
       "start": "Começar",
       "score": "PONTOS  %d",
       "lives": "VIDAS  %d / %d",
@@ -124,9 +124,9 @@
     },
     "battery": {
       "battery_storage": {
-        "instruction": "Mova a mão dos painéis solares até a bateria. Repita até quatro blocos acenderem.",
+        "instruction": "Toque Solar no alto à esquerda. Desça até Bateria. Repita quatro vezes. Duas mãos também funcionam.",
         "completion": "A bateria guardou a energia e devolveu.",
-        "give_back": "O sol foi embora. Mova a mão da bateria até a cidade para acender as casas.",
+        "give_back": "O sol foi embora. Alcance a bateria embaixo e depois a cidade no alto à direita para acender as casas.",
         "zone_solar": "Solar",
         "zone_battery": "Bateria",
         "zone_city": "Cidade"

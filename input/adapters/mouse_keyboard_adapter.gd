@@ -33,7 +33,7 @@ const HAND_FORWARD: float = 0.22
 ## distance is deliberately larger than any plausible calibrated threshold so a
 ## keyboard swipe still registers for a player with a very wide demonstrated
 ## range.
-const SWIPE_IMPULSE_METRES: float = 0.30
+const SWIPE_IMPULSE_METRES: float = 0.34
 const SWIPE_IMPULSE_SECONDS: float = 0.22
 
 var _normalized: Vector2 = Vector2(0.5, 0.5)
