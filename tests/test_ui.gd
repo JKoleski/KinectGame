@@ -82,7 +82,7 @@ func _process(_delta: float) -> bool:
 	_test_completion_screen_measures_nothing()
 	_test_targets_clear_the_size_floor()
 	_test_accessibility_ui_writes_through_the_manager()
-	_test_main_menu_offers_the_two_doors()
+	_test_main_menu_offers_three_choices()
 	_test_settings_scene_comes_back_to_the_menu()
 	_test_ui_layer_never_mentions_the_device()
 
@@ -532,7 +532,7 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 
 ## The title screen offers three doors, all dwell and named in the active
 ## locale, and the settings scene it opens leads back to the menu.
-func _test_main_menu_offers_the_two_doors() -> void:
+func _test_main_menu_offers_three_choices() -> void:
 	_begin("the main menu offers City Power, Energy Slice and settings")
 
 	var menu := _instantiate("res://scenes/main.tscn")
@@ -552,6 +552,12 @@ func _test_main_menu_offers_the_two_doors() -> void:
 		title != null and not title.text.is_empty(),
 		"the title says something"
 	)
+	var hint := menu.get_node_or_null(^"Layout/Hint") as Label
+	_expect(hint != null and not hint.text.is_empty(), "the menu explains how to choose")
+	for id: StringName in ids:
+		var tile := menu.get_node_or_null("Layout/Tiles/Tile_%s" % String(id))
+		var detail := tile.get_node_or_null(^"Column/Detail") as Label if tile != null else null
+		_expect(detail != null and not detail.text.is_empty(), "%s explains its purpose" % String(id))
 
 	menu.queue_free()
 
@@ -565,6 +571,8 @@ func _test_settings_scene_comes_back_to_the_menu() -> void:
 		return
 	var panel := settings.get_node_or_null(^"Panel")
 	_expect(panel != null, "the settings scene hosts the accessibility panel")
+	var subtitle := panel.get_node_or_null(^"Layout/Subtitle") as Label if panel != null else null
+	_expect(subtitle != null and subtitle.text.contains("1"), "the first settings page has a page cue")
 	settings.queue_free()
 
 	# The panel mounted over a running activity hides its recalibrate tile,
@@ -573,6 +581,8 @@ func _test_settings_scene_comes_back_to_the_menu() -> void:
 	if overlay == null:
 		return
 	overlay.call("open")
+	var pause_hint := overlay.get_node_or_null(^"Layout/Hint") as Label
+	_expect(pause_hint != null and not pause_hint.text.is_empty(), "pause explains that play has stopped")
 	var paused_panel := (load("res://scenes/ui/accessibility_ui.tscn") as PackedScene).instantiate()
 	paused_panel.set("allow_calibration", false)
 	root.add_child(paused_panel)

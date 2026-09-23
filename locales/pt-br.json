@@ -10,8 +10,8 @@
     },
     "accessibility": {
       "title": "Como o jogo deve funcionar",
-      "subtitle_settings": "Segure a mão sobre uma caixa para mudar",
-      "subtitle_actions": "Segure a mão sobre uma caixa para escolher",
+      "subtitle_settings": "Página 1 de 2 · Segure a mão sobre uma caixa para mudar",
+      "subtitle_actions": "Página 2 de 2 · Segure a mão sobre uma caixa para escolher",
       "on": "Ligado",
       "off": "Desligado",
       "sitting_down": "Sentado",
@@ -59,8 +59,12 @@
       "title": "City Power",
       "subtitle": "Mova-se para dar energia limpa a uma cidade inteligente.",
       "play": "Jogar City Power",
+      "play_detail": "Leve energia limpa para a cidade",
       "energy_slice": "Corte a energia suja",
+      "energy_slice_detail": "Corte energia suja · Poupe a limpa",
       "settings": "Ajustes",
+      "settings_detail": "Movimento, som e idioma",
+      "hint": "Segure a mão sobre um cartão para escolher",
       "welcome": "City Power. Segure a mão sobre uma caixa para escolher.",
       "day": "Dia %d"
     },
@@ -94,6 +98,7 @@
     },
     "pause": {
       "title": "Pausa",
+      "hint": "A atividade está parada. Segure a mão sobre um cartão.",
       "open_tile": "Pausa",
       "resume": "Continuar",
       "settings": "Ajustes",

@@ -41,6 +41,9 @@ var _rng := RandomNumberGenerator.new()
 var _targets: Array[Dictionary] = []
 var _elapsed := 0.0
 var _spawn_in := 0.9
+var _ready_in := 0.0
+var _next_kind: StringName = &""
+var _next_lane := -1
 var _running := false
 var _paused := false
 var _mouse_dragging := false
@@ -50,11 +53,13 @@ var _trail_start := Vector2.ZERO
 var _trail_end := Vector2.ZERO
 var _trail_time := 0.0
 var _message := ""
+var _message_extra := ""
 var _message_time := 0.0
 var _hud: VBoxContainer
 var _score_label: Label
 var _life_label: Label
 var _recovery_label: Label
+var _recovery_bar: ProgressBar
 var _pause_button: Button
 var _overlay: Control
 var _overlay_orb: Panel
@@ -66,6 +71,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	_rng.randomize()
 	_build_hud()
+	_on_resized()
 	LocalizationManager.locale_changed.connect(_on_locale_changed)
 	resized.connect(_on_resized)
 	_show_overlay(_t("title"), _t("instructions"), _t("start"), _start_game)
@@ -80,12 +86,21 @@ func _process(delta: float) -> void:
 		_cut_anchor = _hand
 		queue_redraw()
 		return
+	# A lost sensor must not silently spend lives while the player cannot act.
+	if not InputManager.is_player_tracked():
+		_cut_anchor = _hand
+		queue_redraw()
+		return
+	if _ready_in > 0.0:
+		_ready_in = maxf(0.0, _ready_in - delta)
+		_cut_anchor = _hand
+		queue_redraw()
+		return
 
 	_elapsed += delta
 	_spawn_in -= delta
 	if _spawn_in <= 0.0:
-		_spawn_target()
-		_spawn_in = _spawn_interval()
+		_spawn_in = _spawn_interval() if _spawn_target() else 0.25
 	_advance_targets(delta)
 	_handle_cut()
 	_trail_time = maxf(0.0, _trail_time - delta)
@@ -119,32 +134,54 @@ func _spawn_interval() -> float:
 	return lerpf(1.55, 0.57, minf(_elapsed / 95.0, 1.0))
 
 
-func _spawn_target() -> void:
+func _prepare_next_target() -> void:
+	_next_kind = FOSSILS[_rng.randi_range(0, FOSSILS.size() - 1)] if _elapsed < 0.01 or _rng.randf() < 0.72 else RENEWABLES[_rng.randi_range(0, RENEWABLES.size() - 1)]
+	_next_lane = -1
+	var first_lane := _rng.randi_range(0, 4)
+	for offset in range(5):
+		var candidate := (first_lane + offset) % 5
+		var safe := true
+		for target in _targets:
+			if Rules.is_fossil(target.kind) != Rules.is_fossil(_next_kind) and abs(candidate - int(target.lane)) < 2:
+				safe = false
+				break
+		if safe:
+			_next_lane = candidate
+			break
+
+
+func _spawn_target() -> bool:
 	if _targets.size() >= 7:
-		return
-	var kind: StringName
-	if _rng.randf() < 0.72:
-		kind = FOSSILS[_rng.randi_range(0, FOSSILS.size() - 1)]
-	else:
-		kind = RENEWABLES[_rng.randi_range(0, RENEWABLES.size() - 1)]
-	var lane := _rng.randi_range(0, 4)
+		return false
+	if _next_kind == &"" or _next_lane < 0:
+		_prepare_next_target()
+	if _next_lane < 0:
+		return false
+	var kind := _next_kind
+	var lane := _next_lane
 	var x := size.x * (0.17 + 0.165 * float(lane))
 	var pace := 1.0 + 0.35 * minf(_elapsed / 95.0, 1.0)
 	var height := maxf(420.0, size.y)
 	_targets.append({
 		"kind": kind,
+		"lane": lane,
 		"position": Vector2(x, _board_bottom() + _target_radius()),
 		"velocity": Vector2(_rng.randf_range(-65.0, 65.0) * size.x / 1920.0,
 			-0.98 * height * pace),
 		"pace": pace,
 		"radius": _target_radius(),
 	})
-	if _elapsed > 18.0 and _rng.randf() < 0.23 and _targets.size() < 6:
+	if _elapsed > 18.0 and Rules.is_fossil(kind) and _rng.randf() < 0.23 and _targets.size() < 6 and lane < 4:
 		var companion: Dictionary = _targets.back().duplicate()
 		companion.kind = FOSSILS[_rng.randi_range(0, FOSSILS.size() - 1)]
-		companion.position += Vector2(_target_radius() * 2.5, 32.0)
+		companion.lane = lane + 1
+		companion.position.x = size.x * (0.17 + 0.165 * float(lane + 1))
+		companion.position.y += 32.0
 		companion.velocity += Vector2(-40.0, -45.0)
 		_targets.append(companion)
+	_next_kind = &""
+	_prepare_next_target()
+	return true
 
 
 func _advance_targets(delta: float) -> void:
@@ -179,24 +216,33 @@ func _handle_cut() -> void:
 	_cut_anchor = _hand
 	_trail_start = start
 	_trail_end = _hand
-	_trail_time = 0.13
+	_trail_time = 0.0 if AccessibilityManager.is_reduced_motion() else 0.13
+	var hit_fossil := false
+	var gained_life := false
+	var earned_points := 0
+	var mistake_text := ""
 	for index in range(_targets.size() - 1, -1, -1):
 		var target: Dictionary = _targets[index]
 		if Rules.segment_hits_circle(start, _hand, target.position, float(target.radius) + 24.0):
 			var result: Dictionary = rules.cut(target.kind, _elapsed)
 			if result.mistake:
-				_flash(_t("protect") % _item(target.kind))
+				mistake_text = _t("protect") % _item(target.kind)
 				AudioManager.play_sfx(&"lights_off")
-			elif result.life_gained:
-				_flash(_t("life_gained") % 1)
-				AudioManager.play_sfx(&"minigame_success")
 			else:
-				_flash(_t("combo") % [result.points, rules.combo])
+				hit_fossil = true
+				earned_points += int(result.points)
+				gained_life = gained_life or bool(result.life_gained)
 				AudioManager.play_sfx(&"confirm")
 			_targets.remove_at(index)
 			if rules.lives <= 0:
 				_game_over()
 				return
+	if not mistake_text.is_empty():
+		_flash(mistake_text)
+	elif hit_fossil:
+		_flash(_t("combo") % [earned_points, rules.combo], _t("life_gained") % 1 if gained_life else "")
+		if gained_life:
+			AudioManager.play_sfx(&"minigame_success")
 
 
 func _start_game() -> void:
@@ -204,9 +250,13 @@ func _start_game() -> void:
 	_targets.clear()
 	_elapsed = 0.0
 	_spawn_in = 0.7
+	_ready_in = 1.4
+	_next_kind = &""
+	_prepare_next_target()
 	_running = true
 	_paused = false
 	_message = ""
+	_message_extra = ""
 	_cut_anchor = _hand
 	_close_overlay()
 	_update_hud()
@@ -226,12 +276,14 @@ func _toggle_pause() -> void:
 		_show_overlay(_t("paused"), _t("pause_hint"), _t("continue"), _toggle_pause)
 	else:
 		_close_overlay()
+		_ready_in = 1.0
 		_cut_anchor = _hand
 	_update_hud()
 
 
-func _flash(text: String) -> void:
+func _flash(text: String, extra: String = "") -> void:
 	_message = text
+	_message_extra = extra
 	_message_time = 1.15
 
 
@@ -247,6 +299,11 @@ func _draw() -> void:
 			Color(0.35, 0.52, 0.62, 0.13), 2.0)
 	for target in _targets:
 		_draw_target(target)
+	if _running and not _paused and _ready_in <= 0.0 and _spawn_in <= 0.55 and _next_lane >= 0:
+		var cue_x := size.x * (0.17 + 0.165 * float(_next_lane))
+		var cue_ink := AMBER if Rules.is_fossil(_next_kind) else TEAL
+		draw_arc(Vector2(cue_x, bottom - 18.0), 34.0, PI, TAU, 18, cue_ink, 5.0, true)
+		_draw_centered(_item(_next_kind), Vector2(cue_x, bottom - 34.0), 21, cue_ink)
 	if _trail_time > 0.0:
 		var alpha := _trail_time / 0.13
 		draw_line(_trail_start, _trail_end, Color(0.22, 0.9, 0.95, 0.20 * alpha), 38.0)
@@ -258,6 +315,10 @@ func _draw() -> void:
 		draw_circle(_hand, 8.0, Color.WHITE)
 	if _message_time > 0.0:
 		_draw_centered(_message, Vector2(size.x * 0.5, top + 50.0), 28, Color.WHITE)
+		if not _message_extra.is_empty():
+			_draw_centered(_message_extra, Vector2(size.x * 0.5, top + 82.0), 24, Color("b5ffff"))
+	if _running and not _paused and _ready_in > 0.0:
+		_draw_centered(_t("ready") + "  " + str(ceili(_ready_in)), size * 0.5, 42, Color.WHITE)
 	if not _running and _overlay == null:
 		_draw_centered(_t("ready"), size * 0.5, 32, Color.WHITE)
 	for index in range(Rules.MAX_LIVES):
@@ -302,11 +363,14 @@ func _draw_target(target: Dictionary) -> void:
 				var direction := Vector2.RIGHT.rotated(float(ray) * TAU / 8.0)
 				draw_line(p + direction * 21.0, p + direction * 29.0, accent, 4.0)
 	_draw_centered(_item(target.kind), point + Vector2(0, radius - 12.0),
-		clampi(int(radius * 0.35), 17, 23), Color.WHITE)
+		clampi(int(radius * 0.35), 17, 23), Color.WHITE, radius * 2.0 - 12.0)
 
 
-func _draw_centered(value: String, baseline: Vector2, font_size: int, ink: Color) -> void:
+func _draw_centered(value: String, baseline: Vector2, font_size: int, ink: Color, max_width: float = -1.0) -> void:
 	var font := ThemeDB.fallback_font
+	var width_limit := max_width if max_width > 0.0 else maxf(80.0, size.x - 32.0)
+	while font_size > 15 and font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > width_limit:
+		font_size -= 1
 	var text_width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	draw_string(font, baseline - Vector2(text_width * 0.5, 0.0), value,
 		HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
@@ -337,6 +401,14 @@ func _build_hud() -> void:
 	_recovery_label = _label("", 20, Color("a8d9df"))
 	_recovery_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_hud.add_child(_recovery_label)
+	_recovery_bar = ProgressBar.new()
+	_recovery_bar.custom_minimum_size = Vector2(0, 12)
+	_recovery_bar.max_value = Rules.RECOVERY_CUTS
+	_recovery_bar.show_percentage = false
+	_recovery_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_recovery_bar.add_theme_stylebox_override("background", _button_style(Color("305066")))
+	_recovery_bar.add_theme_stylebox_override("fill", _button_style(Color("9ce4dc")))
+	_hud.add_child(_recovery_bar)
 
 
 func _update_hud() -> void:
@@ -344,8 +416,11 @@ func _update_hud() -> void:
 	_life_label.text = _t("lives") % [rules.lives, Rules.MAX_LIVES]
 	if rules.lives < Rules.MAX_LIVES:
 		_recovery_label.text = _t("hud_recovery") % [rules.recovery_progress, Rules.RECOVERY_CUTS]
+		_recovery_bar.value = rules.recovery_progress
+		_recovery_bar.visible = true
 	else:
 		_recovery_label.text = _t("hud_full") % rules.combo
+		_recovery_bar.visible = false
 	_pause_button.text = _t("pause")
 	_pause_button.visible = _running
 
@@ -545,6 +620,9 @@ func _on_locale_changed(_code: String) -> void:
 
 func _on_resized() -> void:
 	_pause_button.custom_minimum_size = Vector2(180, 84) if size.x >= 1100.0 else Vector2(130, 66)
+	_score_label.add_theme_font_size_override("font_size", 23 if size.x < 900.0 else 30)
+	_life_label.add_theme_font_size_override("font_size", 19 if size.x < 900.0 else 26)
+	_recovery_label.add_theme_font_size_override("font_size", 16 if size.x < 900.0 else 20)
 	if _overlay != null:
 		_on_locale_changed(LocalizationManager.get_locale())
 	queue_redraw()

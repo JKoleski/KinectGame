@@ -10,8 +10,8 @@
     },
     "accessibility": {
       "title": "Wie sich das Spiel anfühlt",
-      "subtitle_settings": "Halte deine Hand über ein Feld, um es zu ändern",
-      "subtitle_actions": "Halte deine Hand über ein Feld, um es zu wählen",
+      "subtitle_settings": "Seite 1 von 2 · Hand auf ein Feld halten zum Ändern",
+      "subtitle_actions": "Seite 2 von 2 · Hand auf ein Feld halten zum Wählen",
       "on": "Ein",
       "off": "Aus",
       "sitting_down": "Im Sitzen",
@@ -59,8 +59,12 @@
       "title": "City Power",
       "subtitle": "Bewege dich für eine saubere, kluge Stadt.",
       "play": "City Power spielen",
+      "play_detail": "Die Stadt mit sauberer Energie versorgen",
       "energy_slice": "Energie-Schnitt",
+      "energy_slice_detail": "Fossile Energie treffen · Saubere schonen",
       "settings": "Einstellungen",
+      "settings_detail": "Bewegung, Ton und Sprache",
+      "hint": "Hand auf eine Karte halten zum Wählen",
       "welcome": "City Power. Halte deine Hand über ein Feld, um zu wählen.",
       "day": "Tag %d"
     },
@@ -94,6 +98,7 @@
     },
     "pause": {
       "title": "Pause",
+      "hint": "Das Spiel steht still. Halte deine Hand auf eine Karte.",
       "open_tile": "Pause",
       "resume": "Weiterspielen",
       "settings": "Einstellungen",

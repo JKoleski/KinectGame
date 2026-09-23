@@ -10,8 +10,8 @@
     },
     "accessibility": {
       "title": "How the game should feel",
-      "subtitle_settings": "Hold your hand over a box to change it",
-      "subtitle_actions": "Hold your hand over a box to choose",
+      "subtitle_settings": "Page 1 of 2 · Hold your hand on a tile to change it",
+      "subtitle_actions": "Page 2 of 2 · Hold your hand on a tile to choose",
       "on": "On",
       "off": "Off",
       "sitting_down": "Sitting down",
@@ -59,8 +59,12 @@
       "title": "City Power",
       "subtitle": "Move to power a cleaner, smarter city.",
       "play": "Play City Power",
+      "play_detail": "Restore the clean energy city",
       "energy_slice": "Energy Slice",
+      "energy_slice_detail": "Cut fossil fuels · Save clean power",
       "settings": "Settings",
+      "settings_detail": "Movement, sound and language",
+      "hint": "Hold your hand on a card to choose",
       "welcome": "City Power. Hold your hand over a box to choose.",
       "day": "Day %d"
     },
@@ -94,6 +98,7 @@
     },
     "pause": {
       "title": "Paused",
+      "hint": "The activity is frozen. Hold a card to continue.",
       "open_tile": "Pause",
       "resume": "Keep playing",
       "settings": "Settings",

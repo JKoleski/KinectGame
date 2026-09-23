@@ -32,6 +32,7 @@ var _settings_layer: CanvasLayer = null
 func _ready() -> void:
 	layer = LAYER
 	_build()
+	LocalizationManager.locale_changed.connect(_on_locale_changed)
 
 
 func _exit_tree() -> void:
@@ -74,6 +75,15 @@ func _build() -> void:
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layout.add_child(title)
 
+	var hint := Label.new()
+	hint.name = "Hint"
+	hint.text = LocalizationManager.text(&"ui.pause.hint")
+	hint.add_theme_font_size_override("font_size", 32)
+	hint.add_theme_color_override("font_color", Color(0.541, 0.604, 0.753))
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layout.add_child(hint)
+
 	var tiles := HBoxContainer.new()
 	tiles.name = "Tiles"
 	tiles.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -92,6 +102,14 @@ func _build() -> void:
 	var menu := _make_tile(&"pause_menu", ICON_MENU)
 	menu.activated.connect(_on_menu)
 	tiles.add_child(menu)
+
+
+func _on_locale_changed(_code: String) -> void:
+	(get_node(^"Layout/Title") as Label).text = LocalizationManager.text(&"ui.pause.title")
+	(get_node(^"Layout/Hint") as Label).text = LocalizationManager.text(&"ui.pause.hint")
+	for id: StringName in [&"pause_resume", &"pause_settings", &"pause_menu"]:
+		var tile := get_node("Layout/Tiles/Tile_%s" % String(id)) as DwellTile
+		(tile.get_node(^"Column/Words") as Label).text = _tile_text(id)
 
 
 func _make_tile(id: StringName, icon: Texture2D) -> DwellTile:

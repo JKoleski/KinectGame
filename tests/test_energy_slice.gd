@@ -36,15 +36,44 @@ func _check_scene() -> void:
 	assert(game.get_node_or_null("VBoxContainer") != null or game.get_child_count() > 0)
 	game._start_game()
 	assert(game._running and game.rules.lives == 3)
+	assert(game._ready_in > 0.0)
+	assert(Rules.is_fossil(game._next_kind))
+	assert(not game._recovery_bar.visible)
+	game.rules.lives = 2
+	game.rules.recovery_progress = 5
+	game._update_hud()
+	assert(game._recovery_bar.visible and game._recovery_bar.value == 5.0)
+	game.rules.lives = 3
+	game._update_hud()
 	var opening_interval: float = game._spawn_interval()
 	game._elapsed = 95.0
 	assert(game._spawn_interval() < opening_interval)
 	game._elapsed = 0.0
 	game._spawn_target()
 	assert(game._targets.size() == 1)
+	assert(Rules.is_fossil(game._targets[0].kind))
+	assert(game._targets[0].has("lane"))
 	var original: Vector2 = game._targets[0].position
 	game._advance_targets(0.1)
 	assert(Vector2(game._targets[0].position).distance_to(original) > 5.0)
+	# Spared renewables must leave the board without consuming a life or a spawn slot.
+	game._targets.clear()
+	game._targets.append({"kind": &"solar", "lane": 1,
+		"position": Vector2(100, game._board_bottom() + 160.0),
+		"velocity": Vector2(0, 100), "pace": 1.0, "radius": 42.0})
+	var lives_before: int = game.rules.lives
+	game._advance_targets(0.01)
+	assert(game._targets.is_empty() and game.rules.lives == lives_before)
+	# Opposite energy categories keep a free lane between them on compact screens.
+	game._targets.append({"kind": &"water", "lane": 2,
+		"position": Vector2(100, 200), "velocity": Vector2.ZERO,
+		"pace": 1.0, "radius": 42.0})
+	for attempt in range(80):
+		game._elapsed = 25.0
+		game._prepare_next_target()
+		if Rules.is_fossil(game._next_kind):
+			assert(game._next_lane < 0 or abs(game._next_lane - 2) >= 2)
+	game._targets.clear()
 	game._toggle_pause()
 	assert(game._paused)
 	game._toggle_pause()
