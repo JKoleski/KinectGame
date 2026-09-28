@@ -37,10 +37,6 @@ const BACKGROUND_COUNT: int = 3
 @export var background_style: int = 0
 
 
-func duplicate_profile() -> AccessibilityProfile:
-	return duplicate(true) as AccessibilityProfile
-
-
 func horizontal_span() -> float:
 	return absf(right_limit - left_limit)
 

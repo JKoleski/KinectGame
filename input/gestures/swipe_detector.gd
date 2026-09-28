@@ -76,11 +76,3 @@ func reset() -> void:
 	_has_origin = false
 	_origin_age = 0.0
 	_cooldown_left = 0.0
-
-
-func get_threshold() -> float:
-	return _threshold
-
-
-func is_in_cooldown() -> bool:
-	return _cooldown_left > 0.0

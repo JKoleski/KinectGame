@@ -857,10 +857,6 @@ func _revert_hand_trial() -> void:
 	AccessibilityManager.set_profile(profile)
 
 
-func get_hand_trial_seconds_left() -> float:
-	return _trial_left if _view == View.HAND_TRIAL else 0.0
-
-
 func _render_hand_trial() -> void:
 	var left := _trial_hand == GenericJoint.Id.HAND_LEFT
 	_set_header(

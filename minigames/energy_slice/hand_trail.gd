@@ -91,10 +91,6 @@ func set_style(index: int, reduced_motion: bool) -> void:
 	_rebuild()
 
 
-func get_style() -> int:
-	return _style
-
-
 func is_reduced_motion() -> bool:
 	return _reduced
 

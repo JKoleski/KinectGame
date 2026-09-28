@@ -85,16 +85,8 @@ func set_progress(progress: float) -> void:
 	set_frame_index(frame_for_progress(_progress))
 
 
-func get_progress() -> float:
-	return _progress
-
-
 func get_frame_index() -> int:
 	return frame_for_progress(_progress)
-
-
-func get_target() -> StringName:
-	return _target
 
 
 func set_frame_index(index: int) -> void:

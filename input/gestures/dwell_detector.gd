@@ -115,10 +115,6 @@ func is_active() -> bool:
 	return _active
 
 
-func is_completed() -> bool:
-	return _completed
-
-
 func _report_progress() -> void:
 	if absf(progress - _reported_progress) < PROGRESS_EPSILON and progress > 0.0 and progress < 1.0:
 		return

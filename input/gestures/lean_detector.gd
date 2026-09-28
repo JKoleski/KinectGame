@@ -95,10 +95,6 @@ func _set_candidate(wanted: int, delta: float) -> void:
 		lean_changed.emit(_direction)
 
 
-func get_direction() -> int:
-	return _direction
-
-
 func reset() -> void:
 	_direction = 0
 	_candidate = 0

@@ -176,21 +176,10 @@ func get_calibration_offset() -> Vector3:
 	return _last_offset
 
 
-## How wide the currently applied range is on one axis, in metres.
-func get_calibration_span(axis: int) -> float:
-	if axis == AXIS_HORIZONTAL:
-		return _profile.horizontal_span()
-	return _profile.vertical_span()
-
-
 ## What has been captured so far this calibration run, for the UI to show
 ## progress. Keys are "0:-1" style axis and edge pairs.
 func get_captured_extremes() -> Dictionary:
 	return _captured.duplicate()
-
-
-func has_captured(axis: int, edge: int) -> bool:
-	return _captured.has(_key(axis, edge))
 
 
 # --- Device compensation -----------------------------------------------------
