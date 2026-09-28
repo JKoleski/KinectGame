@@ -1,26 +1,23 @@
 ## Every scene change goes through here, so nothing else has to know a path.
 ##
-## A scene that does not exist yet is a normal condition while the project is
-## being built in parallel, not an error. This manager says so on screen in
-## plain words and keeps the current scene running, instead of failing into a
-## black window.
+## The game has three screens: calibration, Energy Slice and settings. The boot
+## scene (scenes/main.tscn) picks the first one and never comes back.
+##
+## A requested scene that is missing from disk is reported on screen in plain
+## words while the current scene keeps running, instead of failing into a black
+## window.
 extends Node
 
 signal transition_started(to: StringName)
 signal transition_finished(to: StringName)
-## Emitted when a requested scene is not on disk. The boot scene listens so a
-## developer sees which one is missing.
+## Emitted when a requested scene is not on disk.
 signal scene_unavailable(id: StringName, path: String)
 
 const CALIBRATION_SCENE: String = "res://scenes/calibration.tscn"
-const CITY_SCENE: String = "res://scenes/city.tscn"
-const COMPLETION_SCENE: String = "res://scenes/completion.tscn"
-const MENU_SCENE: String = "res://scenes/main.tscn"
 const SETTINGS_SCENE: String = "res://scenes/settings.tscn"
 const ENERGY_SLICE_SCENE: String = "res://scenes/minigames/energy_slice.tscn"
-const MINIGAME_SCENE_DIRECTORY: String = "res://scenes/minigames/"
 
-## Explicit id to path overrides, for scenes that do not follow the convention.
+## Explicit id to path overrides, for tests or a scene that moves.
 var _registered: Dictionary = {}
 var _notice: CanvasLayer = null
 var _current: StringName = &""
@@ -33,43 +30,21 @@ func register_scene(id: StringName, path: String) -> void:
 	_registered[id] = path
 
 
-func open_minigame(id: StringName) -> void:
-	_go(id, _path_for_minigame(id))
-
-
-func return_to_city() -> void:
-	_go(&"city", _registered.get(&"city", CITY_SCENE))
-
-
 func open_calibration() -> void:
 	_go(&"calibration", _registered.get(&"calibration", CALIBRATION_SCENE))
-
-
-func open_menu() -> void:
-	_go(&"menu", _registered.get(&"menu", MENU_SCENE))
 
 
 func open_settings() -> void:
 	_go(&"settings", _registered.get(&"settings", SETTINGS_SCENE))
 
 
-## A standalone menu activity. It does not require a saved reach profile.
+## The game itself. Calibration and settings both come back here.
 func open_energy_slice() -> void:
 	_go(&"energy_slice", _registered.get(&"energy_slice", ENERGY_SLICE_SCENE))
 
 
-func open_completion() -> void:
-	_go(&"completion", _registered.get(&"completion", COMPLETION_SCENE))
-
-
 func get_current_scene_id() -> StringName:
 	return _current
-
-
-func _path_for_minigame(id: StringName) -> String:
-	if _registered.has(id):
-		return String(_registered[id])
-	return "%s%s.tscn" % [MINIGAME_SCENE_DIRECTORY, String(id)]
 
 
 func _go(id: StringName, path: String) -> void:
@@ -88,7 +63,7 @@ func _go(id: StringName, path: String) -> void:
 
 
 func _report_missing(id: StringName, path: String) -> void:
-	push_warning("SceneManager: \"%s\" is not built yet (%s)." % [String(id), path])
+	push_warning("SceneManager: \"%s\" is missing (%s)." % [String(id), path])
 	scene_unavailable.emit(id, path)
 	_show_notice(id, path)
 
@@ -117,7 +92,7 @@ func _show_notice(id: StringName, path: String) -> void:
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.add_theme_font_size_override("font_size", 56)
 	label.add_theme_color_override("font_color", Color(1, 1, 1))
-	label.text = "Not built yet\n\n%s\n%s\n\nThe rest of the game still runs.\nF1 debug overlay   F2 recalibrate" % [
+	label.text = "Scene missing\n\n%s\n%s\n\nF1 debug overlay   F2 recalibrate" % [
 		String(id), path
 	]
 	_notice.add_child(label)

@@ -1,24 +1,32 @@
-# City Power
+# Energy Slice
 
-A Kinect game where hand movement keeps a small city's renewable energy running.
-Water gets blocked, panels point the wrong way, clouds roll in, and a branch
-jams a turbine. You restore generation, store solar power, and stop daylight
-lighting waste. The story connects [clean energy (UN Goal 7)](https://sdgs.un.org/goals/goal7)
-with [sustainable cities (UN Goal 11)](https://sdgs.un.org/goals/goal11).
+A Kinect game in the style of Fruit Ninja. Oil, gas and coal fly up from the
+bottom of the screen as 3D props, and you sweep your hands through them to cut
+them. Water, wind and solar fly up too, and you leave those alone.
 
 Built for players with intellectual disabilities, limited range of movement,
-seated play, and one-arm play. The City Power story has no lives, no timers by
-default, and no game over. The optional Energy Slice game has a score and lives.
+seated play, and one-arm play. One hand is enough to play. Two hands work at
+once if you have them.
 
-The main story asks for repeatable, comfortable movement: broad swipes ease each
-log from the hydro intake, four diagonal reaches move surplus solar power into a
-battery, three swipes loosen a turbine branch, and three large district controls
-switch off lights that are wasting power in daylight. The battery also accepts
-an optional two-hand bridge between stations. Water, storage, turbine
-speed, and district lights change as the player acts. The solar and wind farms
-use gentle aiming; clouds and stored power show how the city adapts when a
-renewable source produces less. Progress depends on completed actions, not
-movement speed or range.
+The Godot project and the exported executable are still named "City Power".
+The save folder under `user://` follows that name, so renaming the project
+would reset saved settings.
+
+## Rules
+
+- Cutting oil, gas or coal scores points. Cuts less than 1.4 seconds apart
+  build a combo, and the points per cut rise from 10 to 50.
+- Cutting water, wind or solar costs a life. So does letting a fossil target
+  fall off the screen.
+- You start with three lives. Below three, twelve fossil cuts without cutting
+  a renewable give one back.
+- Targets arrive faster over the first 95 seconds. After 11 seconds fossil
+  targets start arriving in pairs, and after 38 seconds sometimes in threes, so
+  one long sweep can cut several.
+- An arc at the bottom of the screen shows where the next target will come
+  from, amber for fossil and teal for renewable.
+- If the sensor loses you, the game freezes until it sees you again, so a lost
+  track never costs a life.
 
 ## Requirements
 
@@ -33,19 +41,33 @@ movement speed or range.
 godot --path .
 ```
 
-With no Kinect connected, the mouse/keyboard adapter takes over automatically.
-Move the mouse to move the hand cursor, hold it still to dwell-select, and press
-`A`/`D` or the arrow keys to swipe. `F1` opens the input debug overlay.
+The first run opens calibration. Every later run opens Energy Slice directly.
+Press Space or Enter to skip calibration and use standard settings. Skipping
+saves a default profile, so a mouse player sees calibration once.
 
-The main menu offers the City Power story, Energy Slice, and Settings. In Energy
-Slice, sweep either or both hands through flying 3D oil, gas, and coal props.
-Leave water, wind, and solar targets alone. The props use Kenney CC0 models,
-split on a cut, and can arrive in volleys for combo sweeps. A missed fossil
-target or a cut renewable target costs one of
-three lives. Correct cuts in a short sequence build a score combo, and twelve
-correct cuts restore one missing life. Targets arrive faster as the run goes
-on. With a mouse, drag across a target to cut it. The game has pause, retry,
-and main-menu controls.
+With no Kinect connected, the mouse/keyboard adapter takes over. Hold the left
+mouse button and drag across a target to cut it. Buttons on the start, pause
+and game-over panels can be clicked, or selected by holding the hand cursor
+over them for the hold time set in Settings. A button that is under the hand
+when a panel opens waits for the hand to leave it first. `Esc` pauses, and so
+does holding a still hand on the Pause button in the top-right corner (a hand
+moving fast across it does not count). `F1` opens the input debug overlay and
+`F2` reruns calibration.
+
+Each round, and each return from pause, starts with a short check: the game
+waits until it has seen your hand (or the mouse) for a second, then counts
+down from 3 before targets move.
+
+The start and game-over panels have a Settings button. The first settings
+page covers hold time, movement distance, which hand, seated or standing, and
+hand steadying, plus a tile that reruns calibration. The second page covers
+language, spoken instructions, calmer screen, timers and reset. A setting with
+more than two values opens a picker with every choice on screen; a two-value
+setting flips with one hold. "Voltar ao jogo" returns to Energy Slice.
+
+Choosing the left or right hand starts a 10-second trial. Hold Confirm with the
+new hand to keep it. If nothing confirms it, the previous hand comes back, so a
+hand the sensor cannot see never strands the cursor.
 
 To test with a simulated sensor, start the simulator bridge first:
 
@@ -55,95 +77,85 @@ dotnet run --project bridge/SimBridge -- --dev kinect_v1 --reach 0.10
 
 The game detects it over the wire and switches adapters on its own. A `--reach`
 of 0.10 simulates a player who can move their hand about ten centimetres, which
-is the case the calibration system exists for.
-
-With real hardware, run the bridge for your sensor generation instead. See
-`bridge/README.md`.
+is the case calibration exists for. With real hardware, run the bridge for your
+sensor generation instead. See `bridge/README.md`.
 
 ## How it is put together
 
 Hardware-specific code stops at the input adapter. Each Kinect generation gets
-its own standalone bridge process that links only its own SDK and streams
-normalized joints over loopback UDP, so the v1 and v2 runtimes never have to
-share a process and the game never links either SDK.
+its own bridge process that links only its own SDK and streams normalized
+joints over loopback UDP. The game never links either SDK.
 
 Everything above that layer sees the same eleven joints and the same 0..1
 normalized hand position, whichever sensor is attached or none at all.
 
 ```
 bridge process -> input adapter -> InputManager -> AccessibilityManager
-    -> gesture detectors -> reusable components -> minigame controller
-    -> GameManager -> UI and feedback
+    -> Energy Slice (minigames/energy_slice/) -> GameManager
 ```
 
-- `docs/ARCHITECTURE.md` — layers, folder map, session script, asset policy
-- `docs/CONTRACTS.md` — every class, signal and method signature, binding
-- `docs/PROTOCOL.md` — the Kinect bridge wire format
-- `docs/ASSETS.md` — what art came from where, and its licence
+- `docs/ARCHITECTURE.md` covers layers, the folder map and the scene flow.
+- `docs/CONTRACTS.md` lists every public class, signal and method.
+- `docs/PROTOCOL.md` is the Kinect bridge wire format.
+- `docs/KINECT_INTEGRATION.md` shows how to build a new Kinect-driven scene,
+  with a worked example in `examples/four_corners/`.
+- `docs/ASSETS.md` says where each asset came from and its licence.
+
+## Tests
+
+Each suite is a headless `SceneTree` script and exits 0 on success:
+
+```bash
+godot --headless --path . --script tests/test_energy_slice.gd
+godot --headless --path . --script tests/test_calibration_flow.gd
+godot --headless --path . --script tests/test_ui.gd
+godot --headless --path . --script tests/test_audio.gd
+godot --headless --path . --script tests/test_localization.gd
+godot --headless --path . --script tests/test_input.gd
+godot --headless --path . --script tests/test_hand_motion_filter.gd
+```
+
+`tests/test_bridge_integration.gd` needs SimBridge running first.
 
 ## Calibration
 
-Before playing, the game asks you to move your hand as far left as is
-comfortable, then as far right. Whatever range you show becomes the full control
-range. Someone who can move ten centimetres gets exactly the same reach in the
-game as someone who can move eighty. The measurement is taken relative to your
-own shoulders, so it does not matter where you sit, how tall you are, or which
-Kinect generation is watching.
+Calibration asks you to move your hand as far left as is comfortable, then
+right, then up, then down. Whatever range you show becomes the full play area.
+Someone who can move ten centimetres gets the same reach in the game as someone
+who can move eighty. The measurement is relative to your own shoulders, so it
+does not matter where you sit, how tall you are, or which Kinect generation is
+watching.
 
 Each step shows its number. After you hold still at one edge, the next step
-waits until you move your hand toward the new edge. Keeping your hand at the
-old edge cannot record the next limit.
+waits until you move your hand toward the new edge, so a hand left at the old
+edge cannot record the next limit.
 
 ## Sound and voice
 
-The game makes sounds for every cue and speaks every instruction. When no
-recorded voice file exists for a line, it is read aloud by your operating
-system's built-in text-to-speech voice, chosen to match the line's language
-where the system offers one, so the game talks out of the box on Windows,
-macOS and most desktop Linux. To use a human recording instead, drop
-a file named after the line's id (for example
-`assets/audio/narration/instruction_solar_clouds.ogg`) into
-`assets/audio/narration/` and it replaces the synthesized voice for that line,
-no code needed. The full list of sound files and their sources is in
+Cuts, mistakes and a returned life each have a sound. Calibration speaks its
+prompts. When no recorded voice file exists for a line, the operating system's
+text-to-speech voice reads it, picked to match the line's language where the
+system has one. To use a human recording instead, drop a file named after the
+line's id (for example `assets/audio/narration/calibrate_left.ogg`) into
+`assets/audio/narration/`. It replaces the synthesized voice for that line with
+no code change. The sound files and their sources are listed in
 `docs/ASSETS.md`.
 
 ## Languages
 
 The game ships in English, German and Brazilian Portuguese. Every word on
-screen and every spoken line comes from a JSON file in `locales/` (`en.json`
-is the authoritative set, `de.json` and `pt-br.json` the same keys in German
-and Brazilian Portuguese). To add a language, copy `en.json`,
-translate the values, keep every key, and save it as
-`locales/<code>.json` — the game picks the file up by its name, and the
-key-set equality between locales is enforced by `tests/test_localization.gd`.
+screen and every spoken line comes from a JSON file in `locales/`. `en.json` is
+the authoritative key set. To add a language, copy `en.json`, translate the
+values, keep every key, and save it as `locales/<code>.json`. The game picks the
+file up by its name, and `tests/test_localization.gd` fails if the key sets
+differ.
 
-A key missing from the chosen language falls back to the English value for
-that same key, so a partly translated file still shows real words everywhere.
-A key missing from every file shows the key itself and is logged once.
+A key missing from the chosen language falls back to the English value. A key
+missing from every file shows the key itself and is logged once.
 
-You change language on the settings screen: hold your hand on the language
-tile and it cycles through the shipped languages, and the choice is saved
-immediately. It is stored in your save file (`user://profile.cfg`, section
-`profile`, key `locale`). The tile names every language in that language's
-own words, so it is findable no matter which language is currently active.
-With nothing saved, the game starts in Brazilian Portuguese. Locales needing
-CJK or right-to-left scripts need a font addition first; see
-`docs/ARCHITECTURE.md`.
-
-## Interaction vocabulary
-
-Five gestures, reused everywhere:
-
-1. Small hand movement left and right — aim and rotate
-2. Calibrated sweep left or right — push things away
-3. Hold your hand still over a large target — select or activate
-4. Reach diagonally across the calibrated play area — carry energy between stations
-5. Small torso lean — an optional binary choice, never required
-
-Either hand works. The battery has an optional two-hand shortcut, and Energy
-Slice accepts two hands at once; one hand can complete both games. Nothing asks
-you to grab, close your hand, crouch, or jump. Hand open/closed detection is Kinect v2 only and has no v1
-equivalent, so it is absent from the design entirely and dwell does that job.
-Energy Slice also uses continuous sweeps through flying targets. In the battery
-activity, moving up-left to Solar, down to Battery, then up-right to City carries
-energy; the zones use the player's calibrated horizontal and vertical reach.
+Change language on the second settings page by holding your hand on the
+language tile, then on your language, which the picker lists in its own words.
+The choice is saved to
+`user://profile.cfg` (section `profile`, key `locale`). With nothing saved, the
+game starts in Brazilian Portuguese. Locales that need CJK or right-to-left
+scripts need a font added first.

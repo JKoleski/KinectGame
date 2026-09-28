@@ -13,7 +13,7 @@
 ##    referenced anywhere in code, scenes and data, both directions, so a new
 ##    prompt cannot ship unmapped;
 ##  - every mapped key follows the convention the screens read
-##    (gameplay.<site>.<id>.<kind>, calibration.<edge>.prompt), which is what
+##    (calibration.<edge>.prompt), which is what
 ##    keeps the spoken words and the words on screen the same words — the
 ##    words themselves live in locales/en.json and are guarded by
 ##    tests/test_localization.gd;
@@ -30,9 +30,7 @@ extends SceneTree
 ## The game's SFX vocabulary. The drift test below proves every id here is
 ## referenced by code and every id referenced by code is resolvable.
 const SFX_IDS: PackedStringArray = [
-	"confirm", "minigame_success", "debris_cleared", "water_flowing",
-	"cloud_cleared", "solar_aligned", "wind_aligned", "branch_cleared",
-	"lights_off", "battery_charging", "battery_discharging",
+	"confirm", "minigame_success", "lights_off",
 ]
 
 const SFX_DIRECTORY: String = "res://assets/audio/sfx/"
@@ -41,8 +39,7 @@ const AUDIO_EXTENSIONS: PackedStringArray = [".ogg", ".wav", ".mp3"]
 ## Source folders scanned for narration references. tests/ is deliberately not
 ## in the list: this suite talks about ids, it does not narrate them.
 const SCAN_FOLDERS: PackedStringArray = [
-	"res://autoload", "res://components", "res://data",
-	"res://minigames", "res://scenes", "res://ui", "res://world",
+	"res://autoload", "res://data", "res://minigames", "res://scenes", "res://ui",
 ]
 
 var _passed: int = 0
@@ -67,7 +64,7 @@ func _process(_delta: float) -> bool:
 	_keys = (texts.get_script_constant_map()["KEYS"] as Dictionary).duplicate()
 
 	print("")
-	print("=== City Power audio tests ===")
+	print("=== Energy Slice audio tests ===")
 	print("")
 
 	_test_audio_scripts_compile()
@@ -77,7 +74,6 @@ func _process(_delta: float) -> bool:
 	_test_keys_follow_the_screen_conventions()
 	_test_headless_queue_drains_without_tts()
 	_test_narration_enabled_gate()
-	_test_water_loop_stays_one_shot()
 
 	print("")
 	print("=== %d passed, %d failed ===" % [_passed, _failed])
@@ -115,7 +111,7 @@ func _test_sfx_files_resolve() -> void:
 		if stream == null:
 			continue
 		var length := stream.get_length()
-		var bounds := [1.9, 2.1] if id == "water_flowing" else [0.05, 1.5]
+		var bounds := [0.05, 1.5]
 		_expect(
 			length >= bounds[0] and length <= bounds[1],
 			"%s length %.2fs in [%s, %s]" % [id, length, bounds[0], bounds[1]]
@@ -159,37 +155,11 @@ func _test_narration_table_covers_every_reference() -> void:
 		)
 
 
-## The parity that used to be word-for-word against the .tres texts is now
-## key-for-key: a definition's instruction_audio must map to the same
-## gameplay.<site>.<id>.instruction key its screen text is read from, a scene
-## prompt's audio id must map to the key its controller reads, and a
-## calibration step's audio id must map to the key its prompt label reads.
+## A calibration step's audio id must map to the key its prompt label reads.
 ## Same key on both paths is the guarantee that the ear and the eye agree.
 func _test_keys_follow_the_screen_conventions() -> void:
 	_begin("mapped keys follow the conventions the screens read")
 	var mismatches: PackedStringArray = []
-	var directory := DirAccess.open("res://data/minigames")
-	for file: String in directory.get_files():
-		if not file.ends_with(".tres"):
-			continue
-		var def: Resource = load("res://data/minigames/" + file)
-		var id := String(def.get("id"))
-		var site := String(def.get("site_id"))
-		for kind in [["instruction_audio", "instruction"], ["completion_audio", "completion"]]:
-			var audio := String(def.get(kind[0]))
-			if audio.is_empty():
-				continue
-			var expected := "gameplay.%s.%s.%s" % [site, id, kind[1]]
-			if str(_keys.get(StringName(audio), "")) != expected:
-				mismatches.append("%s: %s -> %s (expected %s)" % [file, audio, _keys.get(StringName(audio), ""), expected])
-	_expect(mismatches.is_empty(), ".tres audio ids map to their definition keys (%s)" % [mismatches])
-
-	var scene_mismatches := _check_scene_prompt_ids()
-	_expect(
-		scene_mismatches.is_empty(),
-		"scene prompt audio ids map to their controller keys (%s)" % [scene_mismatches]
-	)
-
 	var steps: Array = load("res://ui/calibration_ui.gd").get_script_constant_map()["STEPS"]
 	var calibration_ok := true
 	for step: Dictionary in steps:
@@ -207,9 +177,8 @@ func _test_headless_queue_drains_without_tts() -> void:
 		"headless display server offers no TTS voice"
 	)
 	_fresh.call("set_narration_enabled", true)
-	_fresh.call("play_instruction", &"instruction_hydro_blockage")
 	_fresh.call("play_instruction", &"calibrate_left")
-	_fresh.call("play_instruction", &"session_complete")
+	_fresh.call("play_instruction", &"calibrate_right")
 	_fresh.call("play_instruction", &"id_neither_file_nor_text")
 	_expect(_fresh.call("queued_narration_count") == 0, "queue is empty")
 	_expect(_fresh.call("is_speaking") == false, "nothing is stuck speaking")
@@ -219,7 +188,7 @@ func _test_headless_queue_drains_without_tts() -> void:
 		missing.has(&"id_neither_file_nor_text"),
 		"an id with no file and no text is reported once"
 	)
-	for handled in ["instruction_hydro_blockage", "calibrate_left", "session_complete"]:
+	for handled in ["calibrate_left", "calibrate_right"]:
 		_expect(
 			not missing.has(StringName(handled)),
 			"\"%s\" (text-backed) is not logged as missing" % handled
@@ -240,19 +209,6 @@ func _test_narration_enabled_gate() -> void:
 	_expect(_fresh.call("is_narration_enabled") == true, "gate reports on again")
 
 
-func _test_water_loop_stays_one_shot() -> void:
-	_begin("water_flowing is loop-ready content but plays one-shot")
-	var water: AudioStream = _am.call("_resolve", &"water_flowing")
-	_expect(water is AudioStreamWAV, "water_flowing imports as AudioStreamWAV")
-	if water is AudioStreamWAV:
-		_expect(
-			water.loop_mode == AudioStreamWAV.LOOP_DISABLED,
-			"loop_mode is disabled: play_sfx has no stop path and looping "
-			+ "audio never emits finished, so a loop here would pin an SFX "
-			+ "voice forever. The file itself loops seamlessly."
-		)
-
-
 # --- helpers ------------------------------------------------------------
 
 
@@ -265,9 +221,8 @@ func _find_sfx_file(id: String) -> String:
 
 
 ## Every &"..." id on any line that mentions audio, in .gd/.tscn/.tres under
-## the scanned folders. That one net catches .tres audio fields, scene
-## exports like give_back_audio, calibration STEPS entries, and literal
-## play_instruction(&"...") call sites. Lines with play_sfx are skipped:
+## the scanned folders. That one net catches calibration STEPS entries and
+## literal play_instruction(&"...") call sites. Lines with play_sfx are skipped:
 ## those are the SFX vocabulary, not narration.
 func _collect_narration_references() -> void:
 	_referenced = {}
@@ -305,27 +260,6 @@ func _files_under(path: String) -> PackedStringArray:
 			out.append(full)
 		name = directory.get_next()
 	return out
-
-
-## Every scene-exported `*_audio` id that has a matching `*_text`-style prompt
-## must map through the key table — that is the whole parity for the two
-## scene prompts (battery give-back, smart lighting night). The controller
-## resolves both the spoken and the written words from that one key.
-func _check_scene_prompt_ids() -> String:
-	var audios := {}
-	for scene_path in _files_under("res://scenes/minigames"):
-		var file := FileAccess.open(scene_path, FileAccess.READ)
-		if file == null:
-			continue
-		while not file.eof_reached():
-			var line := file.get_line()
-			var audio_match := RegEx.create_from_string("(\\w+)_audio = &\"([a-z0-9_]+)\"").search(line)
-			if audio_match != null:
-				audios[audio_match.get_string(2)] = scene_path.get_file()
-	for audio_id: String in audios:
-		if not _keys.has(StringName(audio_id)):
-			return "%s: %s" % [audios[audio_id], audio_id]
-	return ""
 
 
 func _begin(name: String) -> void:

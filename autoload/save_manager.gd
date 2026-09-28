@@ -1,4 +1,4 @@
-## The player's profile on disk, and which tutorials they have already seen.
+## The player's profile on disk.
 ##
 ## The only hard rule here is that nothing this class returns can ever be null
 ## or half-built. A missing file, a truncated file, a file someone edited by
@@ -9,20 +9,15 @@ extends Node
 
 const PROFILE_PATH: String = "user://profile.cfg"
 const SECTION_PROFILE: String = "profile"
-const SECTION_TUTORIALS: String = "tutorials"
 const SECTION_META: String = "meta"
 ## Chosen language, read and written on LocalizationManager's behalf. Stored
 ## as the locale code ("en", "de"); whether the code is one the game ships is
 ## that manager's question, not this file's.
 const KEY_LOCALE: String = "locale"
-## Highest day reached, under the meta section. A number, never a verdict.
-const KEY_REACHED_DAY: String = "reached_day"
 ## Mirrors the minimum demonstrated range AccessibilityManager enforces. Kept
 ## local so loading a profile never depends on another autoload being ready.
 const MINIMUM_SPAN: float = 0.06
 
-var _tutorials: Dictionary = {}
-var _tutorials_loaded: bool = false
 ## Set when the last load had to fall back. The calibration flow reads this to
 ## decide whether it is a first run.
 var _last_load_was_default: bool = true
@@ -69,6 +64,10 @@ func load_profile() -> AccessibilityProfile:
 	profile.reduced_motion = _read_bool(config, "reduced_motion", profile.reduced_motion)
 	profile.voice_instructions = _read_bool(config, "voice_instructions", profile.voice_instructions)
 	profile.timers_enabled = _read_bool(config, "timers_enabled", profile.timers_enabled)
+	profile.trail_style = _read_choice(config, "trail_style", profile.trail_style,
+		AccessibilityProfile.TRAIL_STYLE_COUNT)
+	profile.background_style = _read_choice(config, "background_style", profile.background_style,
+		AccessibilityProfile.BACKGROUND_COUNT)
 
 	_repair(profile)
 	_last_load_was_default = false
@@ -81,7 +80,7 @@ func save_profile(p: AccessibilityProfile) -> void:
 		return
 
 	var config := ConfigFile.new()
-	# Keep whatever else is already in the file, such as seen tutorials.
+	# Keep whatever else is already in the file, such as the chosen locale.
 	config.load(PROFILE_PATH)
 
 	config.set_value(SECTION_PROFILE, "preferred_hand", p.preferred_hand)
@@ -100,6 +99,8 @@ func save_profile(p: AccessibilityProfile) -> void:
 	config.set_value(SECTION_PROFILE, "reduced_motion", p.reduced_motion)
 	config.set_value(SECTION_PROFILE, "voice_instructions", p.voice_instructions)
 	config.set_value(SECTION_PROFILE, "timers_enabled", p.timers_enabled)
+	config.set_value(SECTION_PROFILE, "trail_style", p.trail_style)
+	config.set_value(SECTION_PROFILE, "background_style", p.background_style)
 	config.set_value(SECTION_META, "saved_at", Time.get_unix_time_from_system())
 
 	var err := config.save(PROFILE_PATH)
@@ -118,26 +119,6 @@ func has_profile() -> bool:
 	if config.load(PROFILE_PATH) != OK:
 		return false
 	return config.has_section_key(SECTION_PROFILE, "left_limit")
-
-
-func mark_tutorial_seen(id: StringName) -> void:
-	if String(id).is_empty():
-		return
-	_ensure_tutorials()
-	if _tutorials.get(id, false):
-		return
-	_tutorials[id] = true
-	var config := ConfigFile.new()
-	config.load(PROFILE_PATH)
-	config.set_value(SECTION_TUTORIALS, String(id), true)
-	var err := config.save(PROFILE_PATH)
-	if err != OK:
-		push_warning("SaveManager: could not record tutorial \"%s\" (error %d)." % [String(id), err])
-
-
-func has_seen_tutorial(id: StringName) -> bool:
-	_ensure_tutorials()
-	return bool(_tutorials.get(id, false))
 
 
 ## The locale code the player chose last, or "" when none was saved. Type
@@ -167,57 +148,15 @@ func save_locale(code: String) -> void:
 		push_warning("SaveManager: could not record locale \"%s\" (error %d)." % [code, err])
 
 
-## Records the highest day the player has reached, so the menu can say where
-## they got to without keeping a session alive. Never decreases.
-func record_reached_day(day: int) -> void:
-	if day <= get_reached_day():
-		return
-	var config := ConfigFile.new()
-	config.load(PROFILE_PATH)
-	config.set_value(SECTION_META, KEY_REACHED_DAY, day)
-	var err := config.save(PROFILE_PATH)
-	if err != OK:
-		push_warning("SaveManager: could not record day %d (error %d)." % [day, err])
-
-
-## The highest day on record, or 1 when nothing was recorded yet.
-func get_reached_day() -> int:
-	if not FileAccess.file_exists(PROFILE_PATH):
-		return 1
-	var config := ConfigFile.new()
-	if config.load(PROFILE_PATH) != OK:
-		return 1
-	var value: Variant = config.get_value(SECTION_META, KEY_REACHED_DAY, 1)
-	if typeof(value) != TYPE_INT and typeof(value) != TYPE_FLOAT:
-		return 1
-	return maxi(1, int(value))
-
-
 ## Deletes the saved profile. Used by the recalibrate shortcut.
 func clear_profile() -> void:
 	if FileAccess.file_exists(PROFILE_PATH):
 		DirAccess.remove_absolute(PROFILE_PATH)
-	_tutorials.clear()
-	_tutorials_loaded = false
 	_last_load_was_default = true
 
 
 func last_load_used_defaults() -> bool:
 	return _last_load_was_default
-
-
-func _ensure_tutorials() -> void:
-	if _tutorials_loaded:
-		return
-	_tutorials_loaded = true
-	_tutorials.clear()
-	var config := ConfigFile.new()
-	if config.load(PROFILE_PATH) != OK:
-		return
-	if not config.has_section(SECTION_TUTORIALS):
-		return
-	for key: String in config.get_section_keys(SECTION_TUTORIALS):
-		_tutorials[StringName(key)] = bool(config.get_value(SECTION_TUTORIALS, key, false))
 
 
 ## Last line of defence against values that parse but make no sense, such as a
@@ -264,6 +203,14 @@ func _read_int(config: ConfigFile, key: String, fallback: int) -> int:
 	if t != TYPE_FLOAT and t != TYPE_INT:
 		return fallback
 	return int(value)
+
+
+## An option index. A value from a newer build with more options, or a
+## hand-edited number, falls back to the default instead of indexing past
+## the end of a list.
+func _read_choice(config: ConfigFile, key: String, fallback: int, count: int) -> int:
+	var value := _read_int(config, key, fallback)
+	return value if value >= 0 and value < count else fallback
 
 
 func _read_bool(config: ConfigFile, key: String, fallback: bool) -> bool:

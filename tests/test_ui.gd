@@ -6,10 +6,10 @@
 ## both drop into the same build step.
 ##
 ## What is worth testing in a UI layer is the arithmetic and the rules, not the
-## pixels. So: the frame the dwell ring picks for a given progress, the pip count
-## for a given city energy, the star count against GameManager's own summary, the
-## promise that nothing on the completion screen measures the player's body, and
-## the 140 px target floor. Layout is checked by looking at it.
+## pixels. So: the frame the dwell ring picks for a given progress, the 140 px
+## target floor, the settings panel writing through AccessibilityManager, and the
+## boot and settings scenes leading into Energy Slice. Layout is checked by
+## looking at it.
 ##
 ## Nothing under test is named at compile time. A --script main loop is compiled
 ## before the autoloads are registered, so a static reference to any class that
@@ -25,26 +25,14 @@ const BACKUP_PATH: String = "user://profile.cfg.uitestbackup"
 ## 1920x1080. Restated here so the test fails if the constant in ui/ is lowered.
 const MINIMUM_TARGET_SIDE: float = 280.0
 
-## Words that would turn the completion screen into a report card. Checked
-## case-insensitively against every string the player can read there.
-const FORBIDDEN_ON_COMPLETION: PackedStringArray = [
-	"second", "minute", "time", "timer", "speed", "fast", "slow",
-	"accuracy", "accurate", "precision", "score", "points", "percent", "%",
-	"average", "record", "best", "rank", "grade", "attempt", "miss", "fail",
-	"wrong", "error", "range of motion",
-]
-
 ## Nothing in ui/ may know what produced the numbers it draws.
 const FORBIDDEN_IN_UI_SOURCE: PackedStringArray = [
 	"UDP", "PacketPeer", "kinect", "Kinect", "JSON", "skeleton", "joint",
 ]
 
-var _game: Node
 var _access: Node
 
 var _dwell_progress: GDScript
-var _energy_meter: GDScript
-var _instruction_panel: GDScript
 var _dwell_tile: GDScript
 
 var _passed: int = 0
@@ -57,16 +45,13 @@ func _process(_delta: float) -> bool:
 		return true
 	_ran = true
 
-	_game = root.get_node(^"GameManager")
 	_access = root.get_node(^"AccessibilityManager")
 
 	_dwell_progress = load("res://ui/dwell_progress.gd") as GDScript
-	_energy_meter = load("res://ui/energy_meter.gd") as GDScript
-	_instruction_panel = load("res://ui/instruction_panel.gd") as GDScript
 	_dwell_tile = load("res://ui/dwell_tile.gd") as GDScript
 
 	print("")
-	print("=== City Power UI tests ===")
+	print("=== Energy Slice UI tests ===")
 	print("")
 
 	_backup_profile()
@@ -74,16 +59,15 @@ func _process(_delta: float) -> bool:
 	_test_ui_scripts_compile()
 	_test_dwell_ring_frame_mapping()
 	_test_dwell_ring_tracks_decay()
-	_test_energy_meter_pip_counts()
-	_test_energy_meter_follows_game_manager()
-	_test_instruction_panel_never_shows_an_icon_alone()
-	_test_instruction_panel_icons()
-	_test_completion_stars_match_game_manager()
-	_test_completion_screen_measures_nothing()
 	_test_targets_clear_the_size_floor()
 	_test_accessibility_ui_writes_through_the_manager()
-	_test_main_menu_offers_three_choices()
-	_test_settings_scene_comes_back_to_the_menu()
+	_test_hand_picker_cannot_strand_the_cursor()
+	_test_fresh_tiles_wait_for_the_hand_to_arrive()
+	_test_one_hold_fires_once()
+	_test_overlap_strip_has_one_owner()
+	_test_tile_charge_clears_when_the_player_leaves()
+	_test_boot_scene_routes_into_the_game()
+	_test_settings_scene_comes_back_to_the_game()
 	_test_ui_layer_never_mentions_the_device()
 
 	_restore_profile()
@@ -188,222 +172,6 @@ func _frame(progress: float) -> int:
 	return int(_dwell_progress.call("frame_for_progress", progress))
 
 
-# --- Energy meter ------------------------------------------------------------
-
-
-func _test_energy_meter_pip_counts() -> void:
-	_begin("the energy meter shows the right number of pips")
-
-	_expect_int(_pips(0.0), 0, "a dark city shows 0 pips")
-	_expect_int(_pips(1.0), 5, "a full city shows 5 pips")
-	_expect_int(_pips(0.5), 3, "half power shows 3 pips")
-
-	# Any power at all counts for something. A player who just restarted a plant
-	# must not be looking at an empty meter.
-	_expect_int(_pips(0.01), 1, "the first trickle lights one pip")
-
-	_expect_int(_pips(0.2), 1, "20% is 1 pip")
-	_expect_int(_pips(0.4), 2, "40% is 2 pips")
-	_expect_int(_pips(0.6), 3, "60% is 3 pips")
-	_expect_int(_pips(0.8), 4, "80% is 4 pips")
-
-	_expect_int(_pips(-1.0), 0, "a negative value clamps to 0 pips")
-	_expect_int(_pips(4.0), 5, "an over-full value clamps to 5 pips")
-
-	# The eight steps of the real session, so the meter is known to move through
-	# the whole range during a play-through rather than jumping at the end.
-	var expected: Array[int] = [1, 2, 2, 3, 4, 4, 5, 5]
-	for i in 8:
-		var value := float(i + 1) / 8.0
-		_expect_int(
-			_pips(value),
-			expected[i],
-			"session step %d (%.3f) shows %d pips" % [i + 1, value, expected[i]]
-		)
-
-
-func _pips(value: float) -> int:
-	return int(_energy_meter.call("pips_for_energy", value))
-
-
-func _test_energy_meter_follows_game_manager() -> void:
-	_begin("the energy meter listens rather than asking")
-
-	var meter := _instantiate("res://scenes/ui/energy_meter.tscn")
-	if meter == null:
-		return
-
-	_call(_game, "set_city_energy", [0.0])
-	_expect_int(int(meter.call("get_lit_count")), 0, "starts dark")
-
-	_call(_game, "set_city_energy", [0.5])
-	_expect_int(
-		int(meter.call("get_lit_count")), 3,
-		"half power lights 3 pips without anyone telling the meter"
-	)
-
-	_call(_game, "set_city_energy", [1.0])
-	_expect_int(int(meter.call("get_lit_count")), 5, "full power lights 5 pips")
-
-	_call(_game, "set_city_energy", [0.0])
-	_expect_int(int(meter.call("get_lit_count")), 0, "the meter goes back down too")
-
-	# On and off pips differ in shape, not only in colour, which is the whole
-	# reason there are two textures instead of one and a modulate.
-	var constants := _energy_meter.get_script_constant_map()
-	_expect(
-		constants["TEXTURE_ON"] != constants["TEXTURE_OFF"],
-		"a lit pip and an unlit pip are different images"
-	)
-
-	meter.queue_free()
-
-
-# --- Instruction panel -------------------------------------------------------
-
-
-func _test_instruction_panel_never_shows_an_icon_alone() -> void:
-	_begin("an instruction is always an icon and words together")
-
-	var panel := _instantiate("res://scenes/ui/instruction_panel.tscn")
-	if panel == null:
-		return
-
-	panel.call("show_instruction", &"nothing", "", &"solar")
-	_expect(not bool(panel.call("is_showing")), "an instruction with no words is refused")
-
-	panel.call("show_instruction", &"solar_alignment", "Turn the panel towards the sun", &"solar")
-	_expect(bool(panel.call("is_showing")), "an instruction with words is shown")
-	_expect(
-		str(panel.call("get_text")) == "Turn the panel towards the sun",
-		"the words are the ones that were asked for"
-	)
-
-	var icon := panel.get_node_or_null(^"Panel/Inset/Row/Icon") as TextureRect
-	_expect(icon != null and icon.texture != null, "an icon is on screen beside the words")
-
-	# One at a time: asking for a second instruction replaces the first rather
-	# than stacking another panel on top of it.
-	panel.call("show_instruction", &"solar_clouds", "Push the cloud away", &"solar")
-	_expect(
-		str(panel.call("get_text")) == "Push the cloud away",
-		"a second instruction replaces the first"
-	)
-	_expect(
-		String(panel.call("get_instruction_id")) == "solar_clouds",
-		"only the newest instruction is current"
-	)
-
-	panel.call("clear")
-	_expect(not bool(panel.call("is_showing")), "clearing takes the instruction away")
-
-	panel.queue_free()
-
-
-func _test_instruction_panel_icons() -> void:
-	_begin("every site has its own icon")
-
-	var sites: Array[StringName] = [&"solar", &"wind", &"hydro", &"battery", &"smart_city"]
-	var distinct: Dictionary = {}
-	for site in sites:
-		var texture: Texture2D = _instruction_panel.call("icon_for_site", site)
-		_expect(texture != null, "\"%s\" has an icon" % String(site))
-		distinct[texture] = true
-	_expect_int(distinct.size(), 5, "the five site icons are five different images")
-
-	_expect(
-		_instruction_panel.call("icon_for_site", &"something_unplanned") != null,
-		"an unknown site still gets an icon rather than a blank space"
-	)
-
-
-# --- Completion screen -------------------------------------------------------
-
-
-func _test_completion_stars_match_game_manager() -> void:
-	_begin("the completion screen shows GameManager's own star count")
-
-	# 0, 3 and 6 completions are the three points the star rule turns on. The
-	# session has eight steps, so six can be completed without finishing it and
-	# sending the tree off to another scene mid-test.
-	for target: int in [0, 3, 6]:
-		_complete_steps(target)
-
-		var summary: Dictionary = _call(_game, "get_summary", [])
-		var screen := _instantiate("res://scenes/ui/completion_screen.tscn")
-		if screen == null:
-			return
-
-		_expect_int(
-			int(screen.call("get_star_count")),
-			int(summary["stars"]),
-			"%d completed gives %d stars on screen" % [target, int(summary["stars"])]
-		)
-
-		# Every site the summary reports as restored is reported as working, and
-		# every site it does not is reported as not yet.
-		var sites := summary["sites"] as Dictionary
-		var rows: Array = screen.call("get_rows")
-		_expect_int(rows.size(), 5, "%d completed: all five systems are listed" % target)
-		var agree := true
-		for row: Dictionary in rows:
-			if bool(row["done"]) != bool(sites.get(row["id"], false)):
-				agree = false
-		_expect(agree, "%d completed: every system matches the summary" % target)
-
-		screen.queue_free()
-
-
-func _test_completion_screen_measures_nothing() -> void:
-	_begin("nothing on the completion screen measures the player")
-
-	_complete_steps(6)
-
-	var screen := _instantiate("res://scenes/ui/completion_screen.tscn")
-	if screen == null:
-		return
-
-	var shown: PackedStringArray = screen.call("collect_displayed_text")
-	_expect(shown.size() > 0, "the screen has something to read on it")
-
-	var offenders := PackedStringArray()
-	for line in shown:
-		var lowered := line.to_lower()
-		for word in FORBIDDEN_ON_COMPLETION:
-			if lowered.find(word) >= 0:
-				offenders.append("\"%s\" contains \"%s\"" % [line, word])
-	_expect(
-		offenders.is_empty(),
-		"no timing, accuracy or failure wording appears%s" % (
-			"" if offenders.is_empty() else ": " + ", ".join(offenders)
-		)
-	)
-
-	# The star count is a session position, not a measurement, and it is the
-	# only number on the screen that is derived from play at all.
-	var summary: Dictionary = _call(_game, "get_summary", [])
-	_expect_int(
-		int(screen.call("get_star_count")), int(summary["stars"]),
-		"stars still come from the summary"
-	)
-	_expect(
-		not screen.has_method("get_elapsed") and not screen.has_method("get_accuracy"),
-		"the screen exposes no timing or accuracy reader"
-	)
-
-	screen.queue_free()
-
-
-## Runs a fresh session forward by `count` completed activities. Six of the eight
-## steps is the most that can be completed without the session ending and
-## SceneManager moving the tree somewhere else mid-test.
-func _complete_steps(count: int) -> void:
-	_call(_game, "start_session", [])
-	var script: Array = _call(_game, "get_session_script", [])
-	for i in count:
-		_call(_game, "notify_minigame_completed", [(script[i] as Dictionary)["id"]])
-
-
 # --- Accessibility rules -----------------------------------------------------
 
 
@@ -418,10 +186,7 @@ func _test_targets_clear_the_size_floor() -> void:
 	)
 
 	for path: String in [
-		"res://scenes/ui/completion_screen.tscn",
 		"res://scenes/ui/accessibility_ui.tscn",
-		"res://scenes/main.tscn",
-		"res://scenes/ui/pause_overlay.tscn",
 	]:
 		var screen := _instantiate(path)
 		if screen == null:
@@ -447,26 +212,58 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 		return
 
 	var ids: Array = panel.call("get_visible_target_ids")
-	_expect_int(ids.size(), 9, "the first page fits nine targets")
+	_expect_int(ids.size(), 8, "the first page holds eight targets")
+	_expect(
+		ids.has(&"acc_calibrate") and ids.has(&"acc_more") and ids.has(&"acc_done"),
+		"the first page keeps calibration, the way to more settings, and the way out apart"
+	)
+
+	# A setting with several values opens a picker of named choices.
+	_activate(panel, &"acc_dwell")
+	_expect_int(int(panel.call("get_view")), 1, "holding the hold-time tile opens its picker")
+	var choices: Array = panel.call("get_visible_target_ids")
+	_expect(choices.has(&"acc_dwell_choice_0") and choices.has(&"acc_dwell_choice_3")
+		and choices.has(&"acc_picker_back"), "the picker shows four choices and a way back")
+	var current := panel.find_child("Tile_acc_dwell_choice_1", true, false)
+	_expect(current != null and bool(current.get("selected")), "the current hold time is marked")
 
 	var profile: AccessibilityProfile = _call(_access, "get_profile", [])
-	var before := profile.dwell_duration
+	_activate(panel, &"acc_dwell_choice_3")
+	profile = _call(_access, "get_profile", [])
+	_expect(is_equal_approx(profile.dwell_duration, 2.6), "choosing the slowest hold time applies it (%.2f)" % profile.dwell_duration)
+	_expect_int(int(panel.call("get_view")), 0, "choosing a value goes back to the page")
+
 	_activate(panel, &"acc_dwell")
+	_activate(panel, &"acc_picker_back")
+	profile = _call(_access, "get_profile", [])
+	_expect(is_equal_approx(profile.dwell_duration, 2.6) and int(panel.call("get_view")) == 0,
+		"backing out of a picker changes nothing")
+
+	# A two-value setting flips with one hold.
+	var seated_before := profile.seated_mode
+	_activate(panel, &"acc_seated")
+	profile = _call(_access, "get_profile", [])
+	_expect(profile.seated_mode != seated_before, "the position tile flips seated mode")
+
+	_activate(panel, &"acc_smoothing")
+	var smoothing_before := profile.input_smoothing
+	_activate(panel, &"acc_smoothing_choice_2")
 	profile = _call(_access, "get_profile", [])
 	_expect(
-		not is_equal_approx(profile.dwell_duration, before),
-		"holding the hold-time tile changes the hold time (%.2f to %.2f)" % [
-			before, profile.dwell_duration
+		not is_equal_approx(profile.input_smoothing, smoothing_before) and is_equal_approx(profile.input_smoothing, 0.5),
+		"the steadying picker changes smoothing (%.2f to %.2f)" % [
+			smoothing_before, profile.input_smoothing
 		]
 	)
 
-	# Cycling wraps, so a value can never be got stuck past.
-	var seen: Dictionary = {profile.dwell_duration: true}
-	for i in 8:
-		_activate(panel, &"acc_dwell")
-		profile = _call(_access, "get_profile", [])
-		seen[profile.dwell_duration] = true
-	_expect_int(seen.size(), 4, "the hold time cycles through four named steps and wraps")
+	_activate(panel, &"acc_more")
+	var actions: Array = panel.call("get_visible_target_ids")
+	_expect(
+		actions.has(&"acc_lang") and actions.has(&"acc_timers") and actions.has(&"acc_motion")
+		and actions.has(&"acc_narration") and actions.has(&"acc_reset")
+		and actions.has(&"acc_back") and actions.has(&"acc_done"),
+		"the second page offers sound, screen and language, a way back and a way out"
+	)
 
 	var reduced_before := profile.reduced_motion
 	_activate(panel, &"acc_motion")
@@ -478,28 +275,30 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 	profile = _call(_access, "get_profile", [])
 	_expect(profile.voice_instructions != narration_before, "the spoken-words tile toggles narration")
 
-	_activate(panel, &"acc_more")
-	var actions: Array = panel.call("get_visible_target_ids")
-	_expect(
-		actions.has(&"acc_smoothing") and actions.has(&"acc_timers")
-		and actions.has(&"acc_reset") and actions.has(&"acc_calibrate") and actions.has(&"acc_done"),
-		"the second page offers more settings, setup and a way out"
-	)
-
 	var timers_before := profile.timers_enabled
 	_activate(panel, &"acc_timers")
 	profile = _call(_access, "get_profile", [])
 	_expect(profile.timers_enabled != timers_before, "the timers tile toggles timers")
 
-	var smoothing_before := profile.input_smoothing
-	_activate(panel, &"acc_smoothing")
-	profile = _call(_access, "get_profile", [])
+	# The third page holds how Energy Slice looks: trail colour and background.
+	_activate(panel, &"acc_look")
+	var look: Array = panel.call("get_visible_target_ids")
+	_expect_int(int(panel.call("get_page")), 2, "the game look tile opens the third page")
 	_expect(
-		not is_equal_approx(profile.input_smoothing, smoothing_before),
-		"the steadying tile changes smoothing (%.2f to %.2f)" % [
-			smoothing_before, profile.input_smoothing
-		]
+		look.has(&"acc_trail") and look.has(&"acc_background") and look.has(&"acc_back") and look.has(&"acc_done"),
+		"the look page offers the trail, the background, a way back and a way out"
 	)
+	_activate(panel, &"acc_trail")
+	_expect(panel.call("get_visible_target_ids").has(&"acc_trail_choice_3"), "the trail picker lists four colours")
+	_activate(panel, &"acc_trail_choice_3")
+	profile = _call(_access, "get_profile", [])
+	_expect_int(profile.trail_style, 3, "picking purple sets the trail style")
+	_activate(panel, &"acc_background")
+	_activate(panel, &"acc_background_choice_2")
+	profile = _call(_access, "get_profile", [])
+	_expect_int(profile.background_style, 2, "picking light green sets the background")
+	_activate(panel, &"acc_back")
+	_expect_int(int(panel.call("get_page")), 1, "back from the look page returns to the second page")
 
 	# Every change is written to disk as it is made, so a player who walks away
 	# does not lose the settings they just worked to reach.
@@ -530,68 +329,255 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 	panel.queue_free()
 
 
-## The title screen offers three doors, all dwell and named in the active
-## locale, and the settings scene it opens leads back to the menu.
-func _test_main_menu_offers_three_choices() -> void:
-	_begin("the main menu offers City Power, Energy Slice and settings")
+## Choosing a specific hand is only applied on trial. If the new hand never
+## reaches Confirm, the previous hand comes back on its own, so a player whose
+## chosen hand is out of view is never left with a cursor that cannot move.
+func _test_hand_picker_cannot_strand_the_cursor() -> void:
+	_begin("choosing a hand needs confirming with that hand, or it reverts")
 
-	var menu := _instantiate("res://scenes/main.tscn")
-	if menu == null:
+	var panel := _instantiate("res://scenes/ui/accessibility_ui.tscn")
+	if panel == null:
 		return
+	var profile: AccessibilityProfile = _call(_access, "get_profile", [])
+	profile.auto_hand = true
+	profile.preferred_hand = GenericJoint.Id.HAND_RIGHT
+	_call(_access, "set_profile", [profile])
+	_call(root.get_node(^"SaveManager"), "save_profile", [profile])
 
-	var ids: Array = menu.call("get_visible_target_ids")
-	_expect(ids.size() == 3, "three choices fit on the menu (%d)" % ids.size())
+	_activate(panel, &"acc_hand")
+	_activate(panel, &"acc_hand_choice_1")
+	profile = _call(_access, "get_profile", [])
+	_expect(bool(panel.call("is_hand_trial_active")), "choosing the left hand starts a trial")
+	_expect(not profile.auto_hand and profile.preferred_hand == GenericJoint.Id.HAND_LEFT,
+		"during the trial the cursor follows the left hand")
+	var ids: Array = panel.call("get_visible_target_ids")
+	_expect(ids.has(&"acc_hand_confirm") and ids.has(&"acc_hand_cancel"), "the trial offers Confirm and Cancel")
+	var saved: AccessibilityProfile = _call(root.get_node(^"SaveManager"), "load_profile", [])
+	_expect(saved.auto_hand, "the trial hand is not saved before it is confirmed")
+
+	# Nobody holds Confirm: the time runs out and the old hand is back.
+	panel.call("_process", 4.0)
+	_expect(bool(panel.call("is_hand_trial_active")), "the trial is still open after 4 s")
+	panel.call("_process", 7.0)
+	profile = _call(_access, "get_profile", [])
+	_expect(not bool(panel.call("is_hand_trial_active")), "the trial ends when its time runs out")
+	_expect(profile.auto_hand and profile.preferred_hand == GenericJoint.Id.HAND_RIGHT,
+		"a trial nobody confirmed restores the previous hand")
+
+	_activate(panel, &"acc_hand")
+	_activate(panel, &"acc_hand_choice_1")
+	_activate(panel, &"acc_hand_cancel")
+	profile = _call(_access, "get_profile", [])
+	_expect(profile.auto_hand, "Cancel restores the previous hand")
+
+	_activate(panel, &"acc_hand")
+	_activate(panel, &"acc_hand_choice_2")
+	root.remove_child(panel)
+	panel.free()
+	profile = _call(_access, "get_profile", [])
+	_expect(profile.auto_hand, "leaving the screen during a trial restores the previous hand")
+	panel = _instantiate("res://scenes/ui/accessibility_ui.tscn")
+
+	_activate(panel, &"acc_hand")
+	_activate(panel, &"acc_hand_choice_1")
+	_activate(panel, &"acc_hand_confirm")
+	profile = _call(_access, "get_profile", [])
+	_expect(not bool(panel.call("is_hand_trial_active")), "Confirm ends the trial")
+	_expect(not profile.auto_hand and profile.preferred_hand == GenericJoint.Id.HAND_LEFT,
+		"Confirm keeps the left hand")
+	panel.call("_process", 20.0)
+	profile = _call(_access, "get_profile", [])
+	_expect(profile.preferred_hand == GenericJoint.Id.HAND_LEFT, "a confirmed hand does not time out")
+
+	# Either hand needs no trial: any visible hand drives the cursor.
+	_activate(panel, &"acc_hand")
+	_activate(panel, &"acc_hand_choice_0")
+	profile = _call(_access, "get_profile", [])
+	_expect(profile.auto_hand and not bool(panel.call("is_hand_trial_active")), "Either hand applies at once")
+	panel.queue_free()
+
+
+## A screen that appears under a resting hand must not fire the tile beneath
+## it. A tile arms only once the cursor has been outside it and ARM_DELAY has
+## passed.
+func _test_fresh_tiles_wait_for_the_hand_to_arrive() -> void:
+	_begin("a new tile ignores a hand that was already resting on it")
+
+	var delay := float(_dwell_tile.get_script_constant_map()["ARM_DELAY"])
+	var tile: Control = _dwell_tile.new()
+	tile.set("target_id", &"test_fresh_tile")
+	root.add_child(tile)
+	var fired := [0]
+	tile.connect(&"activated", func() -> void: fired[0] += 1)
+
+	tile.call("_step", true, delay * 3.0)
+	_expect(not bool(tile.call("is_armed")), "inside from birth, the tile stays disarmed however long the hand rests")
+	tile.call("_on_dwell_completed", &"test_fresh_tile")
+	_expect_int(fired[0], 0, "a completed hold on a disarmed tile does nothing")
+	tile.call("_step", false, 0.01)
+	tile.call("_step", true, 0.01)
+	_expect(bool(tile.call("is_armed")), "after the hand leaves and comes back, the tile is armed")
+	tile.queue_free()
+
+	var young: Control = _dwell_tile.new()
+	young.set("target_id", &"test_young_tile")
+	root.add_child(young)
+	young.call("_step", false, delay * 0.4)
+	young.call("_step", true, delay * 0.2)
+	_expect(not bool(young.call("is_armed")), "a hand sweeping in before ARM_DELAY does not arm the tile")
+	young.call("_step", false, delay)
+	young.call("_step", true, 0.01)
+	_expect(bool(young.call("is_armed")), "the same sweep after ARM_DELAY does")
+	young.queue_free()
+
+
+## One hold, one activation. A hand that stays on a tile after it fires does
+## not fire it again until it leaves.
+func _test_one_hold_fires_once() -> void:
+	_begin("one hold activates a tile once")
+
+	var delay := float(_dwell_tile.get_script_constant_map()["ARM_DELAY"])
+	var tile: Control = _dwell_tile.new()
+	tile.set("target_id", &"test_once_tile")
+	root.add_child(tile)
+	var fired := [0]
+	tile.connect(&"activated", func() -> void: fired[0] += 1)
+	tile.call("_step", false, delay)
+	tile.call("_step", true, 0.01)
+	tile.call("_on_dwell_completed", &"test_once_tile")
+	_expect_int(fired[0], 1, "the first completed hold fires")
+	tile.call("_step", true, 1.0)
+	tile.call("_on_dwell_completed", &"test_once_tile")
+	_expect_int(fired[0], 1, "holding on does not fire again")
+	tile.call("_step", false, 0.01)
+	tile.call("_step", true, 0.01)
+	tile.call("_on_dwell_completed", &"test_once_tile")
+	_expect_int(fired[0], 2, "leaving and coming back fires again")
+	tile.call("_on_dwell_completed", &"some_other_target")
+	_expect_int(fired[0], 2, "another target's hold does not fire this tile")
+	tile.queue_free()
+
+
+## Neighbouring tiles overlap inside their edge forgiveness. A hand in that
+## strip is "inside" both, and the tile that already owns the cursor keeps it,
+## so the two never trade the claim frame by frame and restart the hold.
+func _test_overlap_strip_has_one_owner() -> void:
+	_begin("a hand in the overlap strip between two tiles has one owner")
+
+	var im := root.get_node(^"InputManager")
+	# Earlier tests leave tiles queued for deletion that may still own the cursor.
+	im.set_cursor_owner(&"")
+	var delay := float(_dwell_tile.get_script_constant_map()["ARM_DELAY"])
+	var first: Control = _dwell_tile.new()
+	first.set("target_id", &"test_strip_a")
+	root.add_child(first)
+	var second: Control = _dwell_tile.new()
+	second.set("target_id", &"test_strip_b")
+	root.add_child(second)
+	first.call("_step", false, delay)
+	second.call("_step", false, delay)
+	first.call("_step", true, 0.01)
+	_expect(im.get_cursor_owner() == &"test_strip_a", "the first tile the hand reaches claims the cursor")
+	var changes := [0]
+	var last := [im.get_cursor_owner()]
+	for i in 30:
+		second.call("_step", true, 0.016)
+		first.call("_step", true, 0.016)
+		if im.get_cursor_owner() != last[0]:
+			changes[0] += 1
+			last[0] = im.get_cursor_owner()
+	_expect_int(changes[0], 0, "30 frames in the strip never hand the claim across")
+	_expect(im.get_cursor_owner() == &"test_strip_a", "the tile that had the hand keeps it")
+	first.call("_step", false, 0.016)
+	second.call("_step", true, 0.016)
+	_expect(im.get_cursor_owner() == &"test_strip_b", "once the hand leaves the first tile, the neighbour takes over")
+	second.call("_step", false, 0.016)
+	_expect(im.get_cursor_owner() == &"", "leaving both tiles releases the cursor")
+	first.queue_free()
+	second.queue_free()
+
+
+## A hold in progress when the player walks out of view clears the tile's
+## charge bar instead of leaving it frozen part-full.
+func _test_tile_charge_clears_when_the_player_leaves() -> void:
+	_begin("a tile's charge clears when the player is lost")
+
+	var im := root.get_node(^"InputManager")
+	# Earlier tests leave tiles queued for deletion that may still own the cursor.
+	im.set_cursor_owner(&"")
+	var delay := float(_dwell_tile.get_script_constant_map()["ARM_DELAY"])
+	var saved_active = im.get("_active")
+	var saved_state = im.get("_state")
+	var saved_tracked: bool = im.get("_tracked")
+	var state := PlayerInputState.new()
+	state.player_tracked = true
+	state.set_joint(GenericJoint.Id.HAND_RIGHT,
+		JointData.create(Vector3(0.2, 0.4, 1.8), GenericJoint.Tracking.TRACKED))
+	im.set("_active", null)
+	im.set("_state", state)
+	im.set("_tracked", true)
+
+	var tile: Control = _dwell_tile.new()
+	tile.set("target_id", &"test_charge_tile")
+	root.add_child(tile)
+	tile.call("_step", false, delay)
+	tile.call("_step", true, 0.01)
+	# The first feed starts the hold, the second one charges it.
+	im.get("_dwell").feed(true, Vector2(0.5, 0.5), 0.1)
+	im.get("_dwell").feed(true, Vector2(0.5, 0.5), 0.3)
+	_expect(float(tile.get("_charge")) > 0.0, "the tile shows the hold charging")
+	state.player_tracked = false
+	im.call("_update_tracking")
+	_expect(is_zero_approx(float(tile.get("_charge"))), "losing the player clears the charge")
+
+	tile.queue_free()
+	im.set_cursor_owner(&"")
+	im.set("_active", saved_active)
+	im.set("_state", saved_state)
+	im.set("_tracked", saved_tracked)
+
+
+## The boot scene has no choices of its own. It picks calibration on a first
+## run and Energy Slice after that, and both scenes exist.
+func _test_boot_scene_routes_into_the_game() -> void:
+	_begin("the boot scene routes into calibration or Energy Slice")
+
+	var source := FileAccess.get_file_as_string("res://ui/boot.gd")
+	_expect(source.contains("open_energy_slice") and source.contains("open_calibration"),
+		"boot.gd opens Energy Slice or calibration")
+	_expect(ResourceLoader.exists("res://scenes/minigames/energy_slice.tscn"), "the Energy Slice scene exists")
+	_expect(ResourceLoader.exists("res://scenes/calibration.tscn"), "the calibration scene exists")
 	_expect(
-		ids.has(&"menu_play") and ids.has(&"menu_energy_slice") and ids.has(&"menu_settings"),
-		"the menu offers the story, energy slicing and settings"
+		str(ProjectSettings.get_setting("application/run/main_scene")) == "res://scenes/main.tscn",
+		"the project boots through scenes/main.tscn"
 	)
-	_expect(ResourceLoader.exists("res://scenes/minigames/energy_slice.tscn"), "energy slicing scene exists")
-
-	var title := menu.get_node_or_null(NodePath("Layout/Hero/Text/Title")) as Label
-	_expect(
-		title != null and not title.text.is_empty(),
-		"the title says something"
-	)
-	_expect(menu.get_node_or_null(^"Layout/Hero/CityPreview") != null,
-		"the menu shows the city the player will power")
-	var hint := menu.get_node_or_null(^"Layout/Hint") as Label
-	_expect(hint != null and not hint.text.is_empty(), "the menu explains how to choose")
-	for id: StringName in ids:
-		var tile := menu.get_node_or_null("Layout/Tiles/Tile_%s" % String(id))
-		var detail := tile.get_node_or_null(^"Column/Detail") as Label if tile != null else null
-		_expect(detail != null and not detail.text.is_empty(), "%s explains its purpose" % String(id))
-
-	menu.queue_free()
+	var calibration := FileAccess.get_file_as_string("res://ui/calibration_ui.gd")
+	_expect(calibration.contains("SceneManager.open_energy_slice()"),
+		"finishing or skipping calibration opens Energy Slice")
 
 
-func _test_settings_scene_comes_back_to_the_menu() -> void:
-	_begin("the settings scene is reachable and closed goes to the menu")
+func _test_settings_scene_comes_back_to_the_game() -> void:
+	_begin("the settings scene is reachable and closed goes back to Energy Slice")
 
-	# The scene exists and hosts the accessibility panel.
 	var settings := _instantiate("res://scenes/settings.tscn")
 	if settings == null:
 		return
 	var panel := settings.get_node_or_null(^"Panel")
 	_expect(panel != null, "the settings scene hosts the accessibility panel")
-	var subtitle := panel.get_node_or_null(^"Layout/Subtitle") as Label if panel != null else null
-	_expect(subtitle != null and subtitle.text.contains("1"), "the first settings page has a page cue")
+	var page_cue := panel.get_node_or_null(^"Layout/Header/Page") as Label if panel != null else null
+	_expect(page_cue != null and page_cue.text.contains("1"), "the first settings page has a page cue")
 	settings.queue_free()
 
-	# The panel mounted over a running activity hides its recalibrate tile,
-	# because recalibrating mid-activity restarts the session underneath.
-	var overlay := _instantiate("res://scenes/ui/pause_overlay.tscn")
-	if overlay == null:
-		return
-	overlay.call("open")
-	var pause_hint := overlay.get_node_or_null(^"Layout/Hint") as Label
-	_expect(pause_hint != null and not pause_hint.text.is_empty(), "pause explains that play has stopped")
-	var paused_panel := (load("res://scenes/ui/accessibility_ui.tscn") as PackedScene).instantiate()
-	paused_panel.set("allow_calibration", false)
-	root.add_child(paused_panel)
-	var visible_ids: Array = paused_panel.call("get_visible_target_ids")
-	_expect(not visible_ids.has(&"acc_calibrate"), "no recalibrate tile over a running activity")
-	paused_panel.queue_free()
-	overlay.queue_free()
+	var host := FileAccess.get_file_as_string("res://ui/settings_host.gd")
+	_expect(host.contains("SceneManager.open_energy_slice()"), "closing settings returns to Energy Slice")
+
+	# A host can hide the recalibrate tile when recalibrating would be unsafe.
+	var locked_panel := (load("res://scenes/ui/accessibility_ui.tscn") as PackedScene).instantiate()
+	locked_panel.set("allow_calibration", false)
+	root.add_child(locked_panel)
+	var visible_ids: Array = locked_panel.call("get_visible_target_ids")
+	_expect(not visible_ids.has(&"acc_calibrate"), "allow_calibration = false hides the recalibrate tile")
+	locked_panel.queue_free()
 
 
 ## The layer rule from docs/CONTRACTS.md, checked rather than trusted: nothing in
@@ -626,7 +612,7 @@ func _test_ui_layer_never_mentions_the_device() -> void:
 				"" if offenders.is_empty() else ": " + ", ".join(offenders),
 			]
 		)
-	_expect(checked >= 6, "%d scripts in ui/ were checked" % checked)
+	_expect(checked >= 5, "%d scripts in ui/ were checked" % checked)
 
 
 # --- Harness -----------------------------------------------------------------
@@ -648,7 +634,7 @@ func _instantiate(path: String) -> Node:
 
 ## Fires a tile the way a completed hold would, without waiting out a real dwell.
 func _activate(panel: Node, target_id: StringName) -> void:
-	var tile := panel.get_node_or_null(NodePath("Layout/Centre/Grid/Tile_%s" % String(target_id)))
+	var tile := panel.find_child("Tile_%s" % String(target_id), true, false)
 	if tile == null:
 		_expect(false, "the panel has a \"%s\" tile" % String(target_id))
 		return

@@ -15,8 +15,6 @@
 ##    neither direction;
 ##  - every shipped locale covers exactly the en key set, in both directions,
 ##    and no shipped value is empty;
-##  - every minigame definition has gameplay.<site>.<id> keys in every shipped
-##    locale, and the concept ids in the data have concept keys in each;
 ##  - boot uses the saved locale, then the pt-br default, and never consults
 ##    the host OS;
 ##  - set_locale() persists through SaveManager and announces itself;
@@ -47,21 +45,13 @@ const SECOND_LOCALE: String = "de"
 ## Source folders scanned for key references. tests/ is deliberately not in
 ## the list: this suite talks about keys, it does not display them.
 const SCAN_FOLDERS: PackedStringArray = [
-	"res://autoload", "res://components", "res://data",
-	"res://minigames", "res://scenes", "res://ui", "res://world",
+	"res://autoload", "res://data", "res://minigames", "res://scenes", "res://ui",
 ]
 
 ## A quoted dotted literal under one of these domains is read as a key
 ## reference. Everything else in the sources ("res://...", node paths,
 ## plain ids) is ignored by the domain filter.
-const KEY_PREFIXES: PackedStringArray = ["ui", "gameplay", "calibration", "completion"]
-
-## Leaf kinds allowed under gameplay.<site>.<id>. Anything else is a typo'd
-## key that no code path will ever read.
-const GAMEPLAY_LEAVES: PackedStringArray = [
-	"instruction", "completion", "give_back", "night",
-	"zone_solar", "zone_battery", "zone_city",
-]
+const KEY_PREFIXES: PackedStringArray = ["ui", "calibration"]
 
 var _passed: int = 0
 var _failed: int = 0
@@ -69,7 +59,6 @@ var _ran: bool = false
 
 var _lm: Node                 # the autoload LocalizationManager
 var _fresh: Node              # a private instance for the fixture tests
-var _game: Node               # the autoload GameManager
 var _en: Dictionary           # the flat English table
 var _de: Dictionary           # the flat German table
 var _referenced: Dictionary   # key -> where the reference was found
@@ -81,14 +70,13 @@ func _process(_delta: float) -> bool:
 	_ran = true
 
 	_lm = root.get_node(^"LocalizationManager")
-	_game = root.get_node(^"GameManager")
 	_fresh = load("res://autoload/localization_manager.gd").new()
 	root.add_child(_fresh)
 	_en = (_lm.get("_tables") as Dictionary).get(FALLBACK_LOCALE, {})
 	_de = (_lm.get("_tables") as Dictionary).get(SECOND_LOCALE, {})
 
 	print("")
-	print("=== City Power localization tests ===")
+	print("=== Energy Slice localization tests ===")
 	print("")
 
 	_backup_profile()
@@ -105,7 +93,6 @@ func _process(_delta: float) -> bool:
 	_test_english_completeness()
 	_test_no_orphans()
 	_test_shipped_locales_match()
-	_test_minigame_parity()
 	_test_set_locale_persists_and_signals()
 	_test_language_tile()
 	_test_voice_selection()
@@ -208,26 +195,10 @@ func _collect_referenced_keys() -> void:
 	for id: String in keys:
 		_referenced[str(keys[id])] = "narration_texts.gd"
 
-	# Keys built by concatenation are derived here from their data sources.
-	for def_path in _definition_paths():
-		var def: Resource = load(def_path)
-		var id := String(def.get("id"))
-		var site := String(def.get("site_id"))
-		_referenced["gameplay.%s.%s.instruction" % [site, id]] = id
-		_referenced["gameplay.%s.%s.completion" % [site, id]] = id
-		for tag in def.get("concept_tags") as PackedStringArray:
-			_referenced["completion.concepts.%s" % tag] = id
-
 	var access: Dictionary = load("res://ui/accessibility_ui.gd").get_script_constant_map()
-	for source: Array in [access["SETTING_TILES"], access["ACTION_TILES"]]:
+	for source: Array in [access["SETTING_TILES"], access["ACTION_TILES"], access["LOOK_TILES"]]:
 		for entry: Dictionary in source:
 			_referenced["ui.accessibility.tiles.%s" % String(entry["id"])] = "accessibility_ui.gd"
-
-	for entry: Dictionary in load("res://ui/completion_screen.gd").get_script_constant_map()["SITES"]:
-		_referenced["completion.sites.%s" % String(entry["id"])] = "completion_screen.gd"
-
-	for entry: Dictionary in _game.call("get_session_script"):
-		_referenced["completion.concepts.%s" % str(entry["concept"])] = "game_manager.gd"
 
 
 func _is_localization_key(candidate: String) -> bool:
@@ -284,70 +255,6 @@ func _test_shipped_locales_match() -> void:
 			if str(table[key]).strip_edges().is_empty():
 				empty.append("%s: %s" % [code, key])
 	_expect(empty.is_empty(), "no shipped value is empty (%s)" % [empty])
-
-
-func _test_minigame_parity() -> void:
-	_begin("every definition has gameplay keys, in every shipped locale")
-	var translated: Dictionary = _translated_tables()
-	var definitions := _load_definitions()
-	var sites: Dictionary = {}
-	for def_resource: Resource in definitions:
-		var id := String(def_resource.get("id"))
-		var site := String(def_resource.get("site_id"))
-		sites[id] = site
-		for kind: String in ["instruction", "completion"]:
-			var key := "gameplay.%s.%s.%s" % [site, id, kind]
-			_expect(_en.has(key), "%s exists in en.json" % key)
-			for code: String in translated:
-				_expect(
-					(translated[code] as Dictionary).has(key),
-					"%s exists in %s.json" % [key, code]
-				)
-
-	for key: String in _en:
-		var parts := key.split(".")
-		if parts[0] != "gameplay":
-			continue
-		_expect(
-			sites.has(parts[2]) and String(sites[parts[2]]) == parts[1],
-			"en key %s matches a definition's id and site" % key
-		)
-		if parts.size() == 4:
-			_expect(
-				GAMEPLAY_LEAVES.has(parts[3]),
-				"the leaf \"%s\" of %s is a known kind" % [parts[3], key]
-			)
-
-	# The concept ids must agree across the session script, the definitions
-	# and both locale tables, or the completion summary shows the raw id.
-	var script: Array = _game.call("get_session_script")
-	for entry: Dictionary in script:
-		var id := String(entry["id"])
-		var concept := str(entry["concept"])
-		var tags: PackedStringArray = _tags_for(definitions, id)
-		_expect(
-			tags.size() > 0 and String(tags[0]) == concept,
-			"the session concept for %s matches the definition's concept_tags" % id
-		)
-		var key := "completion.concepts.%s" % concept
-		_expect(_en.has(key), "%s exists in en.json" % key)
-		for code: String in translated:
-			_expect(
-				(translated[code] as Dictionary).has(key),
-				"%s exists in %s.json" % [key, code]
-			)
-
-
-## Every shipped locale table except English, keyed by code. The parity tests
-## used to check "en and de" by name; checking every shipped table instead is
-## what makes a newly added locale unable to escape key parity.
-func _translated_tables() -> Dictionary:
-	var all: Dictionary = _lm.get("_tables")
-	var out: Dictionary = {}
-	for code: String in all:
-		if code != FALLBACK_LOCALE:
-			out[code] = all[code]
-	return out
 
 
 ## Boot locale choice: a saved choice wins, and a fresh save boots the game's
@@ -424,55 +331,72 @@ func _test_set_locale_persists_and_signals() -> void:
 
 
 ## The settings screen's language tile, driven the way a player drives it: a
-## dwell on the tile. One hold advances to the next shipped locale, the switch
-## lands on disk, and the page re-renders because the panel listens to
-## locale_changed — the tile's own name and the page subtitle must both come
-## back in the new locale, read from that locale's table.
+## hold on the tile opens a picker listing every shipped language in its own
+## words, and a hold on one of them switches to it. The switch lands on disk,
+## and the page re-renders because the panel listens to locale_changed, so
+## the tile's name, its value and the page cue all come back in the new
+## locale, read from that locale's table.
 func _test_language_tile() -> void:
-	_begin("the settings language tile cycles, persists and re-renders")
+	_begin("the settings language picker lists every language, switches, persists and re-renders")
 	var panel := _instantiate("res://scenes/ui/accessibility_ui.tscn")
 	if panel == null:
 		return
 	var locales: PackedStringArray = _lm.call("get_available_locales")
 	_expect(locales.size() >= 2, "at least two locales are shipped")
+	panel.call("_show_page", 1)
 	var visible: Array = panel.call("get_visible_target_ids")
-	_expect(visible.has(&"acc_lang"), "the settings page offers a language tile")
+	_expect(visible.has(&"acc_lang"), "the second settings page offers a language tile")
 
 	var before := String(_lm.call("get_locale"))
 	var fired: Array = []
 	_lm.connect("locale_changed", func(code: String) -> void: fired.append(code))
 
 	_activate_tile(panel, &"acc_lang")
+	var tables: Dictionary = _lm.get("_tables")
+	var choices: Array = panel.call("get_visible_target_ids")
+	for index in locales.size():
+		var endonym := str((tables.get(locales[index], {}) as Dictionary).get("ui.accessibility.tiles.acc_lang", ""))
+		_expect(
+			choices.has(StringName("acc_lang_choice_%d" % index))
+			and _tile_label(panel, StringName("acc_lang_choice_%d" % index), "Name") == endonym,
+			"the picker lists %s as %s" % [locales[index], endonym]
+		)
+	var current := panel.find_child("Tile_acc_lang_choice_%d" % locales.find(before), true, false)
+	_expect(current != null and bool(current.get("selected")), "the current language is marked")
+
+	var target_index := (locales.find(before) + 1) % locales.size()
+	_activate_tile(panel, StringName("acc_lang_choice_%d" % target_index))
 	var after := String(_lm.call("get_locale"))
-	_expect(after != before, "dwell-selecting the tile changes the locale")
-	var expected_next: String = locales[(locales.find(before) + 1) % locales.size()]
-	_expect(after == expected_next, "it advances to the next shipped locale (%s)" % expected_next)
+	_expect(after == locales[target_index], "choosing a language switches to it (%s)" % after)
 	_expect(fired == [after], "locale_changed fired exactly once for the switch")
 	_expect(
 		String(root.get_node(^"SaveManager").call("get_saved_locale")) == after,
 		"the switch reached the profile on disk"
 	)
 
-	var switched: Dictionary = (_lm.get("_tables") as Dictionary).get(after, {})
+	var switched: Dictionary = tables.get(after, {})
 	_expect(
-		_tile_label(panel, &"acc_lang", "Title") == str(switched.get("ui.accessibility.tiles.acc_lang", "")),
-		"the tile's own name switched to the new locale's endonym"
+		_tile_label(panel, &"acc_lang", "Title") == str(switched.get("ui.accessibility.language", "")),
+		"the tile's name switched to the new locale"
 	)
 	_expect(
-		_tile_label(panel, &"acc_lang", "Value") == after.split("-")[0].to_upper(),
-		"the tile shows the active locale's short code, language part only"
+		_tile_label(panel, &"acc_lang", "Value") == str(switched.get("ui.accessibility.tiles.acc_lang", "")),
+		"the tile's value is the new language's own name"
 	)
-	var subtitle := panel.get_node_or_null(NodePath("Layout/Subtitle")) as Label
+	var page_cue := panel.get_node_or_null(NodePath("Layout/Header/Page")) as Label
 	_expect(
-		subtitle != null and subtitle.text == str(switched.get("ui.accessibility.subtitle_settings", "")),
+		page_cue != null and page_cue.text == str(switched.get("ui.accessibility.subtitle_actions", "")),
 		"the page re-rendered in the new locale"
 	)
 
-	# Cycling wraps: after as many holds as there are locales, the session is
-	# back where it started.
-	for i in locales.size() - 1:
-		_activate_tile(panel, &"acc_lang")
-	_expect(String(_lm.call("get_locale")) == before, "cycling wraps back to the starting locale")
+	# Choosing the language already in use changes nothing.
+	_activate_tile(panel, &"acc_lang")
+	_activate_tile(panel, StringName("acc_lang_choice_%d" % target_index))
+	_expect(fired.size() == 1, "choosing the current language fires nothing")
+
+	_activate_tile(panel, &"acc_lang")
+	_activate_tile(panel, StringName("acc_lang_choice_%d" % locales.find(before)))
+	_expect(String(_lm.call("get_locale")) == before, "the starting language can be chosen back")
 
 	panel.queue_free()
 
@@ -505,31 +429,6 @@ func _test_voice_selection() -> void:
 # --- helpers -------------------------------------------------------------
 
 
-func _load_definitions() -> Array[Resource]:
-	var out: Array[Resource] = []
-	for path in _definition_paths():
-		out.append(load(path))
-	return out
-
-
-func _definition_paths() -> PackedStringArray:
-	var out: PackedStringArray = []
-	var directory := DirAccess.open("res://data/minigames")
-	if directory == null:
-		return out
-	for file: String in directory.get_files():
-		if file.ends_with(".tres"):
-			out.append("res://data/minigames/" + file)
-	return out
-
-
-func _tags_for(definitions: Array[Resource], id: String) -> PackedStringArray:
-	for def_resource: Resource in definitions:
-		if String(def_resource.get("id")) == id:
-			return def_resource.get("concept_tags") as PackedStringArray
-	return PackedStringArray()
-
-
 func _instantiate(path: String) -> Node:
 	var packed := load(path) as PackedScene
 	if packed == null:
@@ -544,7 +443,7 @@ func _instantiate(path: String) -> Node:
 ## dwell. Same harness trick as tests/test_ui.gd, so the confirm SFX and the
 ## activated signal take the same path a player's hold takes.
 func _activate_tile(panel: Node, target_id: StringName) -> void:
-	var tile := panel.get_node_or_null(NodePath("Layout/Centre/Grid/Tile_%s" % String(target_id)))
+	var tile := panel.find_child("Tile_%s" % String(target_id), true, false)
 	if tile == null:
 		_expect(false, "the panel has a \"%s\" tile" % String(target_id))
 		return
@@ -553,7 +452,7 @@ func _activate_tile(panel: Node, target_id: StringName) -> void:
 
 ## One label inside a settings tile, by the names _make_tile gives them.
 func _tile_label(panel: Node, target_id: StringName, label_name: String) -> String:
-	var tile := panel.get_node_or_null(NodePath("Layout/Centre/Grid/Tile_%s" % String(target_id)))
+	var tile := panel.find_child("Tile_%s" % String(target_id), true, false)
 	if tile == null:
 		return ""
 	var label := tile.get_node_or_null(NodePath("Column/%s" % label_name)) as Label

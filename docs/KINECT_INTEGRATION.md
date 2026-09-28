@@ -1,0 +1,597 @@
+# Kinect integration guide
+
+This guide is for a Godot developer who wants to build a new scene driven by a
+Kinect. It covers the sensor setup, how the game starts the bridge, how to work
+without a sensor, the `InputManager` calls a scene uses, calibration, and
+debugging. It ends with a walkthrough of `examples/four_corners/`, a small
+scene you can copy from.
+
+The related documents go deeper on single topics:
+
+- `bridge/README.md`: building and running each bridge, per-variant flags,
+  and what has been verified on hardware.
+- `docs/PROTOCOL.md`: the UDP wire format between a bridge and the game.
+- `docs/ARCHITECTURE.md`: layers and the folder map.
+- `docs/CONTRACTS.md`: every public class, signal, and method.
+
+## How the pieces fit
+
+The game never links a Kinect SDK. A separate bridge process reads the sensor
+and sends joints to the game as JSON over loopback UDP, port 27015. On the
+Godot side the chain looks like this:
+
+```
+bridge process -> input adapter -> InputManager -> AccessibilityManager -> your scene
+```
+
+- A bridge (`bridge/KinectV1Bridge`, `bridge/KinectV2Bridge`, or
+  `bridge/SimBridge`) announces which sensor generation it is and streams
+  eleven joints in metres.
+- An adapter in `input/adapters/` turns the datagrams into a
+  `PlayerInputState`. `kinect_v1_adapter.gd` and `kinect_v2_adapter.gd` share
+  `kinect_bridge_adapter.gd`. `mouse_keyboard_adapter.gd` is the fallback.
+- `InputManager` (`autoload/input_manager.gd`) picks the highest-priority
+  adapter that has a live source, filters the joints, and runs the gestures.
+  A Kinect adapter has priority 100 and the mouse adapter 0.
+- `AccessibilityManager` turns metres into a 0..1 position using the player's
+  calibrated reach.
+
+Your scene talks to `InputManager` only. It gets the same numbers from a v1
+sensor, a v2 sensor, SimBridge, or the mouse, so you do not write a branch per
+device.
+
+## Prerequisites
+
+You need Godot 4.7.2 or newer for the game. To build the bridges you need the
+.NET SDK (`dotnet`). The sensor bridges target .NET Framework 4.8 and SimBridge
+targets .NET 7.
+
+| Sensor | SDK | Notes |
+| --- | --- | --- |
+| Kinect v1 (Xbox 360 or Kinect for Windows) | Kinect for Windows SDK 1.8 | The installer sets `KINECTSDK10_DIR`. Near mode (`--near`) needs a Kinect for Windows sensor. |
+| Kinect v2 (Xbox One with adapter, or Kinect for Windows v2) | Kinect for Windows SDK 2.0 | The installer sets `KINECTSDK20_DIR`. Needs a USB 3.0 port and the KinectMonitor service. |
+
+Install one SDK at a time on a machine that runs a sensor. With both runtimes
+present the sensor can bind to the wrong driver, and the SDK then reports no
+sensor while Device Manager shows it as healthy.
+
+Build the bridge for your sensor once, in Release:
+
+```
+dotnet build bridge/KinectV2Bridge -c Release
+dotnet build bridge/KinectV1Bridge -c Release
+dotnet build bridge/SimBridge -c Release
+```
+
+Each sensor project checks for its SDK first and fails with a readable message
+when the SDK is missing. `bridge/README.md` has the full build notes, the
+export layout, and the list of hardware checks that are still open.
+
+## How the bridge starts
+
+You do not start a bridge by hand. `InputManager` creates a bridge supervisor
+(`input/bridge_supervisor.gd`) in its `_ready()`. Because `InputManager` is an
+autoload, the supervisor runs for every scene, including a scene you start
+directly with F6 in the editor.
+
+At startup the supervisor:
+
+1. Listens for 1.2 s. If datagrams already arrive, it adopts that bridge and
+   leaves it alone.
+2. Otherwise it launches a bridge. With the `auto` variant it tries the v2
+   bridge first. When that exits without sending anything, as it does with no
+   sensor attached, the next attempt uses the v1 bridge.
+3. Restarts a bridge that exits or goes silent for 3 s, with a delay of 1, 2,
+   4, 8, and then 15 s between attempts.
+4. Stops the bridge when the game quits.
+
+From the editor, the supervisor looks for
+`bridge/<Name>/bin/Release/<framework>/<Name>.exe`, then the `Debug` folder.
+An exported game looks beside its own executable. `bridge/README.md` lists the
+exact search order.
+
+The supervisor is off in a headless run, so tests never launch a bridge.
+
+### Command-line arguments
+
+Put these game arguments after `--`:
+
+| Argument | Effect |
+| --- | --- |
+| `--no-bridge` | Do not launch a bridge this run. |
+| `--bridge` | Launch a bridge even in a headless run. |
+| `--bridge-variant=<auto, v2, v1, sim>` | Use this bridge for this run. |
+| `--bridge-path=<file>` | Use this executable for this run. |
+| `--bridge-verbose` | Pass `--verbose` to the bridge for this run. |
+
+For example, to run the four corners example with SimBridge:
+
+```
+godot --path . res://examples/four_corners/four_corners.tscn -- --bridge-variant=sim
+```
+
+The debug overlay saves its settings to `user://bridge.cfg` in the `[bridge]`
+section: `autostart`, `auto_restart`, `variant`, `mask_size`, `verbose`,
+`exe_path`, and `extra_args`. The supervisor appends `extra_args` to the bridge
+command line, for example `--hand left --motion sweep` for SimBridge. Set
+`autostart` to false on a machine that only uses the mouse.
+
+## Work without a sensor
+
+You have two options, and both reach your scene through the same
+`InputManager` calls.
+
+### The mouse and keyboard adapter
+
+`mouse_keyboard_adapter.gd` is always available, so it takes over whenever no
+bridge streams. It builds a synthetic upper body in metres from the pointer
+position and sends it through the normal pipeline. Calibration, filtering,
+dwell, and swipes all run on it.
+
+Know its limits before you rely on it:
+
+- The pointer drives the right arm only. The left arm hangs at the side.
+  `get_normalized_hands()` therefore returns only `&"right"` with the mouse.
+  A scene that needs a left hand has to offer its own stand-in. The four
+  corners example uses Tab for that.
+- The player is always tracked, so `player_lost` never fires.
+- `A` or Left arrow and `D` or Right arrow (the `debug_swipe_left` and
+  `debug_swipe_right` actions) move the synthetic hand sideways fast enough to
+  fire a swipe.
+- There is no silhouette.
+
+### SimBridge
+
+SimBridge sends a synthetic seated skeleton over the real protocol, so the
+Kinect adapter path runs with no sensor. Start it with
+`-- --bridge-variant=sim`, press F7 in the debug overlay until the variant
+reads `sim`, or run it yourself before the game:
+
+```
+dotnet run --project bridge/SimBridge -- --motion sweep
+dotnet run --project bridge/SimBridge -- --hand left --motion dwell
+dotnet run --project bridge/SimBridge -- --dev kinect_v1 --motion lost
+```
+
+- `--dev kinect_v2` is the default. `--dev kinect_v1` selects the v1 adapter
+  and v1 jitter. The game has no adapter for `--dev sim`, so with that value
+  the game stays on the mouse.
+- `--hand left|right` picks the hand the motion drives. The other hand rests.
+- `--motion lost` alternates 4 s tracked and 3 s untracked. Use it to test
+  your `player_lost` handling.
+- `--reach 0.10` reproduces a player who can move a hand 10 cm.
+
+SimBridge moves one hand at a time and does not send a silhouette. See
+`bridge/README.md` for every motion and flag.
+
+## Read input in a scene
+
+Call `InputManager` from `_process()`. It runs with `process_priority = -100`,
+so its values are already updated for the current frame when your scene reads
+them.
+
+### Coordinate spaces
+
+The API uses three spaces. Know which one each call returns.
+
+| Space | Range | Axes | Where you get it |
+| --- | --- | --- | --- |
+| Sensor metres | metres | `+X` player's right, `+Y` up, `+Z` away from the sensor | `get_player_state()`, `get_hand_position()`, `get_torso_position()` |
+| Normalized | 0..1 | x toward the player's right, y **up** | `get_normalized_hands()`, `get_normalized_hand_position()` |
+| Screen | pixels | x right, y **down** | `HandCursor.to_screen(normalized, size)` |
+
+Normalized values are body relative. `AccessibilityManager` measures each hand
+from the player's shoulder centre and scales it by the calibrated limits, then
+clamps the result to 0..1. A player with 10 cm of reach and a player with 80 cm
+both cover the whole screen.
+
+`HandCursor.to_screen()` (`ui/cursor.gd`) flips y and nothing else. Do not flip
+x. With x unchanged, the screen acts as a mirror: when the player raises the
+right hand, the right cursor moves to the right side of the screen. Energy
+Slice and the hand cursor both map hands this way.
+
+### Hands
+
+```gdscript
+var hands: Dictionary = InputManager.get_normalized_hands()
+if hands.has(&"left"):
+	var left_px := HandCursor.to_screen(hands[&"left"], size)
+```
+
+- `get_normalized_hands()` returns a dictionary with the keys `&"left"` and
+  `&"right"`. They name the player's own hands, not screen sides.
+- A hand is present only when its joint is `TRACKED`. An inferred hand, for
+  example one hidden behind the body, is left out. The dictionary is empty when
+  nobody is tracked. Check `has()` before you read a key.
+- With the mouse adapter only `&"right"` is present.
+- `get_normalized_hand_position()` returns the single primary cursor as a
+  `Vector2`. The profile picks the hand: `preferred_hand`, or with `auto_hand`
+  the better tracked of the two. Use it for menus and anything a one-handed
+  player must be able to do. It keeps its last value while nobody is tracked,
+  so check `is_player_tracked()` first.
+- `get_hand_position()` returns the primary hand in sensor metres, or
+  `Vector3.ZERO` when there is none.
+
+### Joints
+
+`get_player_state()` returns the current `PlayerInputState`
+(`input/models/player_input_state.gd`). Use it when you need more than hands.
+
+```gdscript
+var state := InputManager.get_player_state()
+var head := state.get_joint(GenericJoint.Id.HEAD)
+if head != null and head.tracking == GenericJoint.Tracking.TRACKED:
+	print(head.position)  # metres, sensor space
+```
+
+- `GenericJoint.Id` lists the eleven joints the game knows: `HEAD`, `TORSO`,
+  `HIP_CENTER`, the two shoulders, elbows, wrists, and hands. Both sensor
+  generations track all of them. Ask for nothing else.
+- `JointData.tracking` is `NOT_TRACKED` (0), `INFERRED` (1), or `TRACKED` (2).
+  `JointData.is_usable()` is true for `INFERRED` and `TRACKED`, and
+  `PlayerInputState.has_joint(id)` uses the same rule.
+- `get_joint()` returns null for an absent joint.
+- `state.player_tracked`, `state.body_id`, and `state.source_id` describe the
+  frame. `body_id` changes when the sensor locks onto a different person.
+- `state.shoulder_center()` falls back to one shoulder, then the torso, so you
+  never need a null check for it.
+- `InputManager.get_torso_position()` returns the torso, or the shoulder centre
+  when the torso is not usable.
+
+Treat the state as read-only. `InputManager` replaces it every frame.
+
+### Inferred joints and filtering
+
+With a Kinect source, `InputManager` runs a One Euro filter
+(`input/hand_motion_filter.gd`) on every joint once per frame, before anything
+reads the state. The filter follows a fast reach closely and smooths a resting
+hand harder. Its strength is `AccessibilityManager.get_smoothing()`. The device
+sets the default (0.35 for v1, 0.20 for v2) until the player changes it in
+Settings.
+
+An inferred joint is a guess by the sensor, not a measurement. The filter keeps
+an inferred joint at its last tracked, filtered position instead of following
+the guess. When the joint is tracked again the filter restarts from the new
+sample. The mouse adapter skips joint filtering because the pointer has no
+noise.
+
+Rules of thumb:
+
+- Score, hit, or select only with `TRACKED` data. `get_normalized_hands()`
+  already does this for you.
+- Inferred data is fine for something that only has to look continuous, such
+  as a drawn arm.
+- Reset your own per-hand state when a hand disappears from
+  `get_normalized_hands()`.
+
+### Tracking signals
+
+| Signal | When it fires |
+| --- | --- |
+| `player_detected()` | A body becomes tracked. |
+| `player_lost()` | The tracked body is lost. |
+| `adapter_changed(source_id: StringName)` | The active source changes, for example a bridge starts streaming. |
+
+`is_player_tracked()` returns the current state. The signals only report
+changes, so read `is_player_tracked()` once in `_ready()` as well. Freeze
+scoring and timers while nobody is tracked, and tell the player. A frozen
+cursor looks like a working one.
+
+`get_active_source()` returns `&"kinect_v2"`, `&"kinect_v1"`, or
+`&"mouse_keyboard"`. SimBridge reports as one of the Kinect sources.
+`get_device_info()` returns the bridge's `hello` fields plus the adapter's
+`smoothing_default`, for example `dev`, `rate`, `fov`, `min_dist`, and
+`seated`. Gameplay rarely needs either. Energy Slice uses the source only to
+treat the mouse differently.
+
+### Gestures
+
+`InputManager` runs four detectors on the primary cursor.
+
+| API | Meaning |
+| --- | --- |
+| `swipe_left()`, `swipe_right()` | A fast sideways flick past the profile's swipe threshold. |
+| `lean_changed(direction: int)` | The torso leans past a small threshold: -1 left, 1 right, 0 back to centre. Never make a lean required. |
+| `dwell_started`, `dwell_progress_changed`, `dwell_completed`, `dwell_cancelled` | A hold on a target your scene claimed. Each carries the target id. |
+| `get_movement_detector()` | Raw aim deltas instead of an absolute position. |
+
+Dwell follows the primary cursor only. To use it, claim the cursor while it is
+over your target, and release it with an empty id:
+
+```gdscript
+if button_rect.has_point(cursor_px):
+	InputManager.set_cursor_owner(&"my_button")
+else:
+	InputManager.set_cursor_owner(&"")
+```
+
+While a target owns the cursor, `get_dwell_progress()` runs from 0 to 1 over
+`AccessibilityManager.get_dwell_duration()` (1.4 s by default), and then
+`dwell_completed(&"my_button")` fires. `get_cursor_owner()` returns the current
+owner. Release the cursor in `_exit_tree()`. `InputManager` outlives your
+scene.
+
+For a hold on a specific hand, as in the four corners example, keep your own
+timer per hand.
+
+### Silhouette
+
+`get_player_silhouette()` returns the tracked player's body mask from the
+sensor, or an empty dictionary. Both the v1 and v2 bridges send one.
+
+| Key | Value |
+| --- | --- |
+| `width`, `height` | Mask size in pixels. `64x53` by default. |
+| `bits` | `PackedByteArray`, one bit per pixel, row-major, least significant bit first in each byte. A set bit is the player. |
+| `body_id` | The body the mask belongs to. |
+| `timestamp_ms` | When the game received the mask, in `Time.get_ticks_msec()` time. |
+| `sensor_timestamp_ms` | The bridge's timestamp for the frame. |
+
+The dictionary is empty with the mouse, with SimBridge, when nobody is
+tracked, when the mask belongs to another body, or when the newest mask is more
+than 200 ms old. Handle the empty case every frame. The mask size can change
+while the game runs: press F8 in the debug overlay, or pass `--mask-size` to
+the bridge. Rebuild your texture when `width` or `height` changes.
+`_apply_silhouette()` in `minigames/energy_slice/energy_slice.gd` shows one way
+to turn the bits into a texture. `bridge/README.md` describes how each bridge
+builds its mask and which sizes it supports.
+
+## Calibration
+
+A calibration profile (`AccessibilityProfile`, `data/accessibility_profile.gd`)
+stores the player's reach as metres from the shoulder centre:
+`left_limit`, `right_limit`, `down_limit`, and `up_limit`. The defaults are
+-0.35, 0.35, -0.30, and 0.25. The same profile holds `preferred_hand`,
+`auto_hand`, `dwell_duration`, `input_smoothing`, `swipe_threshold`,
+`seated_mode`, and the other comfort settings.
+
+- The calibration screen (`scenes/calibration.tscn`) asks the player to reach
+  left, right, up, and down, and records each edge. `SaveManager` writes the
+  profile to `user://profile.cfg`.
+- F2 opens the calibration screen at any time. The debug overlay handles F2,
+  so the overlay must be installed. When calibration ends, the game opens
+  Energy Slice, not your scene, so start your scene again afterwards. Space or
+  Enter skips calibration and saves the defaults.
+- `ui/boot.gd` loads the saved profile at startup. A scene you run directly
+  skips boot, so load the profile yourself:
+
+  ```gdscript
+  AccessibilityManager.set_profile(SaveManager.load_profile())
+  ```
+
+- Both hands use the one calibrated range, measured from the shoulder centre.
+  To reach the far right edge, the left hand has to cross the body. Keep
+  targets away from the extreme edges if a player with limited reach must
+  touch them with either hand.
+
+## Debugging
+
+Press F1 to open the debug overlay. It shows which adapter won, what the source
+says about itself, the raw metres, the calibrated cursor, the calibration span,
+and dwell progress. The right-hand panel shows the bridge state, PID, uptime,
+restart count, last error, packets per second, and the last ten lines the
+bridge printed.
+
+While the overlay is open:
+
+| Key | Action |
+| --- | --- |
+| F3 | Start the bridge |
+| F4 | Stop the bridge. It stays stopped until you start it. |
+| F5 | Restart the bridge |
+| F6 | Toggle auto-restart |
+| F7 | Cycle the variant: auto, v2, v1, sim |
+| F8 | Cycle the mask size: 64x53, 48x40, 32x27 |
+| F9 | Toggle the bridge's `--verbose` output |
+| F10 | Toggle launching at startup |
+
+`ui/boot.gd` installs the overlay. A scene you run directly must install it:
+
+```gdscript
+DebugOverlay.install(get_tree())
+```
+
+For more output, pass `-- --bridge-verbose` or press F9. The bridge then prints
+one stats line per second, and the overlay shows it. The supervisor also prints
+its state changes to stdout, for example
+`Bridge supervisor: disabled, headless run; pass --bridge to launch`. Run the
+console build of Godot to see them.
+
+## Walkthrough: the four corners example
+
+The example lives in `examples/four_corners/`. Four targets sit near the
+corners of the screen. In phase 1 the player holds the left hand on each corner.
+In phase 2 the player does the same with the right hand. The other hand never
+scores. A done screen then shows the time for each phase and offers a restart.
+The steps below build it in the order the script reads.
+
+Run the finished example first:
+
+```
+godot --path . res://examples/four_corners/four_corners.tscn
+```
+
+With no sensor the mouse plays the right hand. Press Tab to make it play the
+left hand.
+
+### 1. Create the scene
+
+Make a full-rect `Control` root with the script attached. Add `Label` nodes for
+the instruction, a mouse hint, and the "No player tracked" message, a
+`DonePanel` with a results label and a `RestartButton` panel, and last a
+full-rect `Control` named `HandLayer`. Godot draws children in order, so the
+cursors on `HandLayer` stay above every label and the done panel. Set
+`mouse_filter` to ignore on the containers, so the mouse never has to click
+through anything.
+
+### 2. Do boot's work in `_ready()`
+
+A scene started with F6 skips `ui/boot.gd`. Install the overlay and load the
+profile yourself. Both calls are safe to repeat:
+
+```gdscript
+DebugOverlay.install(get_tree())
+AccessibilityManager.set_profile(SaveManager.load_profile())
+```
+
+The bridge needs nothing from you. The supervisor started with `InputManager`.
+
+### 3. Connect the tracking signals
+
+```gdscript
+InputManager.player_detected.connect(_on_player_detected)
+InputManager.player_lost.connect(_on_player_lost)
+InputManager.adapter_changed.connect(_on_adapter_changed)
+InputManager.dwell_completed.connect(_on_dwell_completed)
+_tracked = InputManager.is_player_tracked()
+```
+
+Keep `_tracked` in a variable that the handlers update. The last line reads the
+starting state, because the signals only report changes.
+
+### 4. Read the hands and map them to the screen
+
+```gdscript
+var normalized: Dictionary = InputManager.get_normalized_hands()
+var screen: Dictionary = {}
+for side in normalized:
+	screen[side] = HandCursor.to_screen(normalized[side], size)
+```
+
+`HandCursor.to_screen()` flips y. Leave x alone so the screen mirrors the
+player.
+
+With the mouse, `normalized` holds only `&"right"`. The example relabels it
+with a scene-local variable that Tab toggles:
+
+```gdscript
+if InputManager.get_active_source() == &"mouse_keyboard" and normalized.has(&"right"):
+	normalized = {_mouse_plays: normalized[&"right"]}
+```
+
+This is a practice aid inside the example. The mouse adapter itself has no
+left hand.
+
+### 5. Score only the active hand, with a short hold
+
+Put the game rules in a `step(hands, tracked, delta)` function that takes plain
+data. `_process()` passes the live values, and a test can pass made-up ones.
+
+```gdscript
+func step(hands: Dictionary, tracked: bool, delta: float) -> void:
+	if phase == Phase.DONE:
+		return
+	if not tracked:
+		_reset_hold()
+		return
+	phase_times[phase] += delta
+	var side := active_hand()
+	if not hands.has(side):
+		_reset_hold()
+		return
+	var corner := _corner_under(hands[side])
+	if corner != holding_corner:
+		holding_corner = corner
+		hold_time = 0.0
+	if corner < 0:
+		return
+	hold_time += delta
+	if hold_time >= HOLD_SECONDS:
+		corners_done[corner] = true
+		_reset_hold()
+		if not corners_done.has(false):
+			_next_phase()
+```
+
+- `active_hand()` returns `&"left"` in phase 1 and `&"right"` in phase 2. The
+  function never looks at the other key, so the wrong hand cannot score.
+- `HOLD_SECONDS` is 0.4. A hand that only passes through a corner resets the
+  timer and scores nothing.
+- The phase clock stops while nobody is tracked, and a half-done hold is
+  dropped.
+
+### 6. Draw the cursors so the hands are easy to tell apart
+
+The left cursor is blue with an "L" and the right one is orange with an "R", so
+colour-blind players can use the letter. The hand the phase asks for is large
+and outlined. The other hand is small and faded. The corner ring fills while
+the hand holds, and a finished corner turns green with a check mark. The
+instruction text takes the colour of the active hand.
+
+### 7. Show the lost-player message
+
+```gdscript
+_lost.visible = not _tracked
+```
+
+To test it without a sensor, run SimBridge with `--motion lost`.
+
+### 8. Restart with a dwell or a key
+
+The done screen uses `InputManager`'s dwell, which follows the primary cursor:
+
+```gdscript
+var cursor := HandCursor.to_screen(InputManager.get_normalized_hand_position(), size)
+if _restart_button.get_global_rect().has_point(cursor):
+	InputManager.set_cursor_owner(RESTART_ID)
+else:
+	InputManager.set_cursor_owner(&"")
+```
+
+`_on_dwell_completed(target_id)` restarts only when `target_id` is
+`RESTART_ID`. Enter and R restart as well. `_exit_tree()` releases the cursor
+with `InputManager.set_cursor_owner(&"")`.
+
+### 9. Test it headless
+
+`tests/test_four_corners.gd` feeds made-up hand positions into `step()`. It
+checks the phase order, that the wrong hand never scores, the short hold, the
+frozen clock while untracked, both restart paths, and the tracking message. It
+then drives the mouse adapter through its `set_normalized_for_test()` hook to
+check the live `InputManager` path.
+
+```
+godot --headless --path . -s tests/test_four_corners.gd
+```
+
+A `-s` script compiles before the autoloads exist. Reach `InputManager` with
+`root.get_node(^"InputManager")`, and do not `preload` a script that names an
+autoload.
+
+## Troubleshooting
+
+**The game stays on the mouse with a sensor attached.** Open the overlay with
+F1. If the bridge state is `crashed`, read the last error and the bridge's log
+lines. "no v2 bridge executable" means the bridge is not built. Build it in
+Release. If the state is `disabled`, check for `--no-bridge`, `autostart` set
+to false in `user://bridge.cfg`, a headless run, or another program holding UDP
+port 27015.
+
+**The bridge runs but no player is tracked.** Check the distance. The v1 sensor
+needs about 0.8 m, or 0.4 m in near mode, and the v2 sensor about 0.5 m. Check
+that only one Kinect SDK is installed. For v2, confirm the USB 3.0 port and the
+KinectMonitor service.
+
+**SimBridge runs but nothing moves.** A bridge started with `--dev sim`
+matches no adapter. Use the default `kinect_v2` or `--dev kinect_v1`. Also check
+the overlay: a bridge you started yourself shows as `external`.
+
+**A hand flickers in and out of `get_normalized_hands()`.** The sensor is
+inferring it, usually because the hand is behind the body or out of view. Keep
+targets inside the player's calibrated reach, and treat a missing hand as "not
+here right now" rather than as an error.
+
+**The cursor covers only part of the screen, or overshoots.** The profile does
+not match this player. Press F2 to recalibrate. If you run a scene directly,
+check that it calls `AccessibilityManager.set_profile(SaveManager.load_profile())`.
+
+**Left and right look swapped.** Do not flip x. `HandCursor.to_screen()` and
+the rest of the game draw a mirror image, which is what a player facing the
+screen expects.
+
+**The silhouette is always empty.** It is empty with the mouse and with
+SimBridge. With a sensor, check the overlay for mask packets and see
+`bridge/README.md` for the bridge's mask support.
+
+**F1 does nothing.** The scene was started directly and did not call
+`DebugOverlay.install(get_tree())`.

@@ -18,7 +18,6 @@ const BACKUP_PATH: String = "user://profile.cfg.testbackup"
 ## tests below readable and keeps their return types real.
 var _access: Node
 var _save: Node
-var _game: Node
 
 var _passed: int = 0
 var _failed: int = 0
@@ -33,7 +32,6 @@ func _process(_delta: float) -> bool:
 
 	_access = root.get_node(^"AccessibilityManager")
 	_save = root.get_node(^"SaveManager")
-	_game = root.get_node(^"GameManager")
 
 	print("")
 	print("=== City Power input tests ===")
@@ -52,11 +50,16 @@ func _process(_delta: float) -> bool:
 	_test_bridge_survives_malformed_input()
 	_test_bridge_arbitration_and_shared_socket()
 	_test_bridge_drops_out_of_order_packets()
+	_test_bridge_interpolation_and_tracking_confidence()
+	_test_bridge_silhouette_lifecycle()
+	_test_bridge_silhouette_v1()
 	_test_fallback_adapter_produces_real_joints()
 	_test_save_manager_recovers_from_corrupt_file()
 	_test_save_manager_recovers_from_wrong_types()
+	_test_save_manager_keeps_look_settings()
 	_test_calibration_capture_and_minimum_span()
-	_test_star_rule()
+	_test_cursor_hand_tracking()
+	_test_losing_the_player_cancels_a_hold()
 
 	_restore_profile()
 
@@ -387,7 +390,8 @@ func _test_bridge_drops_out_of_order_packets() -> void:
 	)
 
 	KinectBridgeAdapter.debug_ingest(_body_at_time(5100, 0.45).to_utf8_buffer())
-	var newer := adapter.get_player_state()
+	var newer := PlayerInputState.new()
+	KinectBridgeAdapter._receiver().fill_state(newer, KinectBridgeAdapter._receiver().body_ms + 33)
 	var hand_newer := newer.get_joint(GenericJoint.Id.HAND_RIGHT)
 	_expect(
 		hand_newer != null and is_equal_approx(hand_newer.position.x, 0.45),
@@ -398,7 +402,128 @@ func _test_bridge_drops_out_of_order_packets() -> void:
 	adapter.shutdown()
 
 
+func _test_bridge_interpolation_and_tracking_confidence() -> void:
+	_begin("bridge interpolates only reliable consecutive body samples")
+	var receiver := KinectBridgeAdapter.SharedReceiver.new()
+	receiver.ingest(_hello("kinect_v2").to_utf8_buffer())
+	receiver.ingest(_body_at_time(1000, 0.2).to_utf8_buffer())
+	receiver.ingest(_body_at_time(1033, 0.6).to_utf8_buffer())
+	var start := PlayerInputState.new()
+	var middle := PlayerInputState.new()
+	var end := PlayerInputState.new()
+	receiver.fill_state(start, receiver.body_ms)
+	receiver.fill_state(middle, receiver.body_ms + 16)
+	receiver.fill_state(end, receiver.body_ms + 100)
+	_expect_near(start.get_joint(GenericJoint.Id.HAND_RIGHT).position.x, 0.2, "starts at previous sample")
+	_expect(absf(middle.get_joint(GenericJoint.Id.HAND_RIGHT).position.x - 0.394) < 0.005, "fills the 30 Hz interval")
+	_expect_near(end.get_joint(GenericJoint.Id.HAND_RIGHT).position.x, 0.6, "holds newest sample without extrapolating")
+	var early := KinectBridgeAdapter.SharedReceiver.new()
+	early.ingest(_hello("kinect_v2").to_utf8_buffer())
+	early.ingest(_body_at_time(1000, 0.2).to_utf8_buffer())
+	early.ingest(_body_at_time(1033, 0.6).to_utf8_buffer())
+	early.body_ms -= 16
+	var before_early := PlayerInputState.new()
+	early.fill_state(before_early)
+	early.ingest(_body_at_time(1050, 1.0).to_utf8_buffer())
+	var after_early := PlayerInputState.new()
+	early.fill_state(after_early, early.body_ms)
+	_expect(absf(before_early.get_joint(GenericJoint.Id.HAND_RIGHT).position.x - after_early.get_joint(GenericJoint.Id.HAND_RIGHT).position.x) < 0.02, "early packet does not jump the rendered hand (%.3f -> %.3f)" % [before_early.get_joint(GenericJoint.Id.HAND_RIGHT).position.x, after_early.get_joint(GenericJoint.Id.HAND_RIGHT).position.x])
+	var inferred: Dictionary = JSON.parse_string(_body_at_time(1066, 1.6))
+	inferred["j"]["hand_right"][3] = 1
+	inferred["j"]["wrist_right"][3] = 0
+	receiver.ingest(JSON.stringify(inferred).to_utf8_buffer())
+	var confidence := PlayerInputState.new()
+	receiver.fill_state(confidence, receiver.body_ms + 33)
+	_expect_near(confidence.get_joint(GenericJoint.Id.HAND_RIGHT).position.x, 0.8, "inferred hand movement is downweighted")
+	_expect(confidence.get_joint(GenericJoint.Id.HAND_RIGHT).tracking == 1, "inferred status remains visible to consumers")
+	_expect(confidence.get_joint(GenericJoint.Id.WRIST_RIGHT) == null, "not tracked joints are omitted")
+	receiver.ingest(_body_at_time(1200, 0.9).to_utf8_buffer())
+	var gap := PlayerInputState.new()
+	receiver.fill_state(gap, receiver.body_ms)
+	_expect_near(gap.get_joint(GenericJoint.Id.HAND_RIGHT).position.x, 0.9, "long sensor gaps do not interpolate")
+	receiver.ingest(_body_at_time(10, 4.0).to_utf8_buffer())
+	_expect(receiver.last_ts == 1200, "large backward packets cannot reset the clock")
+	receiver.ingest("{\"t\":\"bye\",\"dev\":\"kinect_v2\"}".to_utf8_buffer())
+	receiver.ingest(_hello("kinect_v2").to_utf8_buffer())
+	receiver.ingest(_body_at_time(10, 0.4).to_utf8_buffer())
+	_expect(receiver.last_ts == 10, "explicit source restart resets ordering")
+
+
+func _test_bridge_silhouette_lifecycle() -> void:
+	_begin("v2 depth silhouette follows the tracked body and expires safely")
+	# Use a private receiver so this packet test does not need a second UDP port.
+	var receiver := KinectBridgeAdapter.SharedReceiver.new()
+	receiver.ingest(_hello("kinect_v2").to_utf8_buffer())
+	receiver.ingest(_body_at_time(1000, 0.3).to_utf8_buffer())
+	var bits := PackedByteArray()
+	bits.resize(424)
+	bits[0] = 0b00000101
+	bits[423] = 0b10000000
+	receiver.ingest(_silhouette(1000, 1, bits).to_utf8_buffer())
+	var mask := receiver.get_silhouette()
+	_expect(mask.get("width", 0) == 64 and mask.get("height", 0) == 53, "mask dimensions accepted")
+	_expect(mask.get("body_id", 0) == 1 and mask.get("sensor_timestamp_ms", 0) == 1000, "mask belongs to current body and frame")
+	_expect(abs(Time.get_ticks_msec() - int(mask.get("timestamp_ms", 0))) < 200, "mask exposes a local clock for display freshness")
+	var received: PackedByteArray = mask.get("bits", PackedByteArray())
+	_expect(received.size() == 424 and received[0] == 5 and received[423] == 128, "bit order survives base64 transport")
+	_expect(receiver.silhouette_packets == 1 and receiver.silhouette_accepted == 1
+		and receiver.silhouette_pixels == 3, "debug counters show one visible camera mask")
+
+	# A late packet, wrong body, or malformed mask must not replace the valid one.
+	receiver.ingest(_silhouette(999, 1, bits).to_utf8_buffer())
+	receiver.ingest(_silhouette(1001, 2, bits).to_utf8_buffer())
+	receiver.ingest(_silhouette(2000, 1, bits).to_utf8_buffer())
+	var malformed: Dictionary = JSON.parse_string(_silhouette(1002, 1, bits))
+	malformed["bits"] = "!".repeat(568)
+	receiver.ingest(JSON.stringify(malformed).to_utf8_buffer())
+	malformed = JSON.parse_string(_silhouette(1002, 1, bits))
+	malformed["w"] = 63
+	receiver.ingest(JSON.stringify(malformed).to_utf8_buffer())
+	_expect(receiver.get_silhouette().get("sensor_timestamp_ms", 0) == 1000, "bad packets leave the last good mask intact")
+	_expect(receiver.silhouette_packets == 6 and receiver.silhouette_accepted == 1
+		and not receiver.silhouette_last_reject.is_empty(), "debug counters identify rejected masks")
+	receiver.ingest(_body_at_time(1200, 0.3).to_utf8_buffer())
+	_expect(receiver.get_silhouette().is_empty(), "a mask behind the current body is cleared")
+	receiver.ingest(_silhouette(1000, 1, bits).to_utf8_buffer())
+	_expect(receiver.get_silhouette().is_empty(), "late masks cannot revive a stale silhouette")
+	var smaller := PackedByteArray()
+	smaller.resize(108)
+	smaller[0] = 1
+	receiver.ingest(_silhouette_size(1000, 1, 32, 27, smaller).to_utf8_buffer())
+	_expect(receiver.get_silhouette().is_empty(), "an older downsampled mask is also dropped")
+
+	var lost: Dictionary = JSON.parse_string(_body_at_time(1210, 0.3))
+	lost["tracked"] = false
+	receiver.ingest(JSON.stringify(lost).to_utf8_buffer())
+	_expect(receiver.get_silhouette().is_empty(), "tracking loss clears the mask")
+	receiver.ingest(_body_at_time(1220, 0.3).to_utf8_buffer())
+	receiver.ingest(_silhouette(1220, 1, bits).to_utf8_buffer())
+	_expect(not receiver.get_silhouette().is_empty(), "mask returns on reacquisition")
+	receiver.ingest(_body_at_time(1250, 0.3).to_utf8_buffer())
+	receiver.ingest(_silhouette_size(1250, 1, 32, 27, smaller).to_utf8_buffer())
+	var reduced := receiver.get_silhouette()
+	_expect(reduced.get("width", 0) == 32 and reduced.get("height", 0) == 27 and (reduced.get("bits", PackedByteArray()) as PackedByteArray).size() == 108, "downsampled dimensions and bytes accepted")
+	receiver.silhouette_received_ms = Time.get_ticks_msec() - 201
+	_expect(receiver.get_silhouette().is_empty(), "old masks expire if the camera pauses")
+	receiver.ingest(_hello("kinect_v1").to_utf8_buffer())
+	_expect(receiver.get_silhouette().is_empty(), "source change clears the mask")
+
+
 # --- Fallback ----------------------------------------------------------------
+
+
+func _test_bridge_silhouette_v1() -> void:
+	_begin("v1 depth player-index masks are accepted like v2 masks")
+	var receiver := KinectBridgeAdapter.SharedReceiver.new()
+	receiver.ingest(_hello("kinect_v1").to_utf8_buffer())
+	receiver.ingest(_body_at_time(1000, 0.3).to_utf8_buffer())
+	var bits := PackedByteArray()
+	bits.resize(424)
+	bits[0] = 1
+	receiver.ingest(_silhouette(1000, 1, bits).to_utf8_buffer())
+	var mask := receiver.get_silhouette()
+	_expect(mask.get("width", 0) == 64 and mask.get("body_id", 0) == 1, "v1 mask reaches the receiver")
+	_expect(receiver.silhouette_accepted == 1 and receiver.silhouette_last_reject.is_empty(), "v1 mask is not rejected")
 
 
 func _test_fallback_adapter_produces_real_joints() -> void:
@@ -491,6 +616,38 @@ func _test_save_manager_recovers_from_wrong_types() -> void:
 	_expect(profile.seated_mode == true, "a string in a bool field fell back to the default")
 
 
+func _test_save_manager_keeps_look_settings() -> void:
+	_begin("the trail style and background are saved, and old saves get defaults")
+
+	var fresh := AccessibilityProfile.new()
+	_expect(fresh.trail_style == 0, "a new profile starts with the blue trail")
+	_expect(fresh.background_style == 0, "a new profile starts on the dark background")
+
+	var chosen := AccessibilityProfile.new()
+	chosen.trail_style = 3
+	chosen.background_style = 2
+	_save.save_profile(chosen)
+	var loaded := _load_profile()
+	_expect(loaded != null and loaded.trail_style == 3, "the purple trail survives a save and load")
+	_expect(loaded != null and loaded.background_style == 2, "the light background survives a save and load")
+
+	# A save from before these settings existed has neither key.
+	var old := ConfigFile.new()
+	old.set_value("profile", "dwell_duration", 1.2)
+	old.save(PROFILE_PATH)
+	loaded = _load_profile()
+	_expect(loaded != null and loaded.trail_style == 0, "an old save gets the default trail")
+	_expect(loaded != null and loaded.background_style == 0, "an old save gets the default background")
+
+	var broken := ConfigFile.new()
+	broken.set_value("profile", "trail_style", 9)
+	broken.set_value("profile", "background_style", "light")
+	broken.save(PROFILE_PATH)
+	loaded = _load_profile()
+	_expect(loaded != null and loaded.trail_style == 0, "an out of range trail falls back to the default")
+	_expect(loaded != null and loaded.background_style == 0, "a string background falls back to the default")
+
+
 # --- Calibration -------------------------------------------------------------
 
 
@@ -517,6 +674,71 @@ func _test_calibration_capture_and_minimum_span() -> void:
 
 ## Runs one horizontal calibration, feeding the manager a body at each edge the
 ## same way the calibration screen does, and returns Vector2(left, right).
+# --- Cursor hand -------------------------------------------------------------
+
+
+## A Kinect body counts as tracked with only an inferred hand, but the cursor
+## freezes on an inferred hand. Holds ask is_cursor_hand_tracked() instead.
+func _test_cursor_hand_tracking() -> void:
+	_begin("A body with an inferred or missing hand does not drive holds")
+	var im := root.get_node(^"InputManager")
+	var saved_active = im.get("_active")
+	var saved_state = im.get("_state")
+	var saved_tracked: bool = im.get("_tracked")
+	var profile := AccessibilityProfile.new()
+	profile.preferred_hand = GenericJoint.Id.HAND_RIGHT
+	profile.auto_hand = true
+	_set_profile(profile)
+	im.set("_active", null)
+	var state := _body(Vector3(0.2, 0.0, -0.3))
+	im.set("_state", state)
+	im.set("_tracked", true)
+	_expect(im.is_cursor_hand_tracked(), "a tracked hand drives the cursor")
+	state.get_joint(GenericJoint.Id.HAND_RIGHT).tracking = GenericJoint.Tracking.INFERRED
+	_expect(im.is_player_tracked(), "the body still counts as tracked")
+	_expect(not im.is_cursor_hand_tracked(), "an inferred hand does not")
+	state.joints.erase(GenericJoint.Id.HAND_RIGHT)
+	_expect(not im.is_cursor_hand_tracked(), "a missing hand does not")
+	state.set_joint(GenericJoint.Id.HAND_LEFT,
+		JointData.create(Vector3(-0.2, 0.45, 1.8), GenericJoint.Tracking.TRACKED))
+	_expect(im.is_cursor_hand_tracked(), "auto hand falls back to the other tracked hand")
+	im.set("_tracked", false)
+	_expect(not im.is_cursor_hand_tracked(), "no player means no cursor hand")
+	im.set("_active", saved_active)
+	im.set("_state", saved_state)
+	im.set("_tracked", saved_tracked)
+
+
+## A hold in progress when the player walks away must tell its target, or the
+## tile's charge bar freezes part-full.
+func _test_losing_the_player_cancels_a_hold() -> void:
+	_begin("Losing the player cancels a hold out loud")
+	var im := root.get_node(^"InputManager")
+	var saved_active = im.get("_active")
+	var saved_state = im.get("_state")
+	var saved_tracked: bool = im.get("_tracked")
+	im.set("_active", null)
+	var state := _body(Vector3(0.2, 0.0, -0.3))
+	im.set("_state", state)
+	im.set("_tracked", true)
+	im.set_cursor_owner(&"test_tile")
+	var dwell = im.get("_dwell")
+	dwell.feed(true, Vector2(0.5, 0.5), 0.2)
+	_expect(dwell.is_active(), "the hold is running")
+	var cancelled: Array = []
+	var on_cancel := func(id: StringName) -> void: cancelled.append(id)
+	im.dwell_cancelled.connect(on_cancel)
+	state.player_tracked = false
+	im.call("_update_tracking")
+	im.dwell_cancelled.disconnect(on_cancel)
+	_expect(cancelled == [&"test_tile"], "the owner hears dwell_cancelled once")
+	_expect(not dwell.is_active(), "the hold is cleared")
+	im.set_cursor_owner(&"")
+	im.set("_active", saved_active)
+	im.set("_state", saved_state)
+	im.set("_tracked", saved_tracked)
+
+
 func _capture_span(left_metres: float, right_metres: float) -> Vector2:
 	_set_profile(AccessibilityProfile.new())
 	_access.begin_calibration(0)
@@ -530,32 +752,6 @@ func _capture_span(left_metres: float, right_metres: float) -> Vector2:
 	_access.finish_calibration()
 	var profile: AccessibilityProfile = _access.get_profile()
 	return Vector2(profile.left_limit, profile.right_limit)
-
-
-# --- Progression -------------------------------------------------------------
-
-
-func _test_star_rule() -> void:
-	_begin("stars count how far the player got, nothing else")
-
-	_expect(_stars() == 1, "nothing done is still one star")
-
-	var script_steps := _session_script()
-	for i in 3:
-		_report_done(script_steps[i]["id"] as StringName)
-	_expect(_stars() == 2, "three activities is two stars")
-
-	for i in range(3, 6):
-		_report_done(script_steps[i]["id"] as StringName)
-	_expect(_stars() == 3, "six activities is three stars")
-
-	# Reporting the same activity twice must not inflate anything.
-	_report_done(script_steps[0]["id"] as StringName)
-	_expect(_completed_ids().size() == 6, "a duplicate report changes nothing")
-
-	var summary := _summary()
-	_expect(summary.has("sites") and summary.has("concepts") and summary.has("stars"), "summary has its three parts")
-	_expect((summary["concepts"] as Array).size() == 6, "one concept per completed activity")
 
 
 # --- Typed accessors for the autoloads ---------------------------------------
@@ -579,26 +775,6 @@ func _load_profile() -> AccessibilityProfile:
 
 func _has_profile() -> bool:
 	return _save.has_profile()
-
-
-func _report_done(id: StringName) -> void:
-	_game.notify_minigame_completed(id)
-
-
-func _stars() -> int:
-	return _game.get_stars()
-
-
-func _completed_ids() -> Array:
-	return _game.get_completed()
-
-
-func _session_script() -> Array:
-	return _game.get_session_script()
-
-
-func _summary() -> Dictionary:
-	return _game.get_summary()
 
 
 # --- Helpers -----------------------------------------------------------------
@@ -680,6 +856,21 @@ func _body_at_time(timestamp: int, hand_x: float) -> String:
 			"hand_left": [-0.30, -0.02, 1.95, 1],
 			"hand_right": [hand_x, -0.01, 1.94, 2],
 		},
+	})
+
+
+func _silhouette(timestamp: int, bid: int, bits: PackedByteArray) -> String:
+	return _silhouette_size(timestamp, bid, 64, 53, bits)
+
+
+func _silhouette_size(timestamp: int, bid: int, width: int, height: int, bits: PackedByteArray) -> String:
+	return JSON.stringify({
+		"t": "silhouette",
+		"ts": timestamp,
+		"bid": bid,
+		"w": width,
+		"h": height,
+		"bits": Marshalls.raw_to_base64(bits),
 	})
 
 

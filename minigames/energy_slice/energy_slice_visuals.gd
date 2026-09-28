@@ -1,5 +1,6 @@
 ## Kenney 3D props for the six energy types thrown through Energy Slice.
-## Each prop sits inside a lit ring so it remains legible while moving quickly.
+## Each prop sits inside a glowing orb, drawn in 2D by energy_slice.gd, so it
+## remains legible while moving quickly.
 extends RefCounted
 
 const MODELS := {
@@ -25,18 +26,8 @@ static func create_target(kind: StringName) -> Node3D:
 	var actor := Node3D.new()
 	actor.name = "Energy_%s" % String(kind)
 	actor.add_child(_model(kind))
-	var ring := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.54
-	torus.outer_radius = 0.62
-	torus.rings = 48
-	torus.ring_segments = 8
-	ring.mesh = torus
-	ring.rotation_degrees.x = 90.0
-	ring.position.z = -0.35
-	ring.material_override = _glow_material(FOSSIL_COLOR if EnergySliceRules.is_fossil(kind) else CLEAN_COLOR)
-	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	actor.add_child(ring)
+	# The glowing orb around the prop is 2D (energy_orb.gdshader), drawn by
+	# energy_slice.gd on a layer under the 3D stage.
 	return actor
 
 

@@ -1,7 +1,7 @@
 ## Player-facing words, one JSON file per language.
 ##
 ## Every string the player can read lives in `locales/<code>.json`, nested by
-## domain (ui / gameplay.<site> / calibration / completion) and flattened to
+## domain (ui / calibration) and flattened to
 ## dot keys once at load. Consumers ask for a key and never learn which
 ## language answered: a key missing from the active locale falls back to the
 ## English value for that same key, so a half-finished translation still shows

@@ -2,8 +2,9 @@
 //
 // Kinect for Windows SDK 2.0 -> PROTOCOL.md v1 over UDP.
 //
-// Reads BodyFrameReader, locks onto one person, maps JointType to the eleven
-// generic joints.
+// Reads paired body, depth and body-index frames, locks onto one person, maps
+// JointType to the eleven generic joints, and streams that person's depth
+// camera foreground mask for Energy Slice.
 //
 // What this bridge deliberately never touches, because Kinect v1 has no
 // equivalent and the protocol forbids it:
@@ -24,11 +25,8 @@ using System.Threading;
 using KinectBridge;
 using Microsoft.Kinect;
 
-// Both namespaces define a BodyFrame, and because this file sits inside
-// KinectBridge.V2 the enclosing namespace wins: an unqualified BodyFrame is
-// the protocol DTO, never the SDK's frame. These two aliases make which is
-// which explicit at every use.
-using SdkBodyFrame = Microsoft.Kinect.BodyFrame;
+// Both namespaces define a BodyFrame. Packet explicitly names the protocol
+// DTO, while the SDK frame is fully qualified at its acquisition site.
 using Packet = KinectBridge.BodyFrame;
 
 namespace KinectBridge.V2
@@ -44,6 +42,14 @@ namespace KinectBridge.V2
         private static readonly object _gate = new object();
 
         private static Body[] _bodies;
+        private static byte[] _bodyIndexPixels;
+        private static byte[] _smallBodyIndex;
+        private static ushort[] _depthPixels;
+        private static CoordinateMapper _mapper;
+        private static int _maskWidth = BodyIndexMask.Width;
+        private static int _maskHeight = BodyIndexMask.Height;
+        private static readonly int[] _labelCounts = new int[6];
+        private static long _frameSerial;
         private static bool _sensorLost;
         private static bool _everAvailable;
 
@@ -58,7 +64,7 @@ namespace KinectBridge.V2
 
         private static int Main(string[] args)
         {
-            string[] valueFlags = { "rate" };
+            string[] valueFlags = { "rate", "mask-size" };
             string[] boolFlags = { "standing", "quiet" };
 
             BridgeOptions opts;
@@ -92,12 +98,20 @@ namespace KinectBridge.V2
                 return 2;
             }
 
+            if (!BodyIndexMask.TrySize(opts.GetString("mask-size", "64x53"),
+                out _maskWidth, out _maskHeight))
+            {
+                Console.Error.WriteLine("KinectV2Bridge: --mask-size must be 64x53, 48x40, or 32x27.");
+                return 2;
+            }
+
             HelloInfo hello = HelloInfo.KinectV2("2.0.1410.19000");
             hello.Rate = rate;
             hello.Seated = seated;
+            hello.Silhouette = true;
 
             ShutdownGuard shutdown = new ShutdownGuard();
-            shutdown.Install();
+            shutdown.Install(opts);
 
             // --- open the sensor ----------------------------------------------
 
@@ -124,15 +138,26 @@ namespace KinectBridge.V2
                 return 1;
             }
 
-            BodyFrameReader reader = null;
+            MultiSourceFrameReader reader = null;
             try
             {
-                reader = sensor.BodyFrameSource.OpenReader();
-                if (reader == null) throw new InvalidOperationException("BodyFrameSource.OpenReader() returned nothing.");
+                reader = sensor.OpenMultiSourceFrameReader(FrameSourceTypes.Body | FrameSourceTypes.BodyIndex | FrameSourceTypes.Depth);
+                if (reader == null) throw new InvalidOperationException("OpenMultiSourceFrameReader() returned nothing.");
 
                 _bodies = new Body[sensor.BodyFrameSource.BodyCount];
+                FrameDescription description = sensor.BodyIndexFrameSource.FrameDescription;
+                if (description.Width != BodyIndexMask.SourceWidth || description.Height != BodyIndexMask.SourceHeight)
+                    throw new InvalidOperationException("Unexpected body-index resolution " +
+                        description.Width + "x" + description.Height + ".");
+                _bodyIndexPixels = new byte[BodyIndexMask.SourceWidth * BodyIndexMask.SourceHeight];
+                FrameDescription depthDescription = sensor.DepthFrameSource.FrameDescription;
+                if (depthDescription.Width != description.Width || depthDescription.Height != description.Height)
+                    throw new InvalidOperationException("Depth and body-index frame dimensions differ.");
+                _depthPixels = new ushort[_bodyIndexPixels.Length];
+                _mapper = sensor.CoordinateMapper;
+                _smallBodyIndex = new byte[_maskWidth * _maskHeight];
 
-                reader.FrameArrived += OnBodyFrameArrived;
+                reader.MultiSourceFrameArrived += OnMultiSourceFrameArrived;
                 sensor.IsAvailableChanged += OnIsAvailableChanged;
 
                 sensor.Open();
@@ -162,6 +187,7 @@ namespace KinectBridge.V2
             try
             {
                 sender = new BridgeSender(opts.Host, opts.Port, hello);
+                sender.Verbose = opts.Verbose;
             }
             catch (Exception ex)
             {
@@ -181,6 +207,7 @@ namespace KinectBridge.V2
                     Console.Error.WriteLine("KinectV2Bridge -> " + opts.Host + ":" + opts.Port +
                         "  mode=" + (seated ? "seated" : "standing") +
                         "  rate=" + rate + "Hz" +
+                        "  mask=" + _maskWidth + "x" + _maskHeight +
                         "  bodies=" + _bodies.Length);
                     Console.Error.WriteLine("KinectV2Bridge: Ctrl+C to stop (sends bye).");
                 }
@@ -194,19 +221,29 @@ namespace KinectBridge.V2
 
         // ---------------------------------------------------------------- events
 
-        private static void OnBodyFrameArrived(object sender, BodyFrameArrivedEventArgs e)
+        private static void OnMultiSourceFrameArrived(object sender, MultiSourceFrameArrivedEventArgs e)
         {
-            using (SdkBodyFrame frame = e.FrameReference.AcquireFrame())
+            // The installed Kinect SDK 2.0 MultiSourceFrame has neither Dispose
+            // nor Close; dispose each acquired child frame below.
+            MultiSourceFrame frame = e.FrameReference.AcquireFrame();
+            if (frame == null) return; // frame already dropped, normal under load
+            using (Microsoft.Kinect.BodyFrame body = frame.BodyFrameReference.AcquireFrame())
+            using (BodyIndexFrame index = frame.BodyIndexFrameReference.AcquireFrame())
+            using (DepthFrame depth = frame.DepthFrameReference.AcquireFrame())
             {
-                if (frame == null) return; // frame already dropped, normal under load
-
+                // A body-index value names a slot in THIS body's array.
+                // Never pair two independent readers' latest frames.
+                if (body == null || index == null || depth == null) return;
                 lock (_gate)
                 {
-                    // GetAndRefreshBodyData reuses the Body objects in the
-                    // array, so the array is allocated once and never per
-                    // frame. Passing a fresh array each frame is the classic
-                    // v2 allocation bug.
-                    frame.GetAndRefreshBodyData(_bodies);
+                    // Reuse all buffers. Publish only the latest paired
+                    // frame; old sensor frames are never queued here.
+                    body.GetAndRefreshBodyData(_bodies);
+                    index.CopyFrameDataToArray(_bodyIndexPixels);
+                    depth.CopyFrameDataToArray(_depthPixels);
+                    BodyIndexMask.Downsample(_bodyIndexPixels, _smallBodyIndex,
+                        _labelCounts, _maskWidth, _maskHeight);
+                    _frameSerial++;
                 }
             }
         }
@@ -248,6 +285,8 @@ namespace KinectBridge.V2
             Packet packet = new Packet();
             BodyLock bodyLock = new BodyLock();
             List<BodyLock.Candidate> candidates = new List<BodyLock.Candidate>(6);
+            byte[] maskBits = new byte[BodyIndexMask.PackedByteCount(_maskWidth, _maskHeight)];
+            long lastMaskSerial = 0;
 
             double lastHello = double.NegativeInfinity;
             bool lost = false;
@@ -271,6 +310,7 @@ namespace KinectBridge.V2
 
                 candidates.Clear();
                 Body chosen = null;
+                bool sendMask = false;
 
                 lock (_gate)
                 {
@@ -300,6 +340,13 @@ namespace KinectBridge.V2
                             if (b == null || !b.IsTracked) continue;
                             if (BidFor(b.TrackingId) != lockedId) continue;
                             chosen = b;
+                            if (_frameSerial != lastMaskSerial)
+                            {
+                                BodyIndexMask.Pack(_smallBodyIndex, i, maskBits,
+                                    _maskWidth, _maskHeight);
+                                lastMaskSerial = _frameSerial;
+                                sendMask = true;
+                            }
                             break;
                         }
                     }
@@ -312,10 +359,12 @@ namespace KinectBridge.V2
                     packet.Tracked = chosen != null;
                     packet.Bid = lockedId >= 0 ? lockedId : 0;
 
-                    if (chosen != null) Fill(packet, chosen);
+                    if (chosen != null) Fill(packet, chosen, Array.IndexOf(_bodies, chosen));
                 }
 
                 sender.SendBody(packet);
+                if (sendMask)
+                    sender.SendSilhouette(packet.Ts, packet.Bid, _maskWidth, _maskHeight, maskBits);
             }
 
             sender.SendBye();
@@ -359,7 +408,7 @@ namespace KinectBridge.V2
         /// equivalent for either, so sending them would give the game a joint
         /// that exists on one generation and not the other.
         /// </summary>
-        private static void Fill(Packet packet, Body b)
+        private static void Fill(Packet packet, Body b, int slot)
         {
             IReadOnlyDictionary<Microsoft.Kinect.JointType, Joint> j = b.Joints;
 
@@ -374,6 +423,36 @@ namespace KinectBridge.V2
             Copy(packet, j, Microsoft.Kinect.JointType.WristRight, GenericJoint.WristRight);
             Copy(packet, j, Microsoft.Kinect.JointType.HandLeft, GenericJoint.HandLeft);
             Copy(packet, j, Microsoft.Kinect.JointType.HandRight, GenericJoint.HandRight);
+            RefineHand(packet, j, Microsoft.Kinect.JointType.HandLeft, GenericJoint.HandLeft, slot);
+            RefineHand(packet, j, Microsoft.Kinect.JointType.HandRight, GenericJoint.HandRight, slot);
+        }
+
+        private static void RefineHand(Packet packet,
+            IReadOnlyDictionary<Microsoft.Kinect.JointType, Joint> joints,
+            Microsoft.Kinect.JointType from, GenericJoint to, int slot)
+        {
+            Joint hand;
+            if (!joints.TryGetValue(from, out hand) ||
+                hand.TrackingState != Microsoft.Kinect.TrackingState.Tracked ||
+                slot < 0 || _mapper == null || _depthPixels == null) return;
+
+            CameraSpacePoint original = hand.Position;
+            if (float.IsNaN(original.Z) || float.IsInfinity(original.Z) ||
+                original.Z < 0.5f || original.Z > 4.5f) return;
+            DepthSpacePoint seed = _mapper.MapCameraPointToDepthSpace(original);
+            float x, y;
+            ushort mm;
+            if (!HandDepthCentroid.TryFind(_depthPixels, _bodyIndexPixels, slot,
+                seed.X, seed.Y, original.Z * 1000f, out x, out y, out mm)) return;
+            DepthSpacePoint center = new DepthSpacePoint { X = x, Y = y };
+            CameraSpacePoint refined = _mapper.MapDepthPointToCameraSpace(center, mm);
+            if (float.IsNaN(refined.X) || float.IsInfinity(refined.X) ||
+                float.IsNaN(refined.Y) || float.IsInfinity(refined.Y) ||
+                float.IsNaN(refined.Z) || float.IsInfinity(refined.Z)) return;
+            float dx = refined.X - original.X, dy = refined.Y - original.Y,
+                dz = refined.Z - original.Z;
+            if (dx * dx + dy * dy + dz * dz > 0.08f * 0.08f) return;
+            packet.Set(to, refined.X, refined.Y, refined.Z, JointState.Tracked);
         }
 
         private static void Copy(Packet packet,
@@ -418,13 +497,13 @@ namespace KinectBridge.V2
 
         // --------------------------------------------------------------- helpers
 
-        private static void SafeStop(KinectSensor sensor, BodyFrameReader reader)
+        private static void SafeStop(KinectSensor sensor, MultiSourceFrameReader reader)
         {
             try
             {
                 if (reader != null)
                 {
-                    reader.FrameArrived -= OnBodyFrameArrived;
+                    reader.MultiSourceFrameArrived -= OnMultiSourceFrameArrived;
                     reader.Dispose();
                 }
             }
@@ -466,10 +545,15 @@ namespace KinectBridge.V2
   --host <ipv4>   Game address.                default 127.0.0.1
   --port <n>      Game port.                   default 27015
   --rate <hz>     Body packet rate, 1..30.     default 30
+  --mask-size <size>  BodyIndex mask size: 64x53, 48x40, or 32x27.
+                      default 64x53; smaller sizes use less UDP bandwidth.
   --standing      Announce seated=false. Kinect v2 has no seated tracking
                   mode, so this only changes what hello says about how the
                   bridge is being used.
   --quiet         No status lines on stderr.
+  --verbose       One stats line per second on stderr.
+  --parent-pid <n>  Stop cleanly once process n exits.
+  --stdin-control Stop cleanly on a ""stop"" line or closed stdin.
   --help          This text.
 
 Needs the Kinect for Windows SDK 2.0, a USB 3.0 port and the KinectMonitor

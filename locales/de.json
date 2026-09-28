@@ -1,17 +1,14 @@
 {
   "ui": {
-    "count": "%d von %d",
-    "done": "Fertig.",
-    "energy_meter": {
-      "title": "Strom der Stadt"
-    },
     "cursor": {
       "hint": "Komm zurück ins Bild"
     },
     "accessibility": {
-      "title": "Wie sich das Spiel anfühlt",
-      "subtitle_settings": "Seite 1 von 2 · Hand auf ein Feld halten zum Ändern",
-      "subtitle_actions": "Seite 2 von 2 · Hand auf ein Feld halten zum Wählen",
+      "title": "Spieleinstellungen",
+      "instruction": "Hand auf eine Option bewegen und ruhig halten zum Wählen",
+      "subtitle_settings": "Bewegung und Auswahl · 1 von 3",
+      "subtitle_actions": "Ton, Bild und Sprache · 2 von 3",
+      "subtitle_look": "Aussehen · 3 von 3",
       "on": "Ein",
       "off": "Aus",
       "sitting_down": "Im Sitzen",
@@ -38,35 +35,63 @@
         "left": "Linke Hand",
         "right": "Rechte Hand"
       },
+      "current": "Aktuell",
+      "seconds": "%s s",
+      "decimal": ",",
+      "language": "Sprache",
+      "nav_next": "Nächste Seite",
+      "nav_previous": "Vorherige Seite",
+      "back": "Zurück",
+      "explain": {
+        "acc_dwell": "Wie lange die Hand still auf einer Option bleibt, bis sie gewählt ist.",
+        "acc_swipe": "Wie weit sich die Hand bewegen muss, damit es als Wischen zählt.",
+        "acc_hand": "Welche Hand den Zeiger bewegt. Jede Hand folgt der, die am besten zu sehen ist.",
+        "acc_smoothing": "Beruhigt den Zeiger, wenn die Hand zittert. Stärker fühlt sich langsamer an.",
+        "acc_lang": "Die Sprache für Texte und Sprachanleitung.",
+        "acc_trail": "Die Farbe der leuchtenden Spur, die deinen Händen folgt.",
+        "acc_background": "Das Muster hinter den fliegenden Dingen."
+      },
+      "note": {
+        "acc_motion": "Keine Schnittspuren und Funken",
+        "acc_narration": "Liest die Einrichtungsschritte vor"
+      },
+      "hand_trial": {
+        "left": "Hebe die LINKE HAND und halte sie auf Bestätigen",
+        "right": "Hebe die RECHTE HAND und halte sie auf Bestätigen",
+        "confirm": "Bestätigen",
+        "cancel": "Abbrechen",
+        "timeout": "Nicht bestätigt: zurück zur vorherigen Hand in %d s"
+      },
       "tiles": {
-        "acc_dwell": "Haltezeit",
-        "acc_swipe": "Wischgröße",
-        "acc_smoothing": "Stabilisieren",
-        "acc_hand": "Welche Hand",
-        "acc_seated": "Spielen im Sitzen",
+        "acc_dwell": "Auswahlzeit",
+        "acc_swipe": "Bewegungsweite",
+        "acc_smoothing": "Hand stabilisieren",
+        "acc_hand": "Spielhand",
+        "acc_seated": "Position",
         "acc_motion": "Ruhigeres Bild",
-        "acc_narration": "Gesprochene Worte",
+        "acc_narration": "Sprachanleitung",
         "acc_timers": "Timer",
         "acc_lang": "Deutsch",
-        "acc_more": "Mehr Einstellungen und Kalibrierung",
-        "acc_reset": "Zurück zu den Standardeinstellungen",
-        "acc_calibrate": "Bewegung einrichten",
-        "acc_done": "Fertig",
-        "acc_back": "Zurück zu den Einstellungen"
+        "acc_more": "Ton, Bild und Sprache",
+        "acc_reset": "Standard wiederherstellen",
+        "acc_calibrate": "Bewegung kalibrieren",
+        "acc_done": "Zurück zum Spiel",
+        "acc_back": "Bewegung und Auswahl",
+        "acc_look": "Aussehen",
+        "acc_trail": "Handspur",
+        "acc_background": "Hintergrund"
+      },
+      "trail": {
+        "blue": "Blau",
+        "orange": "Orange",
+        "green": "Grün",
+        "purple": "Lila"
+      },
+      "background": {
+        "dark": "Dunkelgrün",
+        "mid": "Grün",
+        "light": "Hellgrün"
       }
-    },
-    "menu": {
-      "title": "City Power",
-      "subtitle": "Bewege dich für eine saubere, kluge Stadt.",
-      "play": "City Power spielen",
-      "play_detail": "Die Stadt mit sauberer Energie versorgen",
-      "energy_slice": "Energie-Schnitt",
-      "energy_slice_detail": "Fossile Energie schneiden · Erneuerbare schonen",
-      "settings": "Einstellungen",
-      "settings_detail": "Bewegung, Ton und Sprache",
-      "hint": "Hand auf eine Karte halten zum Wählen",
-      "welcome": "City Power. Halte deine Hand über ein Feld, um zu wählen.",
-      "day": "Tag %d"
     },
     "energy_slice": {
       "title": "Energie schneiden",
@@ -74,13 +99,11 @@
       "start": "Start",
       "score": "PUNKTE  %d",
       "lives": "LEBEN  %d / %d",
-      "hud_full": "ÖL, GAS, KOHLE treffen   |   WASSER, WIND, SONNE schonen   |   %d x Serie",
-      "hud_recovery": "ÖL, GAS, KOHLE treffen   |   WASSER, WIND, SONNE schonen   |   Leben zurück: %d / %d",
       "pause": "Pause",
       "paused": "Pause",
       "pause_hint": "Nimm dir Zeit. Die Ziele stehen still.",
       "continue": "Weiter",
-      "menu": "Hauptmenü",
+      "settings": "Einstellungen",
       "game_over": "Runde beendet",
       "game_over_hint": "Punkte: %d\nTriff fossile Energie, schone erneuerbare und bilde Serien.",
       "retry": "Noch mal spielen",
@@ -94,64 +117,13 @@
       "coal": "KOHLE",
       "water": "WASSER",
       "wind": "WIND",
-      "solar": "SONNE"
-    },
-    "pause": {
-      "title": "Pause",
-      "hint": "Das Spiel steht still. Halte deine Hand auf eine Karte.",
-      "open_tile": "Pause",
-      "resume": "Weiterspielen",
-      "settings": "Einstellungen",
-      "main_menu": "Hauptmenü"
-    }
-  },
-  "gameplay": {
-    "hydro": {
-      "hydro_blockage": {
-        "instruction": "Wisch jeden Ast zweimal weg. Sieh zu, wie das Wasser fließt.",
-        "completion": "Das Wasser fließt. Die Turbine dreht sich."
-      }
-    },
-    "solar": {
-      "solar_alignment": {
-        "instruction": "Bewege deine Hand, damit das Panel zur Sonne zeigt.",
-        "completion": "Das Panel zeigt zur Sonne. Es macht jetzt mehr Strom."
-      },
-      "solar_clouds": {
-        "instruction": "Wisch die Wolken vom Panel weg.",
-        "completion": "Die Sonne scheint wieder auf das Panel."
-      }
-    },
-    "battery": {
-      "battery_storage": {
-        "instruction": "Greife links oben zu Solar, dann unten zur Batterie. Vier Wege. Zwei Hände gehen auch.",
-        "completion": "Die Batterie hat den Strom gespeichert und wieder abgegeben.",
-        "give_back": "Die Sonne ist weg. Greife unten zur Batterie und dann rechts oben zur Stadt, damit die Häuser Licht haben.",
-        "zone_solar": "Solar",
-        "zone_battery": "Batterie",
-        "zone_city": "Stadt"
-      },
-      "solar_clouds_battery": {
-        "instruction": "Diese Wolken gehen nicht weg. Halte deine Hand auf der Batterie.",
-        "completion": "Gespeicherter Strom hält die Lichter an."
-      }
-    },
-    "wind": {
-      "wind_alignment": {
-        "instruction": "Bewege deine Hand, um jede Turbine in den Wind zu drehen.",
-        "completion": "Die Rotorblätter zeigen in den Wind. Sie drehen sich schnell."
-      },
-      "wind_obstruction": {
-        "instruction": "Wisch dreimal mit deiner Hand, um den Ast zu lösen.",
-        "completion": "Die Rotorblätter sind frei und drehen sich wieder."
-      }
-    },
-    "smart_city": {
-      "smart_lighting": {
-        "instruction": "Halte deine Hand auf jeden leuchtenden Schaltkasten, um unnötige Lichter am Tag auszuschalten.",
-        "completion": "Die Lichter gehen von selbst an, wenn es dunkel wird.",
-        "night": "Es wird Nacht. Sieh zu, wie die Lichter von selbst angehen."
-      }
+      "solar": "SONNE",
+      "hand_searching": "Suche deine Hand",
+      "hand_found": "Hand gefunden",
+      "mouse_ready": "Maus bereit",
+      "gesture": "Streiche mit der Hand durch ÖL, GAS und KOHLE, um sie zu schneiden",
+      "starts_when_seen": "Startet, sobald deine Hand zu sehen ist",
+      "go": "Los!"
     }
   },
   "calibration": {
@@ -178,33 +150,5 @@
     "ready": "Bereit",
     "looking_for_you": "Ich suche dich",
     "i_can_see_you": "Ich sehe dich"
-  },
-  "completion": {
-    "title": "DU HAST DER STADT GEHOLFEN",
-    "heading": "Was du herausgefunden hast",
-    "stars": "%d von %d Sternen",
-    "working": "funktioniert",
-    "not_yet": "noch nicht",
-    "session_complete": "Du hast der Stadt geholfen. Der Strom funktioniert.",
-    "sites": {
-      "hydro": "Das Wasserkraftwerk",
-      "solar": "Der Solarpark",
-      "battery": "Die Batteriestation",
-      "wind": "Der Windpark",
-      "smart_city": "Die Stadtlichter"
-    },
-    "concepts": {
-      "flowing_water_turns_turbines": "fließendes Wasser dreht Turbinen",
-      "panels_facing_the_sun_make_power": "Panels zur Sonne machen mehr Strom",
-      "clouds_cut_solar_output": "Wolken verringern Solarstrom",
-      "storage_covers_the_gap": "wenn die Sonne weg ist, hilft der Speicher",
-      "surplus_power_can_be_stored": "zusätzlicher Strom kann gespeichert werden",
-      "turbines_face_the_wind": "Turbinen zeigen in den Wind",
-      "maintenance_keeps_generation_up": "Wartung hält die Stromerzeugung am Laufen",
-      "automation_avoids_waste": "Automatik vermeidet Verschwendung"
-    },
-    "next_day": "Noch einen Tag spielen",
-    "main_menu": "Hauptmenü",
-    "day_reached": "Du hast Tag %d erreicht"
   }
 }

@@ -1,203 +1,178 @@
-# City Power — architecture
+# Energy Slice architecture
 
-A Kinect game where the player keeps a small city's renewable energy running.
-Designed first for people with intellectual disabilities, limited range of
-movement, seated play, and one-arm play. Accessibility is the design, not a
-settings menu bolted on at the end.
+A Kinect game in the style of Fruit Ninja. The player cuts flying oil, gas and
+coal and leaves water, wind and solar alone. It is designed first for people
+with intellectual disabilities, limited range of movement, seated play, and
+one-arm play. Calibration maps whatever range the player can move to the whole
+screen, so the game itself never asks for a big reach.
 
-Engine: **Godot 4.7.2**, GDScript. The City Power story uses 3D. Energy Slice
-renders Kenney 3D energy props beneath a 2D blade, labels, and HUD.
+Engine: Godot 4.7.2, GDScript. Energy Slice renders Kenney 3D props in a
+SubViewport beneath a 2D blade trail, labels and HUD.
 
-Read `CONTRACTS.md` before writing any code. Read `PROTOCOL.md` before touching
+Read `CONTRACTS.md` before writing code. Read `PROTOCOL.md` before touching
 anything under `input/adapters/` or `bridge/`.
 
-## Why 3D, and what the pivot cost
+## History
 
-The project was first scaffolded in 2D with generated sprites, then moved to 3D
-with Kenney models. The move touched the presentation and world layers and
-nothing below them: `input/`, all seven autoloads, the accessibility profile, the
-minigame definitions and the entire `bridge/` tree were not edited at all. They
-speak in metres and a normalized 0..1 hand position, which has no dimension.
+The project started as "City Power", a five-minute story across seven
+renewable-energy minigames with Energy Slice as an optional side game. The
+story, the city scene and the other minigames were removed. Energy Slice is now
+the whole game. The input stack, calibration, settings, localization and audio
+survived the cut unchanged, which is the point of keeping hardware code below a
+normalized interface. The Godot project name and the `user://` save folder are
+still "City Power" so existing profiles keep loading.
 
-That is worth stating plainly because it is the clearest evidence the layering
-was real rather than decorative. Changing the art direction of a Kinect game
-after the input stack was finished cost nothing in the input stack.
-
-What the pivot did discard: the generated world sprites (panels, turbines,
-buildings, debris, clouds, dam, street lights). What it kept: every generated UI
-sprite, because a 3D game still has a 2D interface, and the cursor, dwell ring,
-energy pips, icons and stars were all built for that.
-
-## Five layers
+## Layers
 
 | Layer | Folder | Knows about |
 | --- | --- | --- |
-| Device / input | `input/adapters`, `input/models` | UDP, JSON, Kinect generations |
-| Normalized input | `autoload/input_manager.gd`, `autoload/accessibility_manager.gd`, `input/gestures` | metres, 0..1 ranges, gesture thresholds |
-| Gameplay components | `components/` | interaction, rotation, energy |
-| Minigame orchestration | `minigames/` | objectives, completion |
-| World and global state | `world/`, `autoload/game_manager.gd` | progression, city energy |
-| Presentation | `ui/`, feedback nodes | how any of it looks and sounds |
+| Device input | `input/adapters`, `input/models`, `input/bridge_supervisor.gd` | UDP, JSON, Kinect generations, bridge processes |
+| Normalized input | `autoload/input_manager.gd`, `autoload/accessibility_manager.gd`, `input/gestures`, `input/hand_motion_filter.gd` | metres, 0..1 ranges, gesture thresholds |
+| Game | `minigames/energy_slice/` | targets, cuts, score, lives |
+| Session state | `autoload/game_manager.gd`, `autoload/scene_manager.gd`, `autoload/save_manager.gd` | rounds played, best score, which screen is open, the profile on disk |
+| Presentation | `ui/`, `autoload/audio_manager.gd`, `autoload/localization_manager.gd` | how it looks, sounds and reads |
 
-Hardware-specific code stops dead at `input/adapters/`. A minigame that mentions
-a Kinect is a bug.
+Hardware-specific code stops at `input/adapters/`. If the game script mentions
+a Kinect, that is a bug.
 
 ## Folder map
 
 ```
-/autoload      GameManager InputManager AudioManager SceneManager
-               AccessibilityManager SaveManager LocalizationManager
-/input
+/autoload      AccessibilityManager InputManager AudioManager SaveManager
+               LocalizationManager GameManager SceneManager
+/input         bridge_supervisor.gd hand_motion_filter.gd
   /adapters    input_adapter.gd kinect_bridge_adapter.gd
                kinect_v1_adapter.gd kinect_v2_adapter.gd mouse_keyboard_adapter.gd
   /models      generic_joint.gd joint_data.gd player_input_state.gd
   /gestures    swipe_detector.gd dwell_detector.gd movement_detector.gd lean_detector.gd
-/components    interactable dwell_target swipe_receiver rotatable_target
-               movable_target highlightable energy_producer energy_consumer
-               energy_storage completion_trigger feedback_emitter tutorial_prompt
 /minigames
-  /base        minigame_controller.gd objective.gd
-  /hydro       hydro_blockage_controller.gd
-  /solar       solar_alignment_controller.gd solar_cloud_controller.gd
-  /wind        wind_alignment_controller.gd wind_obstruction_controller.gd
-  /battery     battery_storage_controller.gd
-  /smart_city  smart_lighting_controller.gd
   /energy_slice energy_slice.gd energy_slice_rules.gd energy_slice_visuals.gd
-/world         city_controller.gd energy_network.gd renewable_site.gd
-               city_building.gd day_night_controller.gd
-/ui            cursor dwell_progress instruction_panel energy_meter
-               accessibility_ui completion_screen calibration_ui
-/data          *.gd resource scripts + *.tres minigame definitions
-/locales       en.json (authoritative) plus one complete locale per language
-/scenes        main.tscn city.tscn calibration.tscn minigames/*.tscn ui/*.tscn
+/ui            boot calibration_ui settings_host accessibility_ui cursor
+               dwell_progress dwell_tile debug_overlay
+/data          accessibility_profile.gd narration_texts.gd
+/locales       en.json (authoritative), de.json, pt-br.json
+/scenes        main.tscn calibration.tscn settings.tscn
+               minigames/energy_slice.tscn ui/accessibility_ui.tscn ui/cursor.tscn
 /assets
-  /models      Kenney GLBs by pack, each with its own Textures/colormap.png
+  /models      Kenney GLBs (industrial, nature), each with Textures/colormap.png
   /kenney      raw downloaded packs, carries .gdignore so Godot skips them
-  /sprites     2D interface art only (cursor, dwell ring, icons, pips, stars)
-  /audio /fonts
+  /ui          vector interface art built by tools/build_ui_vectors.py
+  /audio       sfx/ and narration/
+/tools         build_audio.py build_ui_vectors.py
+/tests         headless SceneTree suites plus fixtures/
 /bridge        KinectV1Bridge/ KinectV2Bridge/ SimBridge/   (C#, outside the game)
 /docs          this file, CONTRACTS.md, PROTOCOL.md, ASSETS.md
 ```
 
-## Interaction vocabulary
+## Scene flow
 
-The City Power story uses broad calibrated movement and three core hand
-actions. Energy Slice adds continuous sweeps through moving 3D targets.
+```
+main.tscn (ui/boot.gd)
+  |-- no saved profile --> calibration.tscn --> energy_slice.tscn
+  |-- saved profile ------------------------> energy_slice.tscn
 
-1. **Comfortable hand travel left/right** — aim solar panels and wind turbines.
-2. **Broad swipe left/right** — ease logs and a branch out in visible steps;
-   clear clouds. Direction and movement speed do not change the step size.
-3. **Hold hand still over a large target** — select a district cabinet or use
-   stored power. The active cabinet glows.
-4. **Diagonal reach** — carry energy from up-left Solar to down-centre Battery,
-   then to up-right City. Both hands can bridge two stations at once.
+energy_slice.tscn
+  Start or Play again --> new round in place
+  Settings       --> settings.tscn --> energy_slice.tscn
+F2 (debug)       --> calibration.tscn --> energy_slice.tscn
+```
 
-A small torso lean remains an optional binary choice and is never required.
+`ui/boot.gd` installs the debug overlay, applies the saved profile, and routes
+on the next frame. Calibration hands off to Energy Slice whether the player
+finishes or skips it. Closing settings always returns to Energy Slice. A round
+ends at zero lives, the overlay shows the score with Play again and Settings, and
+Play again starts a fresh round in the same scene. There is no menu to navigate.
 
-No grabbing, no closed hand, no crouching, and no jumping. Two-hand use is
-optional in the battery activity and Energy Slice.
-Hand open/closed is Kinect v2 only with no v1 equivalent, so it is absent from the
-protocol entirely and dwell does its job everywhere. The standalone Energy
-Slice game uses score and lives; those rules do not affect the story session.
-All main-story movement uses the player's calibrated range. There is no
-deadline or speed score. The small-swipe setting remains available for players
-who prefer a shorter movement.
+`energy_slice.gd` calls `GameManager.start_round()` when a round begins and
+`GameManager.finish_round(score)` at game over. `GameManager` keeps rounds
+played, the last score and the best score for the session. It does not persist
+scores.
 
-## Session script
+## Interaction
 
-`GameManager` drives a fixed sequence. Roughly five minutes. The camera moves the
-player between activities; the player never navigates a menu to get anywhere.
+The player sweeps a hand through a target. The game samples each tracked
+hand's calibrated screen position every frame and tests the segment between the
+last two samples against every target's circle. A segment shorter than about
+1.2 percent of the screen width does not count, so a hand held still over a
+target never cuts it. With a mouse, only a drag with the left button held cuts.
+Both hands cut at once when both are tracked. One hand is
+enough.
 
-| Step | Site | Minigame | Action and idea |
-| --- | --- | --- | --- |
-| 0 | — | calibration | set the player's comfortable movement range |
-| 1 | Hydro plant | `hydro_blockage` | ease logs out; flowing water turns turbines |
-| 2 | Solar farm | `solar_alignment` | point panels at the sun for more power |
-| 3 | Solar farm | `solar_clouds` | clear clouds and see solar output rise |
-| 4 | Battery station | `battery_storage` | carry surplus solar power into storage, then to homes |
-| 5 | Solar farm | `solar_clouds_battery` | draw on storage when sunlight falls |
-| 6 | Wind farm | `wind_alignment` | aim three turbines into the wind |
-| 7 | Wind farm | `wind_obstruction` | ease a branch free and restart generation |
-| 8 | Smart city | `smart_lighting` | switch off daytime waste in three districts; watch night automation |
-| 9 | — | completion | see the connected clean-energy city |
+Buttons on the start, pause and game-over panels accept a click or a dwell of
+the hand cursor for the player's hold time. A button under the hand when its
+panel opens, or one that has just fired, waits for the hand to leave. `Esc` or
+the Pause corner button toggles pause; the corner only charges while the hand
+moves slower than 420 px/s, so a slice across it does not pause. Starting or
+resuming goes through a readiness check (hand or mouse seen for 1 s) and a
+3-second countdown. If the sensor
+loses the player, spawning and movement freeze until tracking returns, so a
+lost track never costs a life.
 
-These actions connect affordable clean energy (SDG 7) to efficient, reliable
-city services (SDG 11). The player sees generation, storage, and demand affect
-the same city instead of receiving a score for physical performance.
+No grabbing, closed hand, crouching or jumping. Hand open or closed is Kinect v2
+only, so the protocol leaves it out and dwell does that job everywhere.
 
-Steps 3 and 5 share a scene and differ only by their `MinigameDefinition`: the
-first lets the clouds be swept away, the second does not and routes the player to
-the battery. That difference is data, not a second controller.
+## Rules
+
+`energy_slice_rules.gd` holds the scoring and has no scene dependencies, so
+`tests/test_energy_slice.gd` covers it directly.
+
+- Three lives. Cutting a renewable or missing a fossil costs one.
+- Fossil cuts less than 1.4 seconds apart build a combo. Points per cut are
+  10 times the combo, capped at 50.
+- Below three lives, twelve fossil cuts without cutting a renewable restore one.
+
+Spawn pacing lives in `energy_slice.gd`. The gap between spawns shrinks from
+1.55 to 0.57 seconds over the first 95 seconds. After 11 seconds fossil targets
+can arrive in pairs, and after 38 seconds sometimes in threes. About 72 percent
+of targets are fossil.
 
 ## Localization
 
 Every string the player can read lives in `locales/<code>.json`, nested by
-domain (`ui`, `gameplay.<site>`, `calibration`, `completion`) and flattened to
-dot keys once at load. Components and minigames ask `LocalizationManager` for
-a key and never hold a sentence; no minigame hardcodes a player-visible
-string. Resolution is active locale -> English -> the key itself, per key, so
-a half-finished translation still shows real words everywhere, and the
-completion screen, the calibration screen, the settings panel and the boot
-screen all follow the chosen language with no per-screen work.
+domain (`ui`, `calibration`) and flattened to dot keys once at load. Game code
+asks `LocalizationManager` for a key and never holds a sentence. Resolution is
+active locale, then English, then the key itself, per key, so a half-finished
+translation still shows real words.
 
-The locale is chosen at boot: the value saved in `profile.cfg` wins, then
-Brazilian Portuguese is used by default. The settings panel's language tile
-cycles the shipped locales and saves the choice through
-`set_locale` straight back to disk; it names each language in that language's
-own words, so the switcher is findable no matter which language is active.
-Narration follows the same tables, and the TTS voice is picked per line to
-match the locale that served the words, so an English fallback line is read
-by an English voice.
+The locale is chosen at boot. The value saved in `profile.cfg` wins, and
+Brazilian Portuguese is the default. The settings panel's language tile cycles
+the shipped locales and saves the choice. It names each language in its own
+words, so it is findable whichever language is active. Narration follows the
+same tables, and the TTS voice is picked per line to match the locale that
+served the words.
 
-What stays English on purpose: the F1 debug overlay, the developer-facing
-"scene not built yet" notice, which names internal ids and paths, and the
-`title` field in each `data/minigames/*.tres`, which only reaches the screen
-if a localization key has no words in any locale.
+The F1 debug overlay and the developer-facing "scene missing" notice stay in
+English on purpose.
 
-One font caveat before more languages ship: the default Godot font covers
-Latin, Cyrillic and Greek. Locales needing CJK or right-to-left scripts need
-a font addition (and an `ASSETS.md` entry) first.
-
-## Progression and scoring
-
-Stars measure how much of the session the player went through, never how well
-they moved. A player who takes four minutes on one panel earns the same stars as
-one who takes twenty seconds.
-
-```
-stars = 1 + (completed_minigames >= 3) + (completed_minigames >= 6)
-```
-
-The completion screen lists which systems are working and which concepts the
-player met. No numbers about speed, accuracy, or range appear anywhere.
+The default Godot font covers Latin, Cyrillic and Greek. Locales needing CJK
+or right-to-left scripts need a font and an `ASSETS.md` entry first.
 
 ## Running without a Kinect
 
-The mouse/keyboard adapter is registered permanently at priority 0 and reports
-available at all times, so the project runs from the editor with no sensor and no
-bridge. Mouse position maps straight to normalized 0..1 across the viewport;
-`A`/`D` or arrow keys fire swipes; holding the cursor still performs dwell exactly
-as a hand would. `F1` cycles a debug overlay showing the active adapter, the
-normalized cursor, and the live calibration span.
+The mouse/keyboard adapter is registered at priority 0 and always reports
+available, so the project runs from the editor with no sensor and no bridge.
+Mouse position maps to normalized 0..1 across the viewport, holding the left
+button draws a blade, and holding the cursor still performs dwell like a hand.
+`F1` cycles a debug overlay with the active adapter, the normalized cursor and
+the live calibration span.
 
-`bridge/SimBridge` replays synthetic skeletons over the real UDP protocol,
-announcing itself as `kinect_v1` or `kinect_v2`, which is how adapter switching
+`bridge/SimBridge` replays synthetic skeletons over the real UDP protocol and
+announces itself as `kinect_v1` or `kinect_v2`. That is how adapter switching
 and device compensation get tested without hardware.
 
 ## Asset policy
 
-1. Kenney.nl packs for everything in the 3D world. Six packs, all CC0, all in
-   the same low-poly flat-shaded style so they sit together without clashing.
-2. Aseprite-generated sprites for the 2D interface layer, which is unaffected by
-   the world being 3D.
-3. Procedural Godot primitives rather than blocking on a missing asset.
+1. Kenney CC0 packs for the 3D props, in one low-poly flat-shaded style.
+2. Vector interface art generated by `tools/build_ui_vectors.py`.
+3. Sound effects generated by `tools/build_audio.py` or taken from CC0 packs.
+4. Procedural Godot primitives instead of blocking on a missing asset.
 
-Every external asset gets a line in `docs/ASSETS.md` naming the pack, the file,
-and the licence. Missing art never blocks gameplay work.
+Every external asset gets a line in `docs/ASSETS.md` naming the pack, the file
+and the licence.
 
 ## Verification
 
 - `godot --headless --path . --quit` must import with no script errors.
-- The session must be completable end to end using mouse/keyboard alone.
+- A round must be playable start to game over with mouse and keyboard alone.
 - `bridge/SimBridge` must drive the game with the sensor adapters selected,
   proving the adapter switch and the protocol without hardware.

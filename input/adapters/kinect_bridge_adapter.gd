@@ -23,9 +23,15 @@ const LIVENESS_TIMEOUT_MS: int = 2000
 const PROTOCOL_VERSION: int = 1
 ## Ceiling on datagrams drained per frame so a flood cannot stall the frame.
 const MAX_PACKETS_PER_POLL: int = 64
-## A timestamp this far behind the last one means the bridge restarted and began
-## a new epoch rather than a datagram arriving out of order.
-const TS_EPOCH_RESET_MS: int = 5000
+const INTERPOLATION_MS: int = 33
+const INTERPOLATION_MAX_GAP_MS: int = 100
+const INFERRED_WEIGHT: float = 0.2
+const SILHOUETTE_WIDTH: int = 64
+const SILHOUETTE_HEIGHT: int = 53
+const SILHOUETTE_MAX_BYTES: int = SILHOUETTE_WIDTH * SILHOUETTE_HEIGHT / 8
+const SILHOUETTE_MAX_AGE_MS: int = 200
+## Devices whose bridges send player-mask packets.
+const SILHOUETTE_DEVS: Array[StringName] = [&"kinect_v1", &"kinect_v2"]
 
 
 ## The one socket. Never build this yourself; go through [method _receiver].
@@ -45,6 +51,19 @@ class SharedReceiver extends RefCounted:
 	var body_id: int = 0
 	var joints: Dictionary = {}
 	var body_ms: int = 0
+	var previous_joints: Dictionary = {}
+	var interpolation_from: Dictionary = {}
+	var interpolate: bool = false
+	var silhouette_bits: PackedByteArray = PackedByteArray()
+	var silhouette_width: int = 0
+	var silhouette_height: int = 0
+	var silhouette_ts: int = -1
+	var silhouette_body_id: int = 0
+	var silhouette_received_ms: int = -1
+	var silhouette_packets: int = 0
+	var silhouette_accepted: int = 0
+	var silhouette_pixels: int = 0
+	var silhouette_last_reject: String = ""
 
 	var parser: JSON = JSON.new()
 	var packets_seen: int = 0
@@ -133,6 +152,8 @@ class SharedReceiver extends RefCounted:
 				on_hello(msg)
 			"body":
 				on_body(msg)
+			"silhouette":
+				on_silhouette(msg)
 			"bye":
 				on_bye(msg)
 			_:
@@ -157,18 +178,41 @@ class SharedReceiver extends RefCounted:
 			last_ts = -1
 			tracked = false
 			joints.clear()
+			previous_joints.clear()
+			interpolation_from.clear()
+			interpolate = false
+			clear_silhouette()
 		hello = msg.duplicate(true)
 
 	func on_body(msg: Dictionary) -> void:
 		if String(active_dev).is_empty():
 			return
 		var ts := as_int(msg.get("ts", -1), -1)
-		if ts >= 0:
-			if last_ts >= 0 and ts <= last_ts and (last_ts - ts) < TS_EPOCH_RESET_MS:
-				return
-			last_ts = ts
-		body_ms = Time.get_ticks_msec()
-		body_id = as_int(msg.get("bid", 0), 0)
+		if ts < 0:
+			return
+		# The clock epoch changes only when the source is explicitly reset.
+		# A large backward jump can also be an old queued UDP datagram.
+		if last_ts >= 0 and ts <= last_ts:
+			return
+		var old_ts := last_ts
+		last_ts = ts
+		var now := Time.get_ticks_msec()
+		var incoming_id := as_int(msg.get("bid", 0), 0)
+		if incoming_id != body_id:
+			clear_silhouette()
+		var prior_display: Dictionary = {}
+		for id: Variant in joints:
+			var prior := joints[id] as JointData
+			if prior != null:
+				prior_display[id] = rendered_joint_position(id, now)
+		interpolation_from = prior_display
+		previous_joints = joints.duplicate()
+		var was_tracked := tracked
+		var same_body := incoming_id == body_id
+		if not same_body or not was_tracked:
+			previous_joints.clear()
+			interpolation_from.clear()
+		body_id = incoming_id
 		var declared := bool(msg.get("tracked", false))
 		joints.clear()
 		if declared:
@@ -176,6 +220,94 @@ class SharedReceiver extends RefCounted:
 			if typeof(raw) == TYPE_DICTIONARY:
 				read_joints(raw)
 		tracked = declared and has_minimum_joints()
+		interpolate = was_tracked and tracked and same_body and old_ts >= 0 and ts - old_ts <= INTERPOLATION_MAX_GAP_MS
+		body_ms = now
+		if not tracked or (silhouette_ts >= 0 and last_ts > silhouette_ts):
+			clear_silhouette()
+
+	## A low-resolution player mask from Kinect v2 BodyIndexFrame or the Kinect v1
+	## depth player index. Pixel i is bit (i & 7) of byte (i >> 3), with rows
+	## ordered from top to bottom.
+	func on_silhouette(msg: Dictionary) -> void:
+		silhouette_packets += 1
+		if not (active_dev in SILHOUETTE_DEVS) or not tracked or body_id <= 0:
+			silhouette_last_reject = "no tracked Kinect body"
+			return
+		var ts := as_int(msg.get("ts", -1), -1)
+		var bid := as_int(msg.get("bid", 0), 0)
+		if ts < 0:
+			silhouette_last_reject = "invalid timestamp"
+			return
+		if bid != body_id:
+			silhouette_last_reject = "wrong body id"
+			return
+		if ts <= silhouette_ts:
+			silhouette_last_reject = "old mask timestamp"
+			return
+		if last_ts < 0 or ts != last_ts:
+			silhouette_last_reject = "mask/body timestamp mismatch"
+			return
+		var width := as_int(msg.get("w", 0), 0)
+		var height := as_int(msg.get("h", 0), 0)
+		if not ((width == 64 and height == 53) or (width == 48 and height == 40) or (width == 32 and height == 27)):
+			silhouette_last_reject = "wrong mask dimensions"
+			return
+		var byte_count := (width * height) / 8
+		if byte_count > SILHOUETTE_MAX_BYTES:
+			silhouette_last_reject = "wrong mask dimensions"
+			return
+		var encoded: Variant = msg.get("bits", null)
+		var encoded_length := 4 * ceili(float(byte_count) / 3.0)
+		if typeof(encoded) != TYPE_STRING or (encoded as String).length() != encoded_length:
+			silhouette_last_reject = "wrong base64 length"
+			return
+		# Reject bad characters before Marshalls, which logs an engine error for
+		# invalid Base64 even though this is ordinary untrusted wire input.
+		for i in (encoded as String).length():
+			var ch := (encoded as String).unicode_at(i)
+			if not ((ch >= 65 and ch <= 90) or (ch >= 97 and ch <= 122) or (ch >= 48 and ch <= 57) or ch == 43 or ch == 47 or (ch == 61 and i >= encoded_length - 2)):
+				silhouette_last_reject = "invalid base64"
+				return
+		var decoded := Marshalls.base64_to_raw(encoded)
+		if decoded.size() != byte_count or Marshalls.raw_to_base64(decoded) != encoded:
+			silhouette_last_reject = "invalid mask bytes"
+			return
+		var foreground := 0
+		for mask_byte in decoded:
+			for bit in 8:
+				foreground += (int(mask_byte) >> bit) & 1
+		silhouette_bits = decoded
+		silhouette_width = width
+		silhouette_height = height
+		silhouette_ts = ts
+		silhouette_body_id = bid
+		silhouette_received_ms = Time.get_ticks_msec()
+		silhouette_pixels = foreground
+		silhouette_accepted += 1
+		silhouette_last_reject = ""
+
+	func clear_silhouette() -> void:
+		silhouette_bits = PackedByteArray()
+		silhouette_width = 0
+		silhouette_height = 0
+		silhouette_ts = -1
+		silhouette_body_id = 0
+		silhouette_received_ms = -1
+		silhouette_pixels = 0
+
+	func get_silhouette() -> Dictionary:
+		if not tracked or not (active_dev in SILHOUETTE_DEVS) or silhouette_bits.is_empty():
+			return {}
+		if silhouette_body_id != body_id or Time.get_ticks_msec() - silhouette_received_ms > SILHOUETTE_MAX_AGE_MS:
+			return {}
+		return {
+			"width": silhouette_width,
+			"height": silhouette_height,
+			"bits": silhouette_bits.duplicate(),
+			"body_id": silhouette_body_id,
+			"timestamp_ms": silhouette_received_ms,
+			"sensor_timestamp_ms": silhouette_ts,
+		}
 
 	func read_joints(raw: Dictionary) -> void:
 		for key: Variant in raw:
@@ -193,8 +325,15 @@ class SharedReceiver extends RefCounted:
 			var state := 0
 			if triple.size() >= 4 and is_number(triple[3]):
 				state = clampi(int(triple[3]), 0, 2)
+			if state == GenericJoint.Tracking.NOT_TRACKED:
+				continue
+			var position := Vector3(float(triple[0]), float(triple[1]), float(triple[2]))
+			if state == GenericJoint.Tracking.INFERRED:
+				var prior := previous_joints.get(id, null) as JointData
+				if prior != null and prior.is_usable():
+					position = prior.position.lerp(position, INFERRED_WEIGHT)
 			joints[id] = JointData.create(
-				Vector3(float(triple[0]), float(triple[1]), float(triple[2])), state
+				position, state
 			)
 
 	func on_bye(msg: Dictionary) -> void:
@@ -229,19 +368,36 @@ class SharedReceiver extends RefCounted:
 		tracked = false
 		body_id = 0
 		joints.clear()
+		previous_joints.clear()
+		interpolation_from.clear()
+		interpolate = false
+		clear_silhouette()
 		last_packet_ms = -1
 
 	func is_live(dev: StringName) -> bool:
 		return bound and active_dev == dev and not String(dev).is_empty()
 
-	func fill_state(state: PlayerInputState) -> void:
+	func fill_state(state: PlayerInputState, now_ms: int = -1) -> void:
 		state.player_tracked = tracked
 		state.body_id = body_id
 		state.timestamp_ms = last_ts if last_ts >= 0 else body_ms
+		if now_ms < 0:
+			now_ms = Time.get_ticks_msec()
 		for id: Variant in joints:
 			var j := joints[id] as JointData
 			if j != null:
-				state.joints[id] = j.duplicate_joint()
+				var rendered := j.duplicate_joint()
+				rendered.position = rendered_joint_position(id, now_ms)
+				state.joints[id] = rendered
+
+	func rendered_joint_position(id: int, now_ms: int) -> Vector3:
+		var current := joints.get(id, null) as JointData
+		if current == null:
+			return Vector3.ZERO
+		if not interpolate or current.tracking != GenericJoint.Tracking.TRACKED or not interpolation_from.has(id):
+			return current.position
+		var alpha := clampf(float(now_ms - body_ms) / float(INTERPOLATION_MS), 0.0, 1.0)
+		return (interpolation_from[id] as Vector3).lerp(current.position, alpha)
 
 	static func is_number(v: Variant) -> bool:
 		var t := typeof(v)
@@ -267,6 +423,24 @@ static func _receiver() -> SharedReceiver:
 ## socket behind it.
 static func debug_ingest(bytes: PackedByteArray) -> void:
 	_receiver().ingest(bytes)
+
+
+## Counters the bridge supervisor watches to decide whether a bridge is alive.
+## [code]packets[/code] only ever grows, so a supervisor can compare samples.
+static func get_receiver_stats() -> Dictionary:
+	var receiver := _receiver()
+	return {
+		"bound": receiver.bound,
+		"packets": receiver.packets_seen,
+		"last_packet_ms": receiver.last_packet_ms,
+	}
+
+
+## The supervisor killed or stopped the bridge. A killed process sends no bye,
+## so drop its source now instead of waiting out the liveness timeout.
+static func notify_bridge_stopped() -> void:
+	if _shared != null:
+		_shared.reset_source()
 
 
 ## Which announcement this adapter answers to. Subclasses override.
@@ -324,6 +498,13 @@ func get_player_state() -> PlayerInputState:
 	return state
 
 
+func get_player_silhouette() -> Dictionary:
+	var receiver := _receiver()
+	if not receiver.is_live(get_expected_dev()):
+		return {}
+	return receiver.get_silhouette()
+
+
 func get_priority() -> int:
 	return 100
 
@@ -345,7 +526,7 @@ func get_device_info() -> Dictionary:
 func get_diagnostics() -> Dictionary:
 	var receiver := _receiver()
 	var now := Time.get_ticks_msec()
-	return {
+	var report := {
 		"bound": receiver.bound,
 		"bind_error": receiver.bind_error,
 		"port": LISTEN_PORT,
@@ -355,3 +536,20 @@ func get_diagnostics() -> Dictionary:
 		"ms_since_packet": (now - receiver.last_packet_ms) if receiver.last_packet_ms >= 0 else -1,
 		"joints_in_last_body": receiver.joints.size(),
 	}
+	if get_expected_dev() in SILHOUETTE_DEVS:
+		var mask_age := now - receiver.silhouette_received_ms if receiver.silhouette_received_ms >= 0 else -1
+		var status := "live" if mask_age >= 0 and mask_age <= SILHOUETTE_MAX_AGE_MS and receiver.silhouette_pixels > 0 else "absent"
+		if mask_age >= 0 and mask_age <= SILHOUETTE_MAX_AGE_MS and receiver.silhouette_pixels == 0:
+			status = "empty"
+		elif mask_age > SILHOUETTE_MAX_AGE_MS:
+			status = "stale"
+		elif mask_age < 0 and not bool(receiver.hello.get("silhouette", false)):
+			status = "bridge has no mask support"
+		elif mask_age < 0:
+			status = "waiting for depth frames"
+		report["depth_mask"] = "%s; %d px; age %d ms; %d/%d accepted" % [
+			status, receiver.silhouette_pixels, mask_age,
+			receiver.silhouette_accepted, receiver.silhouette_packets]
+		if not receiver.silhouette_last_reject.is_empty():
+			report["mask_reject"] = receiver.silhouette_last_reject
+	return report

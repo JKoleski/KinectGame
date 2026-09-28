@@ -1,9 +1,23 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://ui/accessibility_ui.gd" id="1_accessibility"]
 [ext_resource type="PackedScene" path="res://scenes/ui/cursor.tscn" id="2_cursor"]
+[ext_resource type="Texture2D" path="res://assets/ui/theme/icons/gi_gear.png" id="3_gear"]
+
+[sub_resource type="Gradient" id="Gradient_glow"]
+offsets = PackedFloat32Array(0, 1)
+colors = PackedColorArray(0.094, 0.196, 0.325, 1, 0.055, 0.09, 0.149, 1)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_glow"]
+gradient = SubResource("Gradient_glow")
+width = 256
+height = 256
+fill = 1
+fill_from = Vector2(0.5, 0.1)
+fill_to = Vector2(1.1, 1.1)
 
 [node name="AccessibilityUI" type="Control"]
+texture_filter = 2
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -12,11 +26,14 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("1_accessibility")
-title_label_path = NodePath("Layout/Title")
-subtitle_label_path = NodePath("Layout/Subtitle")
-grid_path = NodePath("Layout/Centre/Grid")
+title_label_path = NodePath("Layout/Header/Titles/Title")
+subtitle_label_path = NodePath("Layout/Header/Titles/Subtitle")
+page_label_path = NodePath("Layout/Header/Page")
+icon_path = NodePath("Layout/Header/Icon")
+grid_path = NodePath("Layout/Body/Grid")
+actions_path = NodePath("Layout/Body/Actions")
 
-[node name="Background" type="ColorRect" parent="."]
+[node name="Background" type="TextureRect" parent="."]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -24,48 +41,83 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-color = Color(0.043137, 0.058824, 0.078431, 1)
+texture = SubResource("GradientTexture2D_glow")
+expand_mode = 1
 
 [node name="Layout" type="VBoxContainer" parent="."]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 60.0
-offset_top = 20.0
-offset_right = -60.0
-offset_bottom = -20.0
+offset_left = 64.0
+offset_top = 44.0
+offset_right = -64.0
+offset_bottom = -48.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-theme_override_constants/separation = 8
+theme_override_constants/separation = 32
 
-[node name="Title" type="Label" parent="Layout"]
+[node name="Header" type="HBoxContainer" parent="Layout"]
 layout_mode = 2
 mouse_filter = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
-theme_override_font_sizes/font_size = 64
-text = ""
-horizontal_alignment = 1
+theme_override_constants/separation = 28
 
-[node name="Subtitle" type="Label" parent="Layout"]
+[node name="Icon" type="TextureRect" parent="Layout/Header"]
+modulate = Color(1, 0.831, 0.278, 1)
+custom_minimum_size = Vector2(96, 96)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+texture = ExtResource("3_gear")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Titles" type="VBoxContainer" parent="Layout/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+mouse_filter = 2
+theme_override_constants/separation = 6
+
+[node name="Title" type="Label" parent="Layout/Header/Titles"]
 layout_mode = 2
 mouse_filter = 2
-theme_override_colors/font_color = Color(1, 0.823529, 0.290196, 1)
-theme_override_font_sizes/font_size = 36
-text = ""
-horizontal_alignment = 1
+theme_type_variation = &"ScreenTitleLabel"
+autowrap_mode = 3
 
-[node name="Centre" type="CenterContainer" parent="Layout"]
+[node name="Subtitle" type="Label" parent="Layout/Header/Titles"]
+layout_mode = 2
+mouse_filter = 2
+theme_type_variation = &"BodyLabel"
+autowrap_mode = 3
+
+[node name="Page" type="Label" parent="Layout/Header"]
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+theme_type_variation = &"PageLabel"
+horizontal_alignment = 2
+
+[node name="Body" type="HBoxContainer" parent="Layout"]
 layout_mode = 2
 size_flags_vertical = 3
 mouse_filter = 2
+theme_override_constants/separation = 36
 
-[node name="Grid" type="GridContainer" parent="Layout/Centre"]
+[node name="Grid" type="GridContainer" parent="Layout/Body"]
 layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
 mouse_filter = 2
 theme_override_constants/h_separation = 28
-theme_override_constants/v_separation = 20
+theme_override_constants/v_separation = 28
 columns = 3
+
+[node name="Actions" type="VBoxContainer" parent="Layout/Body"]
+custom_minimum_size = Vector2(400, 0)
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 28
 
 [node name="Cursor" parent="." instance=ExtResource("2_cursor")]

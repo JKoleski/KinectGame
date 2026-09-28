@@ -2,7 +2,35 @@ extends Control
 
 const Rules = preload("res://minigames/energy_slice/energy_slice_rules.gd")
 const Visuals = preload("res://minigames/energy_slice/energy_slice_visuals.gd")
-const KENNEY_STAR: Texture2D = preload("res://assets/ui/kenney/star.svg")
+const HandTrail = preload("res://minigames/energy_slice/hand_trail.gd")
+const ORB_SHADER := preload("res://minigames/energy_slice/shaders/energy_orb.gdshader")
+## Tiled playfield backgrounds, in the order of AccessibilityProfile.background_style.
+const BACKGROUNDS: Array[Texture2D] = [
+	preload("res://assets/ui/backgrounds/leaves_dark.webp"),
+	preload("res://assets/ui/backgrounds/leaves_mid.webp"),
+	preload("res://assets/ui/backgrounds/leaves_light.webp"),
+]
+## How the tile is drawn over the base colour, per background. The mid and
+## light tiles are dimmed and a little desaturated so white text, the
+## coloured orbs and the trails keep their contrast against them.
+const BACKGROUND_TINTS: Array[Color] = [
+	Color(1.0, 1.0, 1.0),
+	Color(0.62, 0.66, 0.64),
+	Color(0.80, 0.84, 0.80),
+]
+## One tile spans this many pixels at 1080 p, so the leaves stay the same
+## size on screen whatever the window height.
+const BACKGROUND_TILE_PX := 620.0
+## The orb body is ORB_BODY of the orb quad's half-width; the rest is glow.
+## Matches the `body` uniform in energy_orb.gdshader.
+const ORB_BODY := 0.7
+## How far the orb reaches beyond the hit radius, as a multiple of it.
+const ORB_REACH := 1.0 / ORB_BODY
+## Orb glow: orange around oil, gas and coal, blue around clean sources.
+const ORB_FOSSIL_GLOW := Color("ff8a2a")
+const ORB_CLEAN_GLOW := Color("3f9dff")
+## Outline behind text drawn straight on the play area.
+const TEXT_OUTLINE := Color(0.05, 0.08, 0.14, 0.85)
 const FOSSILS: Array[StringName] = [&"oil", &"gas", &"coal"]
 const RENEWABLES: Array[StringName] = [&"water", &"wind", &"solar"]
 const TEXT_KEYS := {
@@ -11,13 +39,11 @@ const TEXT_KEYS := {
 	"start": "ui.energy_slice.start",
 	"score": "ui.energy_slice.score",
 	"lives": "ui.energy_slice.lives",
-	"hud_full": "ui.energy_slice.hud_full",
-	"hud_recovery": "ui.energy_slice.hud_recovery",
 	"pause": "ui.energy_slice.pause",
 	"paused": "ui.energy_slice.paused",
 	"pause_hint": "ui.energy_slice.pause_hint",
 	"continue": "ui.energy_slice.continue",
-	"menu": "ui.energy_slice.menu",
+	"settings": "ui.energy_slice.settings",
 	"game_over": "ui.energy_slice.game_over",
 	"game_over_hint": "ui.energy_slice.game_over_hint",
 	"retry": "ui.energy_slice.retry",
@@ -26,6 +52,12 @@ const TEXT_KEYS := {
 	"life_gained": "ui.energy_slice.life_gained",
 	"combo": "ui.energy_slice.combo",
 	"ready": "ui.energy_slice.ready",
+	"go": "ui.energy_slice.go",
+	"hand_searching": "ui.energy_slice.hand_searching",
+	"hand_found": "ui.energy_slice.hand_found",
+	"mouse_ready": "ui.energy_slice.mouse_ready",
+	"gesture": "ui.energy_slice.gesture",
+	"starts_when_seen": "ui.energy_slice.starts_when_seen",
 	"oil": "ui.energy_slice.oil",
 	"gas": "ui.energy_slice.gas",
 	"coal": "ui.energy_slice.coal",
@@ -35,7 +67,26 @@ const TEXT_KEYS := {
 }
 const TEAL := Color("57dfd2")
 const AMBER := Color("f5ad57")
-const BOARD := Color("101d30")
+const ACCENT := Color("ffd447")
+
+## Before play: check the player is visible, then count down. Play only
+## starts once a hand (or the mouse) has been seen for READY_HOLD_SECONDS.
+enum Phase { READY_CHECK, COUNTDOWN, PLAY }
+const READY_HOLD_SECONDS := 1.0
+const COUNTDOWN_SECONDS := 3.0
+const GO_SECONDS := 0.6
+## A button that appears under a resting hand, or has just fired, waits for
+## the hand to leave it; any button also ignores the hand for this long after
+## a screen opens.
+const ARM_DELAY := 0.35
+## A hand faster than this is slicing, not aiming, so the pause corner does
+## not charge. Pixels per second at the game's logical resolution.
+const PAUSE_MAX_SPEED := 420.0
+const PAUSE_SIZE := 168.0
+const ICONS := "res://assets/ui/theme/icons/"
+const HAND_ART := preload("res://assets/ui/kenney/hand_open.svg")
+const STAR := preload("res://assets/ui/kenney/star.svg")
+const STAR_EMPTY := preload("res://assets/ui/kenney/star_outline.svg")
 
 var rules = Rules.new()
 var _rng := RandomNumberGenerator.new()
@@ -54,32 +105,65 @@ var _cut_anchor := Vector2.ZERO
 var _hand := Vector2.ZERO
 var _hands: Dictionary = {}
 var _anchors: Dictionary = {}
-var _trails: Array[Dictionary] = []
+var _hand_trails: Dictionary = {}
+var _trail_layer: Node2D
+var _orb_layer: Control
+var _trail_style := -1
+var _background_style := 0
+var _look_reduced := false
 var _message := ""
 var _message_extra := ""
 var _message_time := 0.0
-var _hud: VBoxContainer
+var _hud: Control
 var _score_label: Label
 var _life_label: Label
-var _recovery_label: Label
-var _recovery_bar: ProgressBar
 var _pause_button: Button
 var _overlay: Control
-var _overlay_orb: Panel
+var _overlay_orb: Control
+var _orb_progress := 0.0
 var _dwell_button: Button
 var _dwell_time := 0.0
+var _dwell_blocked: Button
+var _dwell_capture := true
+var _dwell_age := 0.0
+var _hand_speed := 0.0
+var _last_hand := Vector2.ZERO
+var _phase: Phase = Phase.PLAY
+var _seen_for := 0.0
+var _go_time := 0.0
+var _lives_row: HBoxContainer
+var _prep: Control
+var _ready_card: PanelContainer
+var _ready_icon: TextureRect
+var _ready_status: Label
+var _ready_gesture: Label
+var _ready_bar: ProgressBar
+var _ready_hint: Label
+var _countdown: VBoxContainer
+var _countdown_caption: Label
+var _countdown_number: Label
+var _countdown_box: MarginContainer
+var _ink_text := ""
+var _ink_shift := 0.0
 var _stage_container: SubViewportContainer
 var _stage_view: SubViewport
 var _stage_camera: Camera3D
 var _actors: Node3D
 var _fx: Control
+var _silhouette_texture: ImageTexture
+var _silhouette_timestamp := -1
+var _silhouette_body_id := -1
+var _silhouette_visible := false
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_PASS
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_rng.randomize()
 	_build_3d_stage()
 	_build_hud()
+	_apply_look(AccessibilityManager.get_profile())
+	AccessibilityManager.profile_changed.connect(_apply_look)
 	_on_resized()
 	LocalizationManager.locale_changed.connect(_on_locale_changed)
 	resized.connect(_on_resized)
@@ -89,21 +173,26 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_read_hands(delta)
+	_update_trails(delta)
+	_track_hand_speed(delta)
+	_update_silhouette()
 	_update_dwell(delta)
 	if not _running or _paused:
-		_reset_anchors()
-		_redraw_stage()
+		_hold_frame()
+		return
+	var tracked := InputManager.is_player_tracked()
+	if _phase != Phase.PLAY:
+		# Readiness waits for the cursor hand itself, not just a body in view.
+		_advance_readiness(delta, InputManager.is_cursor_hand_tracked())
+		_hold_frame()
 		return
 	# A lost sensor must not silently spend lives while the player cannot act.
-	if not InputManager.is_player_tracked():
-		_reset_anchors()
-		_redraw_stage()
+	if not tracked:
+		_hold_frame()
 		return
-	if _ready_in > 0.0:
-		_ready_in = maxf(0.0, _ready_in - delta)
-		_reset_anchors()
-		_redraw_stage()
-		return
+	if _go_time > 0.0:
+		_go_time = maxf(0.0, _go_time - delta)
+		_update_prep()
 
 	_elapsed += delta
 	_spawn_in -= delta
@@ -113,13 +202,46 @@ func _process(delta: float) -> void:
 	_handle_cut()
 	_advance_fragments(delta)
 	_advance_bursts(delta)
-	for index in range(_trails.size() - 1, -1, -1):
-		_trails[index].time = float(_trails[index].time) - delta
-		if float(_trails[index].time) <= 0.0:
-			_trails.remove_at(index)
 	_message_time = maxf(0.0, _message_time - delta)
 	_update_hud()
 	_redraw_stage()
+
+
+## Nothing moves: the readiness check, the countdown, a pause, or a lost
+## player. The cut anchors reset so the first frame back cannot slice.
+func _hold_frame() -> void:
+	_update_prep()
+	_reset_anchors()
+	_redraw_stage()
+
+
+func _advance_readiness(delta: float, tracked: bool) -> void:
+	match _phase:
+		Phase.READY_CHECK:
+			_seen_for = _seen_for + delta if tracked else 0.0
+			if _seen_for >= READY_HOLD_SECONDS:
+				_phase = Phase.COUNTDOWN
+				_ready_in = COUNTDOWN_SECONDS
+		Phase.COUNTDOWN:
+			if not tracked:
+				# Counting down to a player who is not there would start the
+				# round without them. Go back to looking for them instead.
+				_phase = Phase.READY_CHECK
+				_seen_for = 0.0
+				_ready_in = COUNTDOWN_SECONDS
+			else:
+				_ready_in = maxf(0.0, _ready_in - delta)
+				if _ready_in <= 0.0:
+					_phase = Phase.PLAY
+					_go_time = GO_SECONDS
+
+
+func _track_hand_speed(delta: float) -> void:
+	if delta > 0.0:
+		var speed := _hand.distance_to(_last_hand) / delta
+		# Smoothed so one jittery frame neither opens nor closes the gate.
+		_hand_speed = lerpf(_hand_speed, speed, clampf(delta * 12.0, 0.0, 1.0))
+	_last_hand = _hand
 
 
 func _input(event: InputEvent) -> void:
@@ -132,6 +254,12 @@ func _input(event: InputEvent) -> void:
 
 
 func _build_3d_stage() -> void:
+	# Orbs sit behind the 3D props, so they are a layer under the stage.
+	_orb_layer = Control.new()
+	_orb_layer.name = "Orbs"
+	_orb_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_orb_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_orb_layer)
 	_stage_container = SubViewportContainer.new()
 	_stage_container.name = "EnergyModels3D"
 	_stage_container.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -173,6 +301,9 @@ func _build_3d_stage() -> void:
 	fill.light_color = Color("64dacc")
 	fill.light_energy = 0.45
 	world.add_child(fill)
+	_trail_layer = Node2D.new()
+	_trail_layer.name = "HandTrails"
+	add_child(_trail_layer)
 	_fx = Control.new()
 	_fx.name = "BladeAndLabels"
 	_fx.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -189,10 +320,6 @@ func _read_hands(delta: float) -> void:
 	for key in live_hands:
 		var normalized: Vector2 = live_hands[key]
 		var destination := Vector2(normalized.x * size.x, (1.0 - normalized.y) * size.y)
-		if _hands.has(key):
-			var smoothing := AccessibilityManager.get_smoothing()
-			var blend := 1.0 - pow(smoothing, maxf(delta, 0.001) * 60.0)
-			destination = Vector2(_hands[key]).lerp(destination, blend)
 		next[key] = destination
 	_hands = next
 	for key in _anchors.keys():
@@ -215,6 +342,58 @@ func _redraw_stage() -> void:
 	queue_redraw()
 	if _fx != null:
 		_fx.queue_redraw()
+
+
+func _update_silhouette() -> void:
+	_silhouette_visible = false
+	if not _running or _paused or not InputManager.is_player_tracked():
+		return
+	if InputManager.get_active_source() == &"mouse_keyboard" or not InputManager.has_method("get_player_silhouette"):
+		return
+	_apply_silhouette(InputManager.get_player_silhouette())
+
+
+func _apply_silhouette(silhouette: Dictionary) -> void:
+	_silhouette_visible = false
+	var width := int(silhouette.get("width", 0))
+	var height := int(silhouette.get("height", 0))
+	var bits: PackedByteArray = silhouette.get("bits", PackedByteArray())
+	var timestamp := int(silhouette.get("timestamp_ms", -1))
+	var body_id := int(silhouette.get("body_id", -1))
+	if width <= 0 or height <= 0 or width > 512 or height > 424 \
+			or bits.size() != (width * height + 7) / 8 or body_id < 0 or timestamp < 0:
+		return
+	if Time.get_ticks_msec() - timestamp > 300:
+		return
+	_silhouette_visible = true
+	if timestamp == _silhouette_timestamp and body_id == _silhouette_body_id \
+			and _silhouette_texture != null \
+			and _silhouette_texture.get_size() == Vector2(width, height):
+		return
+	_silhouette_timestamp = timestamp
+	_silhouette_body_id = body_id
+	var image := Image.create_empty(width, height, false, Image.FORMAT_RGBA8)
+	for y in range(height):
+		for x in range(width):
+			var index := y * width + x
+			var byte_index := index >> 3
+			var core: bool = (bits[byte_index] & (1 << (index & 7))) != 0
+			var neighbors := 0
+			for oy in range(-1, 2):
+				for ox in range(-1, 2):
+					var px := x + ox
+					var py := y + oy
+					if px < 0 or py < 0 or px >= width or py >= height:
+						continue
+					var nearby := py * width + px
+					if (bits[nearby >> 3] & (1 << (nearby & 7))) != 0:
+						neighbors += 1
+			var alpha := 0.58 if core else (0.20 if neighbors >= 3 else 0.0)
+			image.set_pixel(x, y, Color(0.36, 0.52, 0.62, alpha))
+	if _silhouette_texture == null or _silhouette_texture.get_size() != Vector2(width, height):
+		_silhouette_texture = ImageTexture.create_from_image(image)
+	else:
+		_silhouette_texture.update(image)
 
 
 func _board_top() -> float:
@@ -287,22 +466,68 @@ func _lane_safe(lane: int, kind: StringName) -> bool:
 
 
 func _create_target(kind: StringName, lane: int, pace: float, stagger: float) -> void:
-	var point := Vector2(size.x * (0.17 + 0.165 * float(lane)),
-		_board_bottom() + _target_radius() + stagger * size.y)
+	var radius := _target_radius()
+	var launch := launch_for(stagger, pace)
+	var point := Vector2(size.x * (0.17 + 0.165 * float(lane)), float(launch["y"]))
 	var visual := Visuals.create_target(kind) as Node3D
 	_actors.add_child(visual)
 	visual.position = _screen_to_world(point)
+	var orb := _make_orb(kind, radius)
+	orb.position = point - orb.size * 0.5
 	_targets.append({
 		"kind": kind,
 		"lane": lane,
 		"position": point,
-		"velocity": Vector2(_rng.randf_range(-55.0, 55.0) * size.x / 1920.0,
-			-(1.12 + stagger * 0.20) * maxf(420.0, size.y) * pace),
+		"velocity": Vector2(_rng.randf_range(-55.0, 55.0) * size.x / 1920.0, float(launch["vy"])),
 		"pace": pace,
-		"radius": _target_radius(),
+		"radius": radius,
 		"visual": visual,
+		"orb": orb,
 		"spin": _rng.randf_range(-1.9, 1.9),
 	})
+
+
+## Where a throw starts and how fast it leaves. Items start fully below the
+## screen, glow included, so the player never sees them waiting. The launch
+## speed is raised to match, so each throw still peaks where it did when
+## items started at the bottom of the board: the peak is
+## start_y - vy^2 / (2 * gravity), so vy grows with the extra distance.
+func launch_for(stagger: float, pace: float) -> Dictionary:
+	var height := maxf(420.0, size.y)
+	var radius := _target_radius()
+	var gravity := height * 0.91 * pow(pace, 2.0)
+	var old_y := _board_bottom() + radius + stagger * size.y
+	var old_vy := (1.12 + stagger * 0.20) * height * pace
+	var peak := old_y - old_vy * old_vy / (2.0 * gravity)
+	var start_y := size.y + radius * ORB_REACH + 4.0 + stagger * size.y
+	var speed := sqrt(2.0 * gravity * (start_y - peak))
+	return {"y": start_y, "vy": -speed, "peak": peak}
+
+
+func _make_orb(kind: StringName, radius: float) -> ColorRect:
+	var orb := ColorRect.new()
+	orb.name = "Orb_%s" % String(kind)
+	orb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	orb.size = Vector2.ONE * radius * ORB_REACH * 2.0
+	var material := ShaderMaterial.new()
+	material.shader = ORB_SHADER
+	material.set_shader_parameter(&"glow_color",
+		ORB_FOSSIL_GLOW if Rules.is_fossil(kind) else ORB_CLEAN_GLOW)
+	material.set_shader_parameter(&"body", ORB_BODY)
+	material.set_shader_parameter(&"pulse_amount", 0.0 if _look_reduced else 0.05)
+	material.set_shader_parameter(&"phase", _rng.randf_range(0.0, TAU))
+	orb.material = material
+	_orb_layer.add_child(orb)
+	return orb
+
+
+func _free_target(target: Dictionary) -> void:
+	var visual := target.get("visual") as Node3D
+	if visual != null and is_instance_valid(visual):
+		visual.queue_free()
+	var orb := target.get("orb") as Control
+	if orb != null and is_instance_valid(orb):
+		orb.queue_free()
 
 
 func _advance_targets(delta: float) -> void:
@@ -317,14 +542,16 @@ func _advance_targets(delta: float) -> void:
 			visual.position = _screen_to_world(target.position)
 			visual.rotation.y += float(target.get("spin", 0.0)) * delta
 			visual.rotation.z += float(target.get("spin", 0.0)) * delta * 0.4
+		var orb := target.get("orb") as Control
+		if orb != null:
+			orb.position = Vector2(target.position) - orb.size * 0.5
 		_targets[index] = target
 		if velocity.y > 0.0 and Vector2(target.position).y > _board_bottom() + float(target.radius) * 2.0:
 			if Rules.is_fossil(target.kind):
 				rules.miss_fossil()
 				_flash(_t("missed") % _item(target.kind))
 				AudioManager.play_sfx(&"lights_off")
-			if visual != null:
-				visual.queue_free()
+			_free_target(target)
 			_targets.remove_at(index)
 			if rules.lives <= 0:
 				_game_over()
@@ -346,9 +573,6 @@ func _handle_cut() -> void:
 			continue
 		if start.distance_to(end) > size.x * 0.43:
 			continue
-		if not AccessibilityManager.is_reduced_motion():
-			_trails.append({"start": start, "end": end, "time": 0.15,
-				"color": TEAL if key == &"right" else Color("ffd18c")})
 		_slice_between(start, end)
 		if not _running:
 			return
@@ -386,9 +610,7 @@ func _slice_between(start: Vector2, end: Vector2) -> void:
 
 
 func _split_target(target: Dictionary) -> void:
-	var original := target.get("visual") as Node3D
-	if original != null:
-		original.queue_free()
+	_free_target(target)
 	for side in [-1, 1]:
 		var fragment := Visuals.create_fragment(target.kind, side) as Node3D
 		_actors.add_child(fragment)
@@ -439,9 +661,7 @@ func _advance_bursts(delta: float) -> void:
 func _start_game() -> void:
 	rules = Rules.new()
 	for target in _targets:
-		var visual := target.get("visual") as Node3D
-		if visual != null:
-			visual.queue_free()
+		_free_target(target)
 	for part in _fragments:
 		var visual := part.get("visual") as Node3D
 		if visual != null:
@@ -449,10 +669,14 @@ func _start_game() -> void:
 	_targets.clear()
 	_fragments.clear()
 	_bursts.clear()
-	_trails.clear()
+	for trail in _hand_trails.values():
+		trail.clear()
 	_elapsed = 0.0
 	_spawn_in = 0.7
-	_ready_in = 1.4
+	_ready_in = COUNTDOWN_SECONDS
+	_phase = Phase.READY_CHECK
+	_seen_for = 0.0
+	_go_time = 0.0
 	_next_kind = &""
 	_prepare_next_target()
 	_running = true
@@ -462,10 +686,12 @@ func _start_game() -> void:
 	_reset_anchors()
 	_close_overlay()
 	_update_hud()
+	GameManager.start_round()
 
 
 func _game_over() -> void:
 	_running = false
+	GameManager.finish_round(rules.score)
 	_mouse_dragging = false
 	_pause_button.visible = false
 	_show_overlay(_t("game_over"), _t("game_over_hint") % rules.score,
@@ -478,9 +704,14 @@ func _toggle_pause() -> void:
 		_show_overlay(_t("paused"), _t("pause_hint"), _t("continue"), _toggle_pause)
 	else:
 		_close_overlay()
-		_ready_in = 1.0
+		# Resuming goes through the same check and count as starting, so a
+		# player who stepped away is not dropped straight into play.
+		_phase = Phase.READY_CHECK
+		_seen_for = 0.0
+		_ready_in = COUNTDOWN_SECONDS
 		_reset_anchors()
 	_update_hud()
+	_update_prep()
 
 
 func _flash(text: String, extra: String = "") -> void:
@@ -490,82 +721,103 @@ func _flash(text: String, extra: String = "") -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color("091723"))
-	var top := _board_top()
-	var bottom := _board_bottom()
-	draw_rect(Rect2(12.0, top, size.x - 24.0, bottom - top), BOARD)
-	draw_rect(Rect2(12.0, top, size.x - 24.0, bottom - top), Color("32526b"), false, 2.0)
-	for line_index in range(1, 4):
-		var line_y := lerpf(top, bottom, float(line_index) / 4.0)
-		draw_line(Vector2(24.0, line_y), Vector2(size.x - 24.0, line_y),
-			Color(0.20, 0.43, 0.52, 0.10), 2.0)
-	# A quiet city silhouette keeps the arcade game tied to the city the player
-	# is restoring; the energy props and blade remain the focal point.
-	for block in range(18):
-		var width := size.x / 18.0
-		var height := (24.0 + float((block * 17) % 5) * 12.0) * size.y / 1080.0
-		draw_rect(Rect2(block * width, bottom - height, width - 4.0, height),
-			Color("162d3b"))
-		if rules.score > 0:
-			var power := clampf(float(rules.score) / 500.0, 0.0, 1.0)
-			if float(block) / 18.0 < power:
-				draw_rect(Rect2(block * width + width * 0.35, bottom - height + 10.0,
-					width * 0.22, 7.0), Color("89dac9"))
+	draw_rect(Rect2(Vector2.ZERO, size), Color("101827"))
+	_draw_background()
+	if _silhouette_visible and _silhouette_texture != null:
+		var image_size := Vector2(_silhouette_texture.get_size())
+		var scale := minf(size.x / image_size.x, size.y / image_size.y)
+		var display_size := image_size * scale
+		var silhouette_rect := Rect2((size - display_size) * 0.5, display_size)
+		draw_texture_rect(_silhouette_texture, silhouette_rect, false)
+
+
+## The chosen leaf tile, repeated across the whole screen at a fixed on-screen
+## size. Drawn tile by tile (a dozen draws at 1080 p) rather than with texture
+## repeat, because repeat on this node would be inherited by every HUD panel.
+func _draw_background() -> void:
+	var tile: Texture2D = BACKGROUNDS[_background_style]
+	var side := maxf(64.0, BACKGROUND_TILE_PX * maxf(size.y, 1.0) / 1080.0)
+	var tint: Color = BACKGROUND_TINTS[_background_style]
+	# Sample one texel in from each edge: linear filtering at a clamped edge
+	# otherwise draws a faint line where two tiles meet.
+	var source := Rect2(Vector2.ONE, tile.get_size() - Vector2.ONE * 2.0)
+	var y := 0.0
+	while y < size.y:
+		var x := 0.0
+		while x < size.x:
+			draw_texture_rect_region(tile, Rect2(x, y, side, side), source, tint)
+			x += side
+		y += side
+
+
+## Reads the trail style and background from the profile. Called at start and
+## whenever the settings change.
+func _apply_look(profile: AccessibilityProfile) -> void:
+	if profile == null:
+		return
+	var background := profile.background_style
+	_background_style = background if background >= 0 and background < BACKGROUNDS.size() else 0
+	_trail_style = clampi(profile.trail_style, 0, HandTrail.STYLES.size() - 1)
+	_look_reduced = profile.reduced_motion
+	for trail in _hand_trails.values():
+		trail.set_style(_trail_style, _look_reduced)
+	for target in _targets:
+		var orb := target.get("orb") as Control
+		if orb != null:
+			(orb.material as ShaderMaterial).set_shader_parameter(&"pulse_amount", 0.0 if _look_reduced else 0.05)
+	queue_redraw()
+
+
+func get_background_style() -> int:
+	return _background_style
+
+
+func get_trail_style() -> int:
+	return _trail_style
+
+
+## One comet trail per tracked hand, following the hand wherever it goes. The
+## trails replace the old hand markers, so they show during the readiness
+## check and the countdown too, but not under an overlay, which has its own
+## hand marker.
+func _update_trails(delta: float) -> void:
+	var show := InputManager.is_player_tracked() and _overlay == null
+	var width := clampf(26.0 * size.y / 1080.0, 14.0, 34.0)
+	for key in _hand_trails.keys():
+		if not show or not _hands.has(key):
+			_hand_trails[key].clear()
+	if not show:
+		return
+	for key in _hands:
+		var trail = _hand_trails.get(key)
+		if trail == null:
+			trail = HandTrail.new()
+			trail.name = "Trail_%s" % String(key)
+			trail.set_style(_trail_style, _look_reduced)
+			_trail_layer.add_child(trail)
+			_hand_trails[key] = trail
+		if not is_equal_approx(trail.width, width):
+			trail.width = width
+		trail.feed(_hands[key], delta)
 
 
 func _draw_fx() -> void:
 	var top := _board_top()
 	var bottom := _board_bottom()
-	for target in _targets:
-		_draw_target(target)
-	if _running and not _paused and _ready_in <= 0.0 and _spawn_in <= 0.55 and _next_lane >= 0:
+	if _running and not _paused and _phase == Phase.PLAY and _spawn_in <= 0.55 and _next_lane >= 0:
 		var cue_x := size.x * (0.17 + 0.165 * float(_next_lane))
 		var cue_ink := AMBER if Rules.is_fossil(_next_kind) else TEAL
 		_fx.draw_arc(Vector2(cue_x, bottom - 18.0), 32.0, PI, TAU, 18, cue_ink, 4.0, true)
-		_draw_centered(_item(_next_kind), Vector2(cue_x, bottom - 38.0), 20, cue_ink, -1.0, _fx)
 	for spark in _bursts:
 		var ink: Color = spark.color
 		ink.a = clampf(float(spark.time) / 0.42, 0.0, 1.0)
 		_fx.draw_circle(spark.position, float(spark.radius), ink)
-	for trail in _trails:
-		var alpha := clampf(float(trail.time) / 0.15, 0.0, 1.0)
-		var ink: Color = trail.color
-		_fx.draw_line(trail.start, trail.end, Color(ink.r, ink.g, ink.b, 0.18 * alpha), 34.0)
-		_fx.draw_line(trail.start, trail.end, Color(ink.r, ink.g, ink.b, 0.95 * alpha), 7.0)
-	if InputManager.is_player_tracked():
-		for key in _hands:
-			var point: Vector2 = _hands[key]
-			var ink := TEAL if key == &"right" else Color("ffd18c")
-			_fx.draw_circle(point, 27.0, Color(ink.r, ink.g, ink.b, 0.14))
-			_fx.draw_arc(point, 17.0, 0.0, TAU, 28, ink, 3.0, true)
-			_fx.draw_circle(point, 6.0, Color.WHITE)
 	if _message_time > 0.0:
 		_draw_centered(_message, Vector2(size.x * 0.5, top + 50.0), 28, Color.WHITE, -1.0, _fx)
 		if not _message_extra.is_empty():
 			_draw_centered(_message_extra, Vector2(size.x * 0.5, top + 82.0), 24, Color("b5ffff"), -1.0, _fx)
-	if _running and not _paused and _ready_in > 0.0:
-		_draw_centered(_t("ready") + "  " + str(ceili(_ready_in)), size * 0.5, 42, Color.WHITE, -1.0, _fx)
 	if not _running and _overlay == null:
 		_draw_centered(_t("ready"), size * 0.5, 32, Color.WHITE, -1.0, _fx)
-	for index in range(Rules.MAX_LIVES):
-		var colour := Color.WHITE if index < rules.lives else Color(0.24, 0.32, 0.38, 0.8)
-		_fx.draw_texture_rect(KENNEY_STAR, Rect2(Vector2(22.0 + index * 49.0, bottom + 22.0), Vector2(39.0, 38.0)), false, colour)
-
-
-func _draw_target(target: Dictionary) -> void:
-	var point: Vector2 = target.position
-	var radius: float = target.radius
-	var fossil: bool = Rules.is_fossil(target.kind)
-	var accent := AMBER if fossil else TEAL
-	var label := _item(target.kind)
-	var font := ThemeDB.fallback_font
-	var font_size := clampi(int(size.x * 0.016), 14, 20)
-	var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + 26.0
-	var plate := Rect2(point.x - width * 0.5, point.y + radius * 0.75, width, 31.0)
-	_fx.draw_rect(plate, Color("102c3b") if not fossil else Color("443021"))
-	_fx.draw_rect(plate, accent, false, 2.0)
-	_draw_centered(label, plate.position + Vector2(width * 0.5, 23.0), font_size,
-		Color.WHITE, -1.0, _fx)
 
 
 func _draw_centered(value: String, baseline: Vector2, font_size: int, ink: Color,
@@ -576,56 +828,297 @@ func _draw_centered(value: String, baseline: Vector2, font_size: int, ink: Color
 		font_size -= 1
 	var text_width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	var surface := canvas if canvas != null else self
+	surface.draw_string_outline(font, baseline - Vector2(text_width * 0.5, 0.0), value,
+		HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, maxi(4, font_size / 6), Color(TEXT_OUTLINE, ink.a * TEXT_OUTLINE.a))
 	surface.draw_string(font, baseline - Vector2(text_width * 0.5, 0.0), value,
 		HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
 
 
+## The hand marker on overlays: the Kenney open hand with the hold drawn as a
+## yellow arc around it, so the player sees the hold filling where they look.
+class OverlayOrb extends Control:
+	var progress := 0.0:
+		set(value):
+			if not is_equal_approx(value, progress):
+				progress = value
+				queue_redraw()
+
+	func _draw() -> void:
+		var centre := size * 0.5
+		var radius := size.x * 0.5 - 6.0
+		draw_circle(centre, radius, Color(0.05, 0.09, 0.15, 0.55))
+		var art := Rect2(centre - size * 0.3, size * 0.6)
+		draw_texture_rect(HAND_ART, art, false)
+		draw_arc(centre, radius, 0.0, TAU, 48, Color(1, 1, 1, 0.35), 4.0, true)
+		if progress > 0.0:
+			draw_arc(centre, radius, -PI * 0.5, -PI * 0.5 + TAU * clampf(progress, 0.0, 1.0),
+				48, ACCENT, 8.0, true)
+
+
 func _build_hud() -> void:
-	_hud = VBoxContainer.new()
-	_hud.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_hud.anchor_right = 1.0
-	_hud.offset_left = 22.0
-	_hud.offset_right = -22.0
-	_hud.offset_top = 14.0
-	_hud.add_theme_constant_override("separation", 5)
+	_hud = Control.new()
+	_hud.name = "ArcadeHud"
+	_hud.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_hud)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 14)
-	_hud.add_child(row)
-	_score_label = _label("", 30, Color.WHITE)
-	_score_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(_score_label)
-	_life_label = _label("", 26, Color("ffd58f"))
-	_life_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(_life_label)
-	_pause_button = _button(_t("pause"))
-	_pause_button.custom_minimum_size = Vector2(180, 84) if size.x >= 1100.0 else Vector2(130, 66)
+
+	var top_left := HBoxContainer.new()
+	top_left.name = "TopLeft"
+	top_left.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_left.add_theme_constant_override("separation", 16)
+	_hud.add_child(top_left)
+	var score_panel := _hud_panel("ScorePanel")
+	top_left.add_child(score_panel)
+	_score_label = Label.new()
+	_score_label.name = "Score"
+	_score_label.theme_type_variation = &"ScoreLabel"
+	_score_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_score_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_score_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	score_panel.add_child(_score_label)
+	var lives_panel := _hud_panel("LivesPanel")
+	top_left.add_child(lives_panel)
+	var lives_column := VBoxContainer.new()
+	lives_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lives_column.alignment = BoxContainer.ALIGNMENT_CENTER
+	lives_column.add_theme_constant_override("separation", 2)
+	lives_panel.add_child(lives_column)
+	_life_label = Label.new()
+	_life_label.name = "Lives"
+	_life_label.theme_type_variation = &"CaptionLabel"
+	_life_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lives_column.add_child(_life_label)
+	_lives_row = HBoxContainer.new()
+	_lives_row.name = "Stars"
+	_lives_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_lives_row.add_theme_constant_override("separation", 6)
+	lives_column.add_child(_lives_row)
+	for index in range(Rules.MAX_LIVES):
+		var star := TextureRect.new()
+		star.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		star.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		star.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_lives_row.add_child(star)
+
+	# The pause target sits in the top-right corner, outside every lane, and
+	# only charges while the hand is nearly still (see _update_dwell), so a
+	# slice that sweeps across it does not pause the round.
+	_pause_button = Button.new()
+	_pause_button.name = "Pause"
+	_pause_button.theme_type_variation = &"NavButton"
+	_pause_button.icon = load(ICONS + "gi_pause.png")
+	_pause_button.expand_icon = true
+	_pause_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pause_button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	_pause_button.add_theme_font_size_override("font_size", 28)
+	_pause_button.focus_mode = Control.FOCUS_ALL
+	_pause_button.mouse_filter = Control.MOUSE_FILTER_STOP
 	_pause_button.pressed.connect(_toggle_pause)
-	row.add_child(_pause_button)
-	_recovery_label = _label("", 20, Color("a8d9df"))
-	_recovery_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_hud.add_child(_recovery_label)
-	_recovery_bar = ProgressBar.new()
-	_recovery_bar.custom_minimum_size = Vector2(0, 12)
-	_recovery_bar.max_value = Rules.RECOVERY_CUTS
-	_recovery_bar.show_percentage = false
-	_recovery_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_recovery_bar.add_theme_stylebox_override("background", _button_style(Color("305066")))
-	_recovery_bar.add_theme_stylebox_override("fill", _button_style(Color("9ce4dc")))
-	_hud.add_child(_recovery_bar)
+	_hud.add_child(_pause_button)
+	var dwell_bar := _dwell_bar()
+	dwell_bar.visible = false
+	_pause_button.add_child(dwell_bar)
+
+	_build_prep()
+	_on_resized()
+
+
+func _hud_panel(panel_name: String) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.name = panel_name
+	panel.theme_type_variation = &"HudPanel"
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return panel
+
+
+## The readiness card and the countdown. A sibling of the HUD, drawn under any
+## overlay, and hidden once play starts.
+func _build_prep() -> void:
+	_prep = CenterContainer.new()
+	_prep.name = "Prep"
+	_prep.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_prep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_prep.visible = false
+	add_child(_prep)
+	var stack := VBoxContainer.new()
+	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_prep.add_child(stack)
+
+	_ready_card = PanelContainer.new()
+	_ready_card.name = "ReadyCard"
+	_ready_card.theme_type_variation = &"Card"
+	_ready_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stack.add_child(_ready_card)
+	var column := VBoxContainer.new()
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_theme_constant_override("separation", 22)
+	_ready_card.add_child(column)
+	var status := HBoxContainer.new()
+	status.alignment = BoxContainer.ALIGNMENT_CENTER
+	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status.add_theme_constant_override("separation", 18)
+	column.add_child(status)
+	_ready_icon = TextureRect.new()
+	_ready_icon.custom_minimum_size = Vector2(56, 56)
+	_ready_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_ready_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_ready_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status.add_child(_ready_icon)
+	_ready_status = Label.new()
+	_ready_status.name = "Status"
+	_ready_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status.add_child(_ready_status)
+	_ready_gesture = Label.new()
+	_ready_gesture.name = "Gesture"
+	_ready_gesture.theme_type_variation = &"BodyLabel"
+	_ready_gesture.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ready_gesture.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_ready_gesture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(_ready_gesture)
+	_ready_bar = ProgressBar.new()
+	_ready_bar.name = "ReadyBar"
+	_ready_bar.theme_type_variation = &"DwellBar"
+	_ready_bar.show_percentage = false
+	_ready_bar.max_value = 100.0
+	_ready_bar.custom_minimum_size = Vector2(0, 14)
+	_ready_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(_ready_bar)
+	_ready_hint = Label.new()
+	_ready_hint.theme_type_variation = &"CaptionLabel"
+	_ready_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ready_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_ready_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(_ready_hint)
+
+	_countdown = VBoxContainer.new()
+	_countdown.name = "Countdown"
+	_countdown.alignment = BoxContainer.ALIGNMENT_CENTER
+	_countdown.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stack.add_child(_countdown)
+	_countdown_caption = Label.new()
+	_countdown_caption.theme_type_variation = &"AccentLabel"
+	_countdown_caption.add_theme_font_size_override("font_size", 52)
+	_countdown_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_countdown_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_outline_label(_countdown_caption, 10)
+	_countdown.add_child(_countdown_caption)
+	_countdown_number = Label.new()
+	_countdown_number.name = "Number"
+	_countdown_number.theme_type_variation = &"CountdownLabel"
+	_countdown_number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_countdown_number.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_countdown_number.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_outline_label(_countdown_number, 18)
+	# Label ignores stylebox margins when it centres text, so the ink
+	# correction in _centre_ink is a real layout margin on this wrapper.
+	_countdown_box = MarginContainer.new()
+	_countdown_box.name = "NumberBox"
+	_countdown_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_countdown.add_child(_countdown_box)
+	_countdown_box.add_child(_countdown_number)
+
+
+## A dark outline so light text over the play area still reads on the light
+## background tile.
+func _outline_label(label: Label, outline: int) -> void:
+	label.add_theme_color_override("font_outline_color", TEXT_OUTLINE)
+	label.add_theme_constant_override("outline_size", outline)
+
+
+func _update_prep() -> void:
+	if _prep == null:
+		return
+	var live := _running and not _paused
+	var checking := live and _phase == Phase.READY_CHECK
+	var counting := live and (_phase == Phase.COUNTDOWN or (_phase == Phase.PLAY and _go_time > 0.0))
+	_prep.visible = checking or counting
+	_ready_card.visible = checking
+	_countdown.visible = counting
+	if checking:
+		var seen := InputManager.is_cursor_hand_tracked()
+		var key := "hand_searching"
+		if seen:
+			key = "mouse_ready" if InputManager.get_active_source() == &"mouse_keyboard" else "hand_found"
+		_ready_status.text = _t(key)
+		_ready_status.theme_type_variation = &"OkLabel" if seen else &"CaptionLabel"
+		_ready_icon.texture = load(ICONS + ("gi_checkmark.png" if seen else "bgi_hourglass.png"))
+		_ready_icon.modulate = Color("57dfd2") if seen else Color("b8c7d9")
+		_ready_gesture.text = _t("gesture")
+		_ready_hint.text = _t("starts_when_seen")
+		_ready_bar.value = clampf(_seen_for / READY_HOLD_SECONDS, 0.0, 1.0) * 100.0
+	if counting:
+		var calm := AccessibilityManager.is_reduced_motion()
+		# Scale around the ink's centre, which sits _ink_shift left of the
+		# label's own centre.
+		_countdown_number.pivot_offset = _countdown_number.size * 0.5 - Vector2(_ink_shift, 0.0)
+		if _phase == Phase.COUNTDOWN:
+			_countdown_caption.visible = true
+			_countdown_caption.text = _t("ready")
+			_countdown_number.text = str(ceili(_ready_in))
+			_countdown_number.modulate = Color.WHITE
+			# Each number lands slightly large and settles within a quarter
+			# second: enough to mark the beat, too short to distract.
+			var into := 1.0 - fposmod(_ready_in, 1.0)
+			var pop := 1.0 if calm else lerpf(1.3, 1.0, clampf(into / 0.25, 0.0, 1.0))
+			_countdown_number.scale = Vector2.ONE * pop
+		else:
+			_countdown_caption.visible = false
+			_countdown_number.text = _t("go")
+			_countdown_number.scale = Vector2.ONE
+			var fade := 1.0 if calm else clampf(_go_time / GO_SECONDS, 0.0, 1.0)
+			_countdown_number.modulate = Color(ACCENT, fade)
+		_centre_ink(_countdown_number)
+
+
+## Kenney Future gives every glyph a wide right bearing, so a label centred on
+## advance width draws its ink about 27 px left of centre at countdown size.
+## Shift the text by the measured ink bounds instead, using an asymmetric
+## margin on the label's wrapper, so the digit sits on the true centre line.
+func _centre_ink(label: Label) -> void:
+	if label.text == _ink_text:
+		return
+	_ink_text = label.text
+	_ink_shift = ink_shift(label.get_theme_font(&"font"), label.get_theme_font_size(&"font_size"), label.text)
+	_countdown_box.add_theme_constant_override(&"margin_left", roundi(maxf(0.0, _ink_shift * 2.0)))
+	_countdown_box.add_theme_constant_override(&"margin_right", roundi(maxf(0.0, -_ink_shift * 2.0)))
+
+
+## How far right the ink of [param text] must move so its visible bounds, not
+## its advance width, are centred. Negative means left.
+static func ink_shift(font: Font, font_size: int, text: String) -> float:
+	if font == null or text.is_empty():
+		return 0.0
+	var ts := TextServerManager.get_primary_interface()
+	var shaped := ts.create_shaped_text()
+	ts.shaped_text_add_string(shaped, text, font.get_rids(), font_size)
+	ts.shaped_text_shape(shaped)
+	var pen := 0.0
+	var left := INF
+	var right := -INF
+	for glyph in ts.shaped_text_get_glyphs(shaped):
+		var key := Vector2i(int(glyph["font_size"]), 0)
+		var offset: Vector2 = ts.font_get_glyph_offset(glyph["font_rid"], key, glyph["index"])
+		var ink: Vector2 = ts.font_get_glyph_size(glyph["font_rid"], key, glyph["index"])
+		if ink.x > 0.0:
+			var start: float = pen + Vector2(glyph.get("offset", Vector2.ZERO)).x + offset.x
+			left = minf(left, start)
+			right = maxf(right, start + ink.x)
+		pen += float(glyph["advance"])
+	ts.free_rid(shaped)
+	if left > right:
+		return 0.0
+	return pen * 0.5 - (left + right) * 0.5
 
 
 func _update_hud() -> void:
 	_score_label.text = _t("score") % rules.score
 	_life_label.text = _t("lives") % [rules.lives, Rules.MAX_LIVES]
-	if rules.lives < Rules.MAX_LIVES:
-		_recovery_label.text = _t("hud_recovery") % [rules.recovery_progress, Rules.RECOVERY_CUTS]
-		_recovery_bar.value = rules.recovery_progress
-		_recovery_bar.visible = true
-	else:
-		_recovery_label.text = _t("hud_full") % rules.combo
-		_recovery_bar.visible = false
-	_pause_button.text = _t("pause")
+	for index in range(_lives_row.get_child_count()):
+		var star := _lives_row.get_child(index) as TextureRect
+		star.texture = STAR if index < rules.lives else STAR_EMPTY
+		star.modulate = ACCENT if index < rules.lives else Color(1, 1, 1, 0.45)
+	_pause_button.tooltip_text = _t("pause")
+	_pause_button.text = "" if size.x < 900.0 else _t("pause")
 	_pause_button.visible = _running
 
 
@@ -636,7 +1129,7 @@ func _show_overlay(title: String, explanation: String, primary_text: String, act
 	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_overlay)
 	var shade := ColorRect.new()
-	shade.color = Color(0.02, 0.06, 0.11, 0.82)
+	shade.color = Color(0.03, 0.06, 0.11, 0.84)
 	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay.add_child(shade)
@@ -644,56 +1137,66 @@ func _show_overlay(title: String, explanation: String, primary_text: String, act
 	centre.set_anchors_preset(Control.PRESET_FULL_RECT)
 	centre.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay.add_child(centre)
-	var panel := PanelContainer.new()
+
 	var wide := size.x >= 760.0 and size.y >= 540.0
+	var large := size.x >= 1200.0 and size.y >= 800.0
 	var compact := size.y < 600.0
-	panel.custom_minimum_size = Vector2(minf(1000.0 if wide else 700.0, size.x - 32.0), 0.0)
-	panel.add_theme_stylebox_override("panel", _panel_style())
+	var panel := PanelContainer.new()
+	panel.theme_type_variation = &"Card"
+	panel.custom_minimum_size = Vector2(minf(1240.0 if large else (1000.0 if wide else 700.0), size.x - 32.0), 0.0)
 	centre.add_child(panel)
-	var margin := MarginContainer.new()
-	var padding := 16 if compact else 24
-	margin.add_theme_constant_override("margin_left", padding)
-	margin.add_theme_constant_override("margin_right", padding)
-	margin.add_theme_constant_override("margin_top", padding)
-	margin.add_theme_constant_override("margin_bottom", padding)
-	panel.add_child(margin)
+	if not large:
+		# The card's 44 px padding is right at 1080p and wasteful on a small
+		# window, so small layouts get a copy with tighter margins.
+		var box := panel.get_theme_stylebox(&"panel").duplicate() as StyleBox
+		var padding := 16.0 if compact else 26.0
+		box.content_margin_left = padding
+		box.content_margin_right = padding
+		box.content_margin_top = padding
+		box.content_margin_bottom = padding + 8.0
+		panel.add_theme_stylebox_override("panel", box)
+
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 12 if compact else 18)
-	margin.add_child(column)
-	var heading := _label(title, 30 if compact else 36, Color.WHITE)
+	column.add_theme_constant_override("separation", 28 if large else (12 if compact else 18))
+	panel.add_child(column)
+	var heading := Label.new()
+	heading.text = title
+	heading.theme_type_variation = &"HeadingLabel"
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if not large:
+		heading.add_theme_font_size_override("font_size", 28 if compact else 40)
 	column.add_child(heading)
 	var content: BoxContainer = HBoxContainer.new() if wide else VBoxContainer.new()
-	content.add_theme_constant_override("separation", 18 if compact else 28)
+	content.add_theme_constant_override("separation", 40 if large else (16 if compact else 28))
 	column.add_child(content)
-	var body := _label(explanation, 18 if compact else 22, Color("d4e3ea"))
+	var body := Label.new()
+	body.text = explanation
+	body.theme_type_variation = &"BodyLabel"
 	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if wide else HORIZONTAL_ALIGNMENT_CENTER
+	body.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not large:
+		body.add_theme_font_size_override("font_size", 19 if compact else 24)
 	content.add_child(body)
 	var actions := VBoxContainer.new()
-	actions.add_theme_constant_override("separation", 12 if compact else 18)
+	actions.add_theme_constant_override("separation", 24 if large else (10 if compact else 16))
 	if wide:
-		actions.custom_minimum_size.x = 300.0 if size.x >= 1200.0 else 220.0
+		actions.custom_minimum_size.x = 440.0 if large else 260.0
 	content.add_child(actions)
-	var main_button := _button(primary_text)
-	main_button.custom_minimum_size = Vector2(0, 140 if size.x >= 1200.0 else (88 if wide else 68))
+	var main_button := _button(primary_text, &"PrimaryButton", "gi_right.png", large, compact)
 	main_button.pressed.connect(action)
 	actions.add_child(main_button)
-	var menu_button := _button(_t("menu"))
-	menu_button.custom_minimum_size = Vector2(0, 140 if size.x >= 1200.0 else (82 if wide else 62))
-	menu_button.pressed.connect(func() -> void: SceneManager.open_menu())
-	actions.add_child(menu_button)
-	_overlay_orb = Panel.new()
-	_overlay_orb.name = "OverlayOrb"
-	_overlay_orb.size = Vector2(44.0, 44.0)
-	_overlay_orb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var orb_style := StyleBoxFlat.new()
-	orb_style.bg_color = Color("b5ffff")
-	orb_style.set_corner_radius_all(22)
-	orb_style.shadow_color = Color(0.30, 0.90, 1.0, 0.78)
-	orb_style.shadow_size = 18
-	_overlay_orb.add_theme_stylebox_override("panel", orb_style)
+	var settings_button := _button(_t("settings"), &"NavButton", "gi_gear.png", large, compact)
+	settings_button.pressed.connect(func() -> void: SceneManager.open_settings())
+	actions.add_child(settings_button)
+
+	var orb := OverlayOrb.new()
+	orb.name = "OverlayOrb"
+	orb.size = Vector2(110.0, 110.0) if large else Vector2(72.0, 72.0)
+	orb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay_orb = orb
 	_overlay.add_child(_overlay_orb)
 
 
@@ -701,20 +1204,28 @@ func _close_overlay() -> void:
 	_dwell_button = null
 	_dwell_time = 0.0
 	_overlay_orb = null
+	# Whatever sits under the hand when the screen changes waits for the hand
+	# to leave it; nothing fires on a hand that was resting.
+	_dwell_capture = true
+	_dwell_age = 0.0
 	if _overlay != null:
 		_overlay.queue_free()
 		_overlay = null
 
 
 func _update_dwell(delta: float) -> void:
+	# The cursor only moves on a TRACKED hand; an inferred hand leaves it frozen,
+	# and a frozen cursor must never finish a hold.
+	var tracked := InputManager.is_cursor_hand_tracked()
 	if _overlay_orb != null:
-		_overlay_orb.visible = InputManager.is_player_tracked()
+		_overlay_orb.visible = tracked
 		_overlay_orb.position = _hand - _overlay_orb.size * 0.5
-	if not InputManager.is_player_tracked():
+	if not tracked:
 		_set_dwell_progress(_dwell_button, 0.0)
 		_dwell_button = null
 		_dwell_time = 0.0
 		return
+	_dwell_age += delta
 	var buttons: Array[Button] = []
 	if _overlay != null:
 		_collect_buttons(_overlay, buttons)
@@ -725,25 +1236,44 @@ func _update_dwell(delta: float) -> void:
 		if button.is_visible_in_tree() and button.get_global_rect().has_point(_hand):
 			hovered = button
 			break
+	if _dwell_capture:
+		_dwell_capture = false
+		_dwell_blocked = hovered
+	if _dwell_blocked != null and hovered != _dwell_blocked:
+		_dwell_blocked = null
+	if hovered != null and (hovered == _dwell_blocked or _dwell_age < ARM_DELAY):
+		hovered = null
 	if hovered != _dwell_button:
 		_set_dwell_progress(_dwell_button, 0.0)
 		_dwell_button = hovered
 		_dwell_time = 0.0
 	elif hovered != null:
-		_dwell_time += delta
-		_set_dwell_progress(hovered, minf(_dwell_time, 1.0))
-		if _dwell_time >= 1.0:
+		if hovered == _pause_button and _hand_speed > PAUSE_MAX_SPEED:
+			_dwell_time = 0.0
+		else:
+			_dwell_time += delta
+		var duration := maxf(0.2, AccessibilityManager.get_dwell_duration())
+		_set_dwell_progress(hovered, minf(_dwell_time / duration, 1.0))
+		if _dwell_time >= duration:
 			_dwell_time = 0.0
 			_set_dwell_progress(hovered, 0.0)
+			# One activation per hold: the button waits for the hand to leave.
+			_dwell_blocked = hovered
+			_dwell_button = null
+			AudioManager.play_sfx(&"confirm")
 			hovered.pressed.emit()
 
 
 func _set_dwell_progress(button: Button, value: float) -> void:
+	if _overlay_orb != null and (button == _dwell_button or button == null):
+		(_overlay_orb as OverlayOrb).progress = value
 	if button == null or not is_instance_valid(button):
 		return
 	var bar := button.get_node_or_null("DwellProgress") as ProgressBar
 	if bar != null:
 		bar.value = value * 100.0
+		if button == _pause_button:
+			bar.visible = value > 0.0
 
 
 func _collect_buttons(parent: Node, buttons: Array[Button]) -> void:
@@ -753,55 +1283,34 @@ func _collect_buttons(parent: Node, buttons: Array[Button]) -> void:
 		_collect_buttons(child, buttons)
 
 
-func _label(value: String, font_size: int, ink: Color) -> Label:
-	var label := Label.new()
-	label.text = value
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", ink)
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return label
-
-
-func _button(value: String) -> Button:
-	var button := Button.new()
-	button.text = value
-	button.add_theme_font_size_override("font_size", 24)
-	button.add_theme_color_override("font_color", Color("132535"))
-	button.add_theme_color_override("font_hover_color", Color("132535"))
-	button.add_theme_stylebox_override("normal", _button_style(Color("9ce4dc")))
-	button.add_theme_stylebox_override("hover", _button_style(Color("fff0ad")))
-	button.add_theme_stylebox_override("pressed", _button_style(Color("f3b46c")))
-	button.focus_mode = Control.FOCUS_ALL
+func _dwell_bar() -> ProgressBar:
 	var progress := ProgressBar.new()
 	progress.name = "DwellProgress"
+	progress.theme_type_variation = &"DwellBar"
 	progress.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	progress.anchor_right = 1.0
-	progress.anchor_top = 1.0
-	progress.anchor_bottom = 1.0
-	progress.offset_top = -11.0
-	progress.offset_bottom = -3.0
+	progress.offset_left = 22.0
+	progress.offset_right = -22.0
+	progress.offset_top = -30.0
+	progress.offset_bottom = -20.0
 	progress.show_percentage = false
+	progress.max_value = 100.0
 	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	progress.add_theme_stylebox_override("background", _button_style(Color("305c68")))
-	progress.add_theme_stylebox_override("fill", _button_style(Color("e2a34b")))
-	button.add_child(progress)
+	return progress
+
+
+func _button(value: String, variation: StringName, icon_file: String, large: bool, compact: bool) -> Button:
+	var button := Button.new()
+	button.text = value
+	button.theme_type_variation = variation
+	button.icon = load(ICONS + icon_file)
+	button.expand_icon = true
+	button.focus_mode = Control.FOCUS_ALL
+	button.custom_minimum_size = Vector2(0, 150 if large else (68 if compact else 88))
+	if not large:
+		button.add_theme_font_size_override("font_size", 22 if compact else 26)
+		button.add_theme_constant_override("icon_max_width", 30 if compact else 40)
+	button.add_child(_dwell_bar())
 	return button
-
-
-func _panel_style() -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("1a3142")
-	style.border_color = Color("9ce4dc")
-	style.set_border_width_all(3)
-	style.set_corner_radius_all(18)
-	return style
-
-
-func _button_style(ink: Color) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = ink
-	style.set_corner_radius_all(12)
-	return style
 
 
 func _t(key: String) -> String:
@@ -814,6 +1323,7 @@ func _item(kind: StringName) -> String:
 
 func _on_locale_changed(_code: String) -> void:
 	_update_hud()
+	_update_prep()
 	if not _running and rules.lives <= 0:
 		_show_overlay(_t("game_over"), _t("game_over_hint") % rules.score, _t("retry"), _start_game)
 	elif _paused:
@@ -825,10 +1335,31 @@ func _on_locale_changed(_code: String) -> void:
 func _on_resized() -> void:
 	if _fx != null:
 		_fx.queue_redraw()
-	_pause_button.custom_minimum_size = Vector2(180, 84) if size.x >= 1100.0 else Vector2(130, 66)
-	_score_label.add_theme_font_size_override("font_size", 23 if size.x < 900.0 else 30)
-	_life_label.add_theme_font_size_override("font_size", 19 if size.x < 900.0 else 26)
-	_recovery_label.add_theme_font_size_override("font_size", 16 if size.x < 900.0 else 20)
+	if _score_label == null or _life_label == null:
+		return
+	var small := size.x < 900.0
+	var margin := 14.0 if small else 28.0
+	if small:
+		_score_label.add_theme_font_size_override("font_size", 28)
+	else:
+		_score_label.remove_theme_font_size_override("font_size")
+	_life_label.visible = not small
+	var star_side := 26.0 if small else 40.0
+	for star in _lives_row.get_children():
+		(star as Control).custom_minimum_size = Vector2(star_side, star_side)
+	var top_left := _hud.get_node("TopLeft") as Control
+	top_left.position = Vector2(margin, margin)
+	top_left.reset_size()
+
+	var side := Vector2(112.0, 104.0) if small else Vector2(210.0, PAUSE_SIZE)
+	_pause_button.position = Vector2(maxf(0.0, size.x - side.x - margin), margin)
+	_pause_button.size = side
+	_pause_button.add_theme_constant_override("icon_max_width", 48 if small else 72)
+	_update_hud()
+
+	if _ready_gesture != null:
+		_ready_gesture.custom_minimum_size.x = minf(980.0, size.x - 140.0)
+		_ready_hint.custom_minimum_size.x = _ready_gesture.custom_minimum_size.x
 	if _overlay != null:
 		_on_locale_changed(LocalizationManager.get_locale())
 	queue_redraw()

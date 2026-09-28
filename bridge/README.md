@@ -14,13 +14,92 @@ All three link one file, `Shared/BridgeCore.cs`. It holds the packet types, the
 JSON writer, the eleven joint names, the UDP sender, and the body-lock rule. No
 project has a private copy, so the wire format cannot drift between them.
 
+## The game starts the bridge
+
+You no longer start a bridge by hand. At startup the game launches one, reads
+its output, and restarts it with a growing delay (1, 2, 4, 8, then 15 s) when it
+exits or stops sending. On quit it stops the bridge. `docs/PROTOCOL.md` covers
+the rules under "Process lifecycle".
+
+### Which bridge runs
+
+The variant setting picks the bridge. `auto` is the default. It launches the v2
+bridge, and when that exits before sending anything, as it does with no sensor
+attached, the next attempt uses the v1 bridge. `v2`, `v1`, and `sim` always run
+that one bridge.
+
+The game looks for the executable in these places, in order:
+
+- Running from the editor or with the editor binary: the dotnet build output,
+  `bridge/<Name>/bin/Release/<framework>/<Name>.exe`, then the `Debug` folder,
+  then `bridge/<Name>/<Name>.exe` under the project. `<framework>` is `net48`
+  for the sensor bridges and `net7.0` for SimBridge. Build the bridge in Release
+  once and the game finds it.
+- Exported game: `bridge/<Name>/<Name>.exe` next to the game executable, then
+  `bridge/<Name>.exe`, then `<Name>.exe` in the game folder. Copy each bridge's
+  whole `bin/Release/<framework>` folder to `bridge/<Name>/` beside the game.
+  SimBridge also needs the .NET 7 runtime, or a self-contained publish.
+
+To use another executable, set `exe_path` in the `[bridge]` section of
+`user://bridge.cfg`, or pass `--bridge-path=<file>` after `--` on the game's
+command line. A relative path resolves against the game folder, or the project
+folder in the editor. A missing override is reported as an error; the game does
+not fall back to a default.
+
+### Command line and settings
+
+These game arguments go after `--`:
+
+| Argument | Effect |
+| --- | --- |
+| `--no-bridge` | Do not launch a bridge this run. Mouse and keyboard play. |
+| `--bridge` | Launch even in a headless run, where the supervisor is off by default. |
+| `--bridge-variant=<auto, v2, v1, sim>` | Pick the bridge for this run. |
+| `--bridge-path=<file>` | Use this executable for this run. |
+| `--bridge-verbose` | Pass `--verbose` to the bridge for this run. |
+
+The debug overlay saves its choices to `user://bridge.cfg`: `autostart`,
+`auto_restart`, `variant`, `mask_size`, `verbose`, `exe_path`, and
+`extra_args`. `extra_args` is appended to the bridge command line, for example
+`--motion sweep` for SimBridge. Set `autostart` to false for a machine that is
+only played with the mouse.
+
+### Debug controls
+
+Press F1 to open the debug overlay. The right-hand panel shows the bridge state
+(running, starting, probing, stopping, stalled, crashed, external, stopped, or
+disabled), the PID, uptime, restart count, the last error, packets per second,
+and the last ten lines the bridge printed. While the overlay is open these keys
+work, and the panel has a button for each:
+
+| Key | Action |
+| --- | --- |
+| F3 | Start the bridge |
+| F4 | Stop the bridge. It stays stopped until you start it. |
+| F5 | Restart the bridge |
+| F6 | Toggle auto-restart after a crash or stall |
+| F7 | Cycle the variant: auto, v2, v1, sim. Restarts a running bridge. |
+| F8 | Cycle the Kinect mask size: 64x53, 48x40, 32x27. Restarts a running v1 or v2 bridge. |
+| F9 | Toggle the bridge's `--verbose` stats lines |
+| F10 | Toggle launching at startup |
+
+### Running a bridge yourself
+
+You can still start a bridge from a terminal, for example to try SimBridge
+motions. Start it before the game, or at any time while the game's bridge is
+stopped with F4. When the game finds datagrams already arriving at startup, it
+adopts that bridge and leaves it alone. It launches its own only after the
+adopted bridge has been silent for 3 s.
+
 ## Run SimBridge during development
 
 `SimBridge` has no Kinect dependency. It synthesises a seated skeleton and sends
 it over the real protocol, so adapter switching, device compensation, and the
 gesture detectors all get exercised with no sensor present.
 
-Start the game first, then the bridge:
+The quickest route is to let the game run it: pass `-- --bridge-variant=sim`,
+or press F7 in the overlay until the variant reads `sim`. To run it yourself
+with a specific motion, start it before the game:
 
 ```
 dotnet run --project bridge/SimBridge
@@ -77,6 +156,9 @@ stay under it on purpose, so one detector can be tested at a time.
   for 6 s out of every 15. Use it to confirm the body lock holds.
 - `--duration <s>` stops after a fixed time through the same shutdown path
   Ctrl+C uses. Scripts use this; people do not need it.
+- `--verbose`, `--parent-pid <n>`, and `--stdin-control` work on all three
+  bridges. The game passes them when it launches a bridge. `--verbose` prints
+  one stats line per second, which is also useful by hand.
 
 ## Build the two sensor bridges
 
@@ -99,6 +181,21 @@ player who moves slowly and not very far. Add `--near` for a Kinect for Windows
 sensor to work from about 0.4 m instead of 0.8 m. An Xbox 360 sensor cannot do
 near mode and the bridge says so instead of throwing.
 
+The v1 bridge reads skeleton and 640x480 depth frames together through the SDK
+1.8 `AllFramesReady` event. The low three bits of each depth pixel hold the
+player index, which is the skeleton array slot plus one. From that pair the
+bridge sends the same silhouette packets as the v2 bridge for the locked
+player, with the same `--mask-size` choices, timestamp, and body id. It also
+refines fully tracked hand joints from that player's nearby depth pixels
+through the SDK `CoordinateMapper`, with the same bounds as v2, and keeps the
+smoothed SDK joint whenever the depth data is sparse or disagrees. Body ids are
+small counters, as on v2, rather than raw SDK tracking ids.
+
+Without the SDK installed you can still compile the project against a copy of
+the 1.8 `Microsoft.Kinect.dll`. Put it under `<dir>\Assemblies\` and pass
+`-p:KINECTSDK10_DIR=<dir>\`. Running the bridge still needs the SDK 1.8
+runtime.
+
 ### Kinect v2
 
 Install Kinect for Windows SDK 2.0 from the Microsoft Download Center, search
@@ -110,6 +207,17 @@ port and the KinectMonitor service.
 ```
 dotnet build bridge/KinectV2Bridge -c Release
 ```
+
+The v2 bridge reads synchronized body, BodyIndex, and depth frames through a
+`MultiSourceFrameReader`. It sends a BodyIndex silhouette for the locked player and uses nearby depth pixels from
+that player's body slot to refine fully tracked hand joints. Sparse or
+inconsistent depth data leaves the SDK hand joint unchanged. Silhouette packets
+include their width and height and use the same timestamp as the paired body
+packet.
+
+On either Kinect bridge, use `--mask-size 48x40` or `--mask-size 32x27` when
+lower mask bandwidth is preferable to silhouette detail. The default is `64x53`. Every choice fits the
+protocol's 1,200-byte UDP packet limit.
 
 ## Install one SDK at a time
 
@@ -158,6 +266,13 @@ feature creeping into `Shared/BridgeCore.cs` on machines without the SDKs.
 machine. Packets were captured off the wire by a UDP listener and validated
 field by field.
 
+Supervision was checked with SimBridge only: launch, a `taskkill /F` restart,
+clean stop over stdin, a hard kill of the game, and adoption of a bridge started
+by hand. `tests/smoke_bridge_supervisor.gd` repeats the first three. The
+supervisor flags were added to the two sensor bridges on a machine without the
+Kinect SDKs, so their builds with those flags still need confirming on a machine
+that has them.
+
 Both sensor bridges compile in Release mode against the installed Kinect SDK
 assemblies on this development machine. The v2 project reads the SDK's
 `Assemblies\Microsoft.Kinect.dll` path. A connected Kinect v1 or v2 sensor has
@@ -174,6 +289,9 @@ Hardware checks still needed:
   small range of movement. The jitter radius is 2 cm, chosen to sit below the
   smallest gesture a 10 cm-reach player can make. Only a person can confirm
   that.
+- Whether SDK 1.8 fills the depth player index in seated mode, so v1
+  silhouettes and hand refinement work for a seated player, and whether the
+  refined v1 hand feels steadier than the smoothed SDK joint alone.
 - Unplugging the sensor mid-session, and starting with no sensor attached. Both
   paths are written to exit with `bye` and a stderr message. Neither has run.
 - Which body the lock picks when several people are visible, on real skeleton

@@ -8,6 +8,11 @@
 ## the way out. InputManager runs the actual hold, which means the tile inherits
 ## the player's own dwell duration and the same drift tolerance as gameplay
 ## without reimplementing any of it.
+##
+## A tile is born disarmed. It only accepts a hold once the cursor has been
+## seen outside it and it has existed for ARM_DELAY. Without that, a new page
+## or picker that appears under a resting hand would fire the tile beneath it
+## the moment it is built, and one hold would turn into two choices.
 class_name DwellTile
 extends PanelContainer
 
@@ -19,64 +24,125 @@ signal focus_changed(focused: bool)
 const MINIMUM_SIDE: float = 280.0
 
 ## Extra forgiveness around the edge. A hand that is a few pixels outside a
-## target the player is clearly aiming at should still count.
+## target the player is clearly aiming at should still count. Neighbouring
+## tiles can overlap inside this margin; the claim in _step is sticky, so the
+## tile that already owns the cursor keeps it until the hand leaves it.
 const EDGE_FORGIVENESS: float = 24.0
 
-const COLOUR_FILL := Color("12313d")
-const COLOUR_BORDER := Color("54808a")
-const COLOUR_BORDER_FOCUSED := Color("ffca6d")
+## Seconds a freshly built tile ignores the cursor, even one that arrives from
+## outside. Covers a hand sweeping across a screen the moment it appears.
+const ARM_DELAY: float = 0.35
+
+const FLASH_TIME: float = 0.22
+
+enum Kind { SETTING, NAV, PRIMARY, CHOICE }
+
+const _VARIATIONS := {
+	Kind.SETTING: &"TileSetting",
+	Kind.NAV: &"TileNav",
+	Kind.PRIMARY: &"TilePrimary",
+	Kind.CHOICE: &"TileChoice",
+}
+
+const CHECK_ICON := preload("res://assets/ui/theme/icons/gi_checkmark.png")
 
 @export var target_id: StringName = &""
 @export var enabled: bool = true
+@export var kind: Kind = Kind.SETTING:
+	set(value):
+		kind = value
+		theme_type_variation = _VARIATIONS[kind]
+
+## The current value of a picker. Drawn as a steady border and a check badge,
+## so it never depends on colour alone.
+var selected: bool = false:
+	set(value):
+		selected = value
+		queue_redraw()
 
 var _focused: bool = false
-## Set when a hold completes, cleared when the hand leaves. Without it a hand
-## resting on a tile would fire it over and over, and a value tile would race
-## through its options faster than anyone could read them.
-var _spent: bool = false
+## False until the cursor has been outside the tile, and again after every
+## activation until the hand leaves. A hand resting on a tile that already
+## fired cannot fire it again, and a value tile cannot race through options.
+var _armed: bool = false
+var _seen_outside: bool = false
+var _age: float = 0.0
+var _charge: float = 0.0
+var _flash: float = 0.0
 
-var _style_idle: StyleBoxFlat
-var _style_focused: StyleBoxFlat
+## Live tiles by target id, so a tile can tell whether the current cursor owner
+## is a neighbour that still has the hand.
+static var _live: Dictionary = {}
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	theme_type_variation = _VARIATIONS[kind]
 	custom_minimum_size = Vector2(
 		maxf(custom_minimum_size.x, MINIMUM_SIDE),
 		maxf(custom_minimum_size.y, MINIMUM_SIDE)
 	)
-
-	_build_styles()
-	_apply_style()
-
 	InputManager.dwell_completed.connect(_on_dwell_completed)
+	InputManager.dwell_progress_changed.connect(_on_dwell_progress)
+	InputManager.dwell_cancelled.connect(_on_dwell_cancelled)
 	set_process(true)
+
+
+func _enter_tree() -> void:
+	if not String(target_id).is_empty():
+		_live[target_id] = self
 
 
 func _exit_tree() -> void:
 	_release()
+	if _live.get(target_id) == self:
+		_live.erase(target_id)
 
 
-func _process(_delta: float) -> void:
-	var inside := enabled and is_visible_in_tree() and contains_cursor()
+func _process(delta: float) -> void:
+	_step(enabled and is_visible_in_tree() and contains_cursor(), delta)
+
+
+## One frame of the tile's state machine, split out so tests can drive it
+## without a real hand.
+func _step(inside: bool, delta: float) -> void:
+	_age += delta
+	if _flash > 0.0:
+		_flash = maxf(0.0, _flash - delta)
+		queue_redraw()
 
 	if inside != _focused:
 		_focused = inside
-		_apply_style()
+		queue_redraw()
 		focus_changed.emit(_focused)
 
 	if not inside:
-		_spent = false
+		_seen_outside = true
+		_set_charge(0.0)
 		_release()
+		if _age >= ARM_DELAY:
+			_armed = true
 		return
 
-	if _spent:
-		# Still resting on a tile that already fired. Do not re-arm until the
-		# hand has actually moved away.
+	if not _armed and _seen_outside and _age >= ARM_DELAY:
+		_armed = true
+
+	if not _armed:
 		return
 
-	if InputManager.get_cursor_owner() != target_id:
-		InputManager.set_cursor_owner(target_id)
+	var owner := InputManager.get_cursor_owner()
+	if owner == target_id:
+		return
+	# Sticky claim. In the strip where two tiles' forgiveness margins overlap,
+	# the tile that already has the hand keeps it; the neighbour waits until
+	# that tile loses focus and lets go.
+	var holder = _live.get(owner)
+	if holder != null and holder != self and is_instance_valid(holder) \
+			and not holder.is_queued_for_deletion() and holder.is_focused():
+		return
+	_live[target_id] = self
+	InputManager.set_cursor_owner(target_id)
 
 
 ## Screen-space hit test against the live cursor. Deliberately a rectangle
@@ -97,6 +163,10 @@ func is_focused() -> bool:
 	return _focused
 
 
+func is_armed() -> bool:
+	return _armed
+
+
 func set_enabled(value: bool) -> void:
 	enabled = value
 	if not enabled:
@@ -108,33 +178,63 @@ func _release() -> void:
 		InputManager.set_cursor_owner(&"")
 
 
+func _on_dwell_progress(progress_id: StringName, progress: float) -> void:
+	if progress_id == target_id and _armed:
+		_set_charge(progress)
+
+
+func _on_dwell_cancelled(cancelled_id: StringName) -> void:
+	if cancelled_id == target_id:
+		_set_charge(0.0)
+
+
 func _on_dwell_completed(completed_id: StringName) -> void:
-	if completed_id != target_id or not enabled or _spent:
+	if completed_id != target_id or not enabled or not _armed:
 		return
-	_spent = true
+	_armed = false
+	# The hand has to leave before this tile can fire again.
+	_seen_outside = false
+	_set_charge(0.0)
 	_release()
+	if not AccessibilityManager.is_reduced_motion():
+		_flash = FLASH_TIME
+	queue_redraw()
 	AudioManager.play_sfx(&"confirm")
 	activated.emit()
 
 
-## Focus reads as a thicker, brighter frame rather than a colour swap or a
-## pulse. Thickness survives colour blindness, and nothing here animates, so
-## reduced motion needs no special case.
-func _build_styles() -> void:
-	_style_idle = StyleBoxFlat.new()
-	_style_idle.bg_color = COLOUR_FILL
-	_style_idle.border_color = COLOUR_BORDER
-	_style_idle.set_border_width_all(2)
-	_style_idle.set_corner_radius_all(14)
-	_style_idle.set_content_margin_all(30)
-
-	_style_focused = StyleBoxFlat.new()
-	_style_focused.bg_color = COLOUR_FILL
-	_style_focused.border_color = COLOUR_BORDER_FOCUSED
-	_style_focused.set_border_width_all(7)
-	_style_focused.set_corner_radius_all(14)
-	_style_focused.set_content_margin_all(25)
+func _set_charge(value: float) -> void:
+	if not is_equal_approx(value, _charge):
+		_charge = value
+		queue_redraw()
 
 
-func _apply_style() -> void:
-	add_theme_stylebox_override("panel", _style_focused if _focused else _style_idle)
+## State layers on top of the themed panel. Focus is a thick yellow ring, the
+## hold is a bar filling along the bottom lip, and a tile that is waiting for
+## the hand to leave shows a thin grey ring instead, so the player can see why
+## holding does nothing.
+func _draw() -> void:
+	var rect := Rect2(Vector2.ZERO, size)
+	if selected:
+		draw_style_box(get_theme_stylebox(&"selected"), rect)
+	if _focused:
+		var ring := get_theme_stylebox(&"focus" if _armed else &"waiting")
+		draw_style_box(ring, rect)
+
+	if _charge > 0.0:
+		var inset := 30.0
+		var track := Rect2(inset, size.y - 40.0, size.x - inset * 2.0, 12.0)
+		draw_rect(track, get_theme_color(&"charge_track"))
+		var fill := track
+		fill.size.x = track.size.x * clampf(_charge, 0.0, 1.0)
+		draw_rect(fill, get_theme_color(&"charge"))
+
+	if selected:
+		var centre := Vector2(size.x - 40.0, 40.0)
+		draw_circle(centre, 30.0, get_theme_color(&"charge"))
+		var icon_rect := Rect2(centre - Vector2(20, 20), Vector2(40, 40))
+		draw_texture_rect(CHECK_ICON, icon_rect, false, Color("14213a"))
+
+	if _flash > 0.0:
+		var glow := Color(1, 1, 1, 0.35 * _flash / FLASH_TIME)
+		draw_rect(rect.grow(-8.0), glow)

@@ -6,6 +6,11 @@
 class_name AccessibilityProfile
 extends Resource
 
+## How many hand trail looks and playfield backgrounds exist. Saved values
+## outside these ranges fall back to the first option.
+const TRAIL_STYLE_COUNT: int = 4
+const BACKGROUND_COUNT: int = 3
+
 @export var preferred_hand: int = GenericJoint.Id.HAND_RIGHT
 ## Use whichever hand is better tracked rather than insisting on one arm.
 @export var auto_hand: bool = true
@@ -25,6 +30,11 @@ extends Resource
 @export var reduced_motion: bool = false
 @export var voice_instructions: bool = true
 @export var timers_enabled: bool = false
+## Colour of the comet trail behind each hand: 0 blue, 1 orange, 2 green,
+## 3 purple. Purely visual, so older saves without it get blue.
+@export var trail_style: int = 0
+## Tiled playfield background: 0 dark green, 1 mid green, 2 light green.
+@export var background_style: int = 0
 
 
 func duplicate_profile() -> AccessibilityProfile:

@@ -3,8 +3,8 @@
 ##
 ## All of the settings live in [AccessibilityUI]; this host exists so the
 ## panel is a scene the player can enter and leave rather than a widget some
-## other scene has to remember to instance. Closed goes back to the main
-## menu, which is the only door in.
+## other scene has to remember to instance. Closed goes back to Energy
+## Slice, which is the only door in.
 class_name SettingsHost
 extends Control
 
@@ -19,4 +19,4 @@ func _ready() -> void:
 
 
 func _on_panel_closed() -> void:
-	SceneManager.open_menu()
+	SceneManager.open_energy_slice()

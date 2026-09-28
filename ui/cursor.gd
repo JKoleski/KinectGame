@@ -50,8 +50,8 @@ func _ready() -> void:
 	_hint = get_node_or_null(hint_path) as Control
 	_hint_label = get_node_or_null(hint_label_path) as Label
 
-	if _hint_label != null and not hint_key.is_empty():
-		_hint_label.text = LocalizationManager.text(hint_key)
+	_apply_hint_text()
+	LocalizationManager.locale_changed.connect(_on_locale_changed)
 	if _hint != null:
 		_hint.visible = false
 		_hint.modulate.a = 0.0
@@ -60,27 +60,38 @@ func _ready() -> void:
 	set_process(true)
 
 
+func _apply_hint_text() -> void:
+	if _hint_label != null and not hint_key.is_empty():
+		_hint_label.text = LocalizationManager.text(hint_key)
+
+
+func _on_locale_changed(_locale: String) -> void:
+	_apply_hint_text()
+
+
 func _process(delta: float) -> void:
-	# The same projection every target uses. A target's world origin is
-	# unprojected to this space with Camera3D.unproject_position, so the point
-	# under the drawn hand and the point a DwellTarget tests against are one
-	# number, not two that have to be kept in step.
-	var point := Interactable.normalized_to_screen(
-		get_viewport(), InputManager.get_normalized_hand_position()
+	# The same projection every dwell tile uses, so the point under the drawn
+	# hand and the point a tile tests against are one number.
+	var point := to_screen(
+		InputManager.get_normalized_hand_position(), get_viewport().get_visible_rect().size
 	)
 
+	# The art is kept fully on screen; the aim mark stays on the true point.
+	# Without this the hand is cut in half at the edges of the view, exactly
+	# where a player with limited reach spends a lot of time.
+	var drawn := _clamp_art(point)
 	if _hand != null:
-		_hand.position = point
+		_hand.position = drawn
+		var aim := _hand.get_node_or_null(^"Aim") as Node2D
+		if aim != null and not is_zero_approx(_hand.scale.x) and not is_zero_approx(_hand.scale.y):
+			aim.position = (point - drawn) / _hand.scale
 	if _ring != null:
-		_ring.position = point
+		_ring.position = drawn
 
 	_update_presence(delta)
 
 
-## Normalized 0..1 to a point in the viewport, given a size rather than a
-## viewport. The same maths as [method Interactable.normalized_to_screen], which
-## is the one the world layer uses; this form exists for callers that have a
-## size in hand and no viewport, and for tests.
+## Normalized 0..1 to a point in a viewport of the given size.
 ##
 ## Body-relative up is positive and screen y grows downward, so the vertical
 ## axis flips here and nowhere else.
@@ -99,6 +110,17 @@ static func to_normalized(point: Vector2, viewport_size: Vector2) -> Vector2:
 	return Vector2(
 		clampf(point.x / viewport_size.x, 0.0, 1.0),
 		clampf(1.0 - point.y / viewport_size.y, 0.0, 1.0)
+	)
+
+
+func _clamp_art(point: Vector2) -> Vector2:
+	if _hand == null or _hand.texture == null:
+		return point
+	var half := _hand.texture.get_size() * _hand.scale.abs() * 0.5
+	var view := _viewport_size()
+	return Vector2(
+		clampf(point.x, half.x, maxf(half.x, view.x - half.x)),
+		clampf(point.y, half.y, maxf(half.y, view.y - half.y))
 	)
 
 

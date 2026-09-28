@@ -177,12 +177,13 @@ namespace KinectBridge.Sim
             // --- run --------------------------------------------------------
 
             ShutdownGuard shutdown = new ShutdownGuard();
-            shutdown.Install();
+            shutdown.Install(opts);
 
             BridgeSender sender;
             try
             {
                 sender = new BridgeSender(opts.Host, opts.Port, hello);
+                sender.Verbose = opts.Verbose;
             }
             catch (Exception ex)
             {
@@ -600,6 +601,9 @@ namespace KinectBridge.Sim
   --duration <s>    Stop after this many seconds, the same clean shutdown
                     Ctrl+C performs (bye is sent). 0 means run until Ctrl+C.
   --quiet           No status lines on stderr.
+  --verbose         One stats line per second on stderr.
+  --parent-pid <n>  Stop cleanly once process n exits.
+  --stdin-control   Stop cleanly on a ""stop"" line or closed stdin.
   --help            This text.
 
 Examples

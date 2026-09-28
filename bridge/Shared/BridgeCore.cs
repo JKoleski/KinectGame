@@ -18,6 +18,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -160,6 +161,7 @@ namespace KinectBridge
         public float MinDist;
         public float MaxDist;
         public bool Seated = true;
+        public bool Silhouette;
 
         public const string DevV1 = "kinect_v1";
         public const string DevV2 = "kinect_v2";
@@ -267,6 +269,7 @@ namespace KinectBridge
             sb.Append(",\"min_dist\":").Append(Num(h.MinDist));
             sb.Append(",\"max_dist\":").Append(Num(h.MaxDist));
             sb.Append(",\"seated\":").Append(h.Seated ? "true" : "false");
+            if (h.Silhouette) sb.Append(",\"silhouette\":true");
             sb.Append('}');
             return sb.ToString();
         }
@@ -300,6 +303,18 @@ namespace KinectBridge
                 sb.Append('}');
             }
             sb.Append('}');
+            return sb.ToString();
+        }
+
+        /// <summary>Optional depth-camera foreground mask (Kinect v1 and v2).</summary>
+        public static string Silhouette(long ts, int bid, int width, int height, byte[] bits)
+        {
+            StringBuilder sb = new StringBuilder(660);
+            sb.Append("{\"t\":\"silhouette\",\"ts\":").Append(ts.ToString(Inv));
+            sb.Append(",\"bid\":").Append(bid.ToString(Inv));
+            sb.Append(",\"w\":").Append(width.ToString(Inv));
+            sb.Append(",\"h\":").Append(height.ToString(Inv));
+            sb.Append(",\"bits\":\"").Append(Convert.ToBase64String(bits)).Append("\"}");
             return sb.ToString();
         }
 
@@ -368,6 +383,174 @@ namespace KinectBridge
             if (string.CompareOrdinal(json, i, "true", 0, 4) == 0) { value = true; return true; }
             if (string.CompareOrdinal(json, i, "false", 0, 5) == 0) { value = false; return true; }
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Body-index image reduction. The constants and short overloads describe
+    /// the Kinect v2 512x424 BodyIndexFrame; the Kinect v1 bridge passes its
+    /// own depth resolution. Kept free of SDK types so the
+    /// binary wire contract can be checked without a connected sensor.
+    /// </summary>
+    public static class BodyIndexMask
+    {
+        public const int SourceWidth = 512;
+        public const int SourceHeight = 424;
+        public const int Width = 64;
+        public const int Height = 53;
+        public const int ByteCount = (Width * Height + 7) / 8;
+
+        /// <summary>Only these sizes are exposed: each fits one UDP datagram.</summary>
+        public static bool TrySize(string value, out int width, out int height)
+        {
+            width = Width;
+            height = Height;
+            if (value == "64x53") return true;
+            if (value == "48x40") { width = 48; height = 40; return true; }
+            if (value == "32x27") { width = 32; height = 27; return true; }
+            return false;
+        }
+
+        public static int PackedByteCount(int width, int height)
+        {
+            return (width * height + 7) / 8;
+        }
+
+        public static void Downsample(byte[] source, byte[] labels, int[] counts)
+        {
+            Downsample(source, labels, counts, Width, Height);
+        }
+
+        public static void Downsample(byte[] source, byte[] labels, int[] counts,
+            int width, int height)
+        {
+            Downsample(source, SourceWidth, SourceHeight, labels, counts, width, height);
+        }
+
+        /// <summary>
+        /// Any source resolution. Labels 0..5 name a body slot and every other
+        /// value means no body, which is the v2 BodyIndexFrame convention. The
+        /// Kinect v1 bridge converts its depth player index (0 none, 1..6 slot
+        /// plus one) to this convention before calling.
+        /// </summary>
+        public static void Downsample(byte[] source, int sourceWidth, int sourceHeight,
+            byte[] labels, int[] counts, int width, int height)
+        {
+            if (source == null || sourceWidth < 1 || sourceHeight < 1 ||
+                source.Length != sourceWidth * sourceHeight ||
+                labels == null || labels.Length != width * height ||
+                width < 1 || height < 1 || width > sourceWidth || height > sourceHeight ||
+                counts == null || counts.Length < 6)
+                throw new ArgumentException("Invalid body-index mask buffers.");
+
+            for (int y = 0; y < height; y++)
+            {
+                int top = y * sourceHeight / height;
+                int bottom = (y + 1) * sourceHeight / height;
+                for (int x = 0; x < width; x++)
+                {
+                    Array.Clear(counts, 0, 6);
+                    int left = x * sourceWidth / width;
+                    int right = (x + 1) * sourceWidth / width;
+                    for (int sy = top; sy < bottom; sy++)
+                    {
+                        int offset = sy * sourceWidth;
+                        for (int sx = left; sx < right; sx++)
+                        {
+                            byte label = source[offset + sx];
+                            if (label < 6) counts[label]++;
+                        }
+                    }
+                    int best = 255;
+                    int bestCount = 0;
+                    for (int i = 0; i < 6; i++)
+                    {
+                        if (counts[i] <= bestCount) continue;
+                        best = i;
+                        bestCount = counts[i];
+                    }
+                    labels[y * width + x] = (byte)best;
+                }
+            }
+        }
+
+        /// <summary>Row-major, least-significant bit first.</summary>
+        public static void Pack(byte[] labels, int slot, byte[] bits)
+        {
+            Pack(labels, slot, bits, Width, Height);
+        }
+
+        public static void Pack(byte[] labels, int slot, byte[] bits, int width, int height)
+        {
+            if (labels == null || labels.Length != width * height ||
+                bits == null || bits.Length != PackedByteCount(width, height) || slot < 0 || slot >= 6)
+                throw new ArgumentException("Invalid silhouette packing buffers or slot.");
+
+            Array.Clear(bits, 0, bits.Length);
+            for (int i = 0; i < labels.Length; i++)
+                if (labels[i] == slot) bits[i >> 3] |= (byte)(1 << (i & 7));
+        }
+    }
+
+    /// <summary>Bounded hand neighborhood search in a synchronized depth/body-index pair.</summary>
+    public static class HandDepthCentroid
+    {
+        public static bool TryFind(ushort[] depth, byte[] bodyIndex, int slot,
+            float seedX, float seedY, float expectedDepthMm,
+            out float x, out float y, out ushort depthMm)
+        {
+            return TryFind(depth, bodyIndex, BodyIndexMask.SourceWidth, BodyIndexMask.SourceHeight,
+                500, 4500, slot, seedX, seedY, expectedDepthMm, out x, out y, out depthMm);
+        }
+
+        /// <summary>
+        /// Any depth resolution and usable range. bodyIndex uses the v2 label
+        /// convention described on <see cref="BodyIndexMask"/>.
+        /// </summary>
+        public static bool TryFind(ushort[] depth, byte[] bodyIndex, int sourceWidth, int sourceHeight,
+            int minDepthMm, int maxDepthMm, int slot,
+            float seedX, float seedY, float expectedDepthMm,
+            out float x, out float y, out ushort depthMm)
+        {
+            x = y = 0f;
+            depthMm = 0;
+            if (depth == null || bodyIndex == null || sourceWidth < 25 || sourceHeight < 25 ||
+                depth.Length != sourceWidth * sourceHeight ||
+                bodyIndex.Length != depth.Length || slot < 0 || slot >= 6 ||
+                float.IsNaN(seedX) || float.IsInfinity(seedX) ||
+                float.IsNaN(seedY) || float.IsInfinity(seedY) ||
+                float.IsNaN(expectedDepthMm) || float.IsInfinity(expectedDepthMm) ||
+                expectedDepthMm < minDepthMm || expectedDepthMm > maxDepthMm)
+                return false;
+
+            int cx = (int)Math.Round(seedX);
+            int cy = (int)Math.Round(seedY);
+            if (cx < 12 || cy < 12 || cx >= sourceWidth - 12 ||
+                cy >= sourceHeight - 12) return false;
+
+            // A small circular neighborhood limits pull from the torso and arm.
+            // Require the same body slot and depth close to the tracked hand.
+            int count = 0;
+            long sumX = 0, sumY = 0, sumDepth = 0;
+            for (int dy = -10; dy <= 10; dy++)
+                for (int dx = -10; dx <= 10; dx++)
+                {
+                    if (dx * dx + dy * dy > 100) continue;
+                    int px = cx + dx, py = cy + dy;
+                    int i = py * sourceWidth + px;
+                    ushort mm = depth[i];
+                    if (bodyIndex[i] != slot || mm < minDepthMm || mm > maxDepthMm ||
+                        Math.Abs(mm - expectedDepthMm) > 120f) continue;
+                    count++;
+                    sumX += px;
+                    sumY += py;
+                    sumDepth += mm;
+                }
+            if (count < 8) return false;
+            x = (float)sumX / count;
+            y = (float)sumY / count;
+            depthMm = (ushort)(sumDepth / count);
+            return true;
         }
     }
 
@@ -611,9 +794,7 @@ namespace KinectBridge
 
             if (bytes.Length >= MaxDatagramBytes)
             {
-                // The schema is fixed at eleven joints, so this is unreachable
-                // short of a protocol change. Say so loudly once rather than
-                // quietly emit something the game may not reassemble.
+                // Keep every packet below the protocol's UDP size limit.
                 if (!_oversizeWarned)
                 {
                     _oversizeWarned = true;
@@ -640,7 +821,48 @@ namespace KinectBridge
 
         public void SendHello() { SendRaw(_helloJson); }
 
-        public void SendBody(BodyFrame frame) { SendRaw(Json.Body(frame)); }
+        public void SendBody(BodyFrame frame)
+        {
+            SendRaw(Json.Body(frame));
+            if (Verbose) CountBody(frame);
+        }
+
+        public void SendSilhouette(long ts, int bid, int width, int height, byte[] bits)
+        {
+            SendRaw(Json.Silhouette(ts, bid, width, height, bits));
+            if (Verbose) _statMasks++;
+        }
+
+        /// <summary>
+        /// --verbose: one stats line per second on stderr, so a supervisor or a
+        /// person watching the console can see the stream is alive and whether
+        /// anyone is tracked without a packet capture.
+        /// </summary>
+        public bool Verbose;
+
+        private readonly Stopwatch _statClock = Stopwatch.StartNew();
+        private long _statStartMs;
+        private int _statBodies;
+        private int _statTracked;
+        private int _statMasks;
+
+        private void CountBody(BodyFrame frame)
+        {
+            _statBodies++;
+            if (frame.Tracked) _statTracked++;
+            long now = _statClock.ElapsedMilliseconds;
+            long span = now - _statStartMs;
+            if (span < 1000) return;
+            double seconds = span / 1000.0;
+            Console.Error.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                "bridge: {0:0.0} body/s ({1:0.0} tracked), {2:0.0} mask/s, bid={3}, {4} datagrams total",
+                _statBodies / seconds, _statTracked / seconds, _statMasks / seconds,
+                frame.Bid, PacketsSent));
+            _statStartMs = now;
+            _statBodies = 0;
+            _statTracked = 0;
+            _statMasks = 0;
+        }
 
         /// <summary>Idempotent, because Ctrl+C and process exit both call it.</summary>
         public void SendBye()
@@ -672,6 +894,21 @@ namespace KinectBridge
         public string Host = "127.0.0.1";
         public int Port = 27015;
         public bool ShowHelp;
+
+        /// <summary>--verbose: per-second stats lines on stderr.</summary>
+        public bool Verbose;
+
+        /// <summary>
+        /// --parent-pid: exit cleanly (with bye) once this process is gone. The
+        /// game passes its own PID so a crashed game never leaves an orphan.
+        /// </summary>
+        public int ParentPid;
+
+        /// <summary>
+        /// --stdin-control: a "stop" line or end of input on stdin requests a
+        /// clean shutdown. The game uses this when it owns the bridge's pipes.
+        /// </summary>
+        public bool StdinControl;
         public readonly Dictionary<string, string> Extra = new Dictionary<string, string>(StringComparer.Ordinal);
 
         /// <summary>
@@ -719,6 +956,10 @@ namespace KinectBridge
                     hadEquals = true;
                 }
 
+                // Supervisor flags are common to every bridge.
+                if (!hadEquals && name == "verbose") { options.Verbose = true; continue; }
+                if (!hadEquals && name == "stdin-control") { options.StdinControl = true; continue; }
+
                 // A declared boolean flag never consumes the next token.
                 if (!hadEquals && knownBoolFlags != null && knownBoolFlags.Contains(name))
                 {
@@ -738,6 +979,18 @@ namespace KinectBridge
                 }
 
                 if (name == "host") { options.Host = value; continue; }
+
+                if (name == "parent-pid")
+                {
+                    int pid;
+                    if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out pid) || pid < 1)
+                    {
+                        Console.Error.WriteLine("bridge: --parent-pid must be a positive process id, got '" + value + "'.");
+                        return false;
+                    }
+                    options.ParentPid = pid;
+                    continue;
+                }
 
                 if (name == "port")
                 {
@@ -822,6 +1075,87 @@ namespace KinectBridge
                 Request();
                 _stopped.Wait(500);
             };
+        }
+
+        /// <summary>
+        /// Install plus the supervisor watchers requested on the command line:
+        /// --parent-pid and --stdin-control. Both end in the same Request() as
+        /// Ctrl+C, so a supervised stop still sends bye.
+        /// </summary>
+        public void Install(BridgeOptions options)
+        {
+            Install();
+            if (options == null) return;
+            if (options.ParentPid > 0) WatchParent(options.ParentPid);
+            if (options.StdinControl) WatchStdin();
+        }
+
+        private void WatchParent(int pid)
+        {
+            Process parent;
+            try
+            {
+                parent = Process.GetProcessById(pid);
+            }
+            catch (Exception)
+            {
+                Console.Error.WriteLine("bridge: parent process " + pid + " is not running, stopping.");
+                Request();
+                return;
+            }
+
+            Thread t = new Thread(delegate ()
+            {
+                while (!_stop)
+                {
+                    bool gone;
+                    try { gone = parent.WaitForExit(500); }
+                    catch (Exception) { gone = true; }
+                    if (gone)
+                    {
+                        Console.Error.WriteLine("bridge: parent process " + pid + " exited, stopping.");
+                        Request();
+                        return;
+                    }
+                }
+            });
+            t.IsBackground = true;
+            t.Name = "bridge-parent-watch";
+            t.Start();
+        }
+
+        private void WatchStdin()
+        {
+            Thread t = new Thread(delegate ()
+            {
+                try
+                {
+                    while (!_stop)
+                    {
+                        string line = Console.In.ReadLine();
+                        if (line == null)
+                        {
+                            Console.Error.WriteLine("bridge: supervisor closed stdin, stopping.");
+                            Request();
+                            return;
+                        }
+                        string command = line.Trim();
+                        if (command == "stop" || command == "quit")
+                        {
+                            Console.Error.WriteLine("bridge: supervisor asked to stop.");
+                            Request();
+                            return;
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    Request();
+                }
+            });
+            t.IsBackground = true;
+            t.Name = "bridge-stdin-watch";
+            t.Start();
         }
 
         public void Request() { _stop = true; }

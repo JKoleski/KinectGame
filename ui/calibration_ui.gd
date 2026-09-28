@@ -18,8 +18,8 @@ const AXIS_VERTICAL: int = 1
 const EDGE_MIN: int = -1
 const EDGE_MAX: int = 1
 
-## Order matters: horizontal first, because sideways reach is the one every
-## minigame depends on. Prompt and hint are localization keys, resolved per
+## Order matters: horizontal first, because sideways reach is the one Energy
+## Slice depends on most. Prompt and hint are localization keys, resolved per
 ## step; the audio ids are untouched semantic ids for AudioManager.
 const STEPS: Array[Dictionary] = [
 	{
@@ -349,4 +349,4 @@ func _hand_off(profile: AccessibilityProfile) -> void:
 	if _skip != null:
 		_skip.text = ""
 	queue_redraw()
-	GameManager.start_session()
+	SceneManager.open_energy_slice()

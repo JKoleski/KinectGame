@@ -11,8 +11,7 @@
 ## key this table maps it to. tests/test_audio.gd fails if an id referenced
 ## anywhere in code, scenes or data is missing from the table, if a table
 ## entry is referenced nowhere, or if a mapped key stops following the
-## `gameplay.<site>.<id>.<kind>` / `calibration.<edge>.prompt` conventions the
-## screens read.
+## `calibration.<edge>.prompt` convention the calibration screen reads.
 ##
 ## The source of truth for the words themselves is `locales/en.json`.
 class_name NarrationTexts
@@ -25,34 +24,6 @@ const KEYS: Dictionary = {
 	&"calibrate_right": "calibration.right.prompt",
 	&"calibrate_up": "calibration.up.prompt",
 	&"calibrate_down": "calibration.down.prompt",
-
-	# Minigame instructions and completions, mirroring data/minigames/*.tres.
-	&"instruction_hydro_blockage": "gameplay.hydro.hydro_blockage.instruction",
-	&"completion_hydro_blockage": "gameplay.hydro.hydro_blockage.completion",
-	&"instruction_solar_alignment": "gameplay.solar.solar_alignment.instruction",
-	&"completion_solar_alignment": "gameplay.solar.solar_alignment.completion",
-	&"instruction_solar_clouds": "gameplay.solar.solar_clouds.instruction",
-	&"completion_solar_clouds": "gameplay.solar.solar_clouds.completion",
-	&"instruction_solar_clouds_battery": "gameplay.battery.solar_clouds_battery.instruction",
-	&"completion_solar_clouds_battery": "gameplay.battery.solar_clouds_battery.completion",
-	&"instruction_battery_storage": "gameplay.battery.battery_storage.instruction",
-	&"completion_battery_storage": "gameplay.battery.battery_storage.completion",
-	&"instruction_battery_give_back": "gameplay.battery.battery_storage.give_back",
-	&"instruction_wind_alignment": "gameplay.wind.wind_alignment.instruction",
-	&"completion_wind_alignment": "gameplay.wind.wind_alignment.completion",
-	&"instruction_wind_obstruction": "gameplay.wind.wind_obstruction.instruction",
-	&"completion_wind_obstruction": "gameplay.wind.wind_obstruction.completion",
-	&"instruction_smart_lighting": "gameplay.smart_city.smart_lighting.instruction",
-	&"instruction_smart_lighting_night": "gameplay.smart_city.smart_lighting.night",
-	&"completion_smart_lighting": "gameplay.smart_city.smart_lighting.completion",
-
-	# End of session, shown in writing on the completion screen as its title.
-	&"session_complete": "completion.session_complete",
-
-	# The menu and the pause overlay, mirroring ui/main_menu.gd and
-	# ui/pause_overlay.gd.
-	&"menu_welcome": "ui.menu.welcome",
-	&"pause_opened": "ui.pause.title",
 }
 
 

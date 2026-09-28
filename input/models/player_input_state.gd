@@ -68,6 +68,14 @@ func best_hand(preferred: int, auto: bool) -> JointData:
 	return null
 
 
+## True when the hand that drives the cursor is solidly tracked. An inferred
+## hand still counts toward "a player is here", but InputManager does not move
+## the cursor on it, so nothing that completes a hold may trust it either.
+func cursor_hand_tracked(preferred: int, auto: bool) -> bool:
+	var hand := best_hand(preferred, auto)
+	return hand != null and hand.tracking == GenericJoint.Tracking.TRACKED
+
+
 func duplicate_state() -> PlayerInputState:
 	var copy := PlayerInputState.new()
 	copy.player_tracked = player_tracked
