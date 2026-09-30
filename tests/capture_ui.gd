@@ -3,10 +3,12 @@
 ##     godot --path . -s tests/capture_ui.gd -- <state> <output.png> [WxH]
 ##
 ## States: settings, settings_page2, settings_page3, picker, picker_lang,
-## picker_trail, picker_background, hand_confirm, title, readiness, countdown,
+## picker_trail, picker_background, two_hands, calibration_hands, title, readiness, countdown,
 ## hud, pause, calibration, play_bg0, play_bg1, play_bg2 (a round with items
 ## mid-air and two hand trails on each background), trails (all four trail
-## styles, large). Any other name shows the Energy Slice title overlay.
+## styles, large). two_hands and calibration_hands pose a fake body with both
+## hands raised over the settings page and the calibration screen. Any other
+## name shows the Energy Slice title overlay.
 ##
 ## Runs windowed (a real renderer is needed to read the viewport back). The
 ## optional size sets the window, so 1280x720 shows the same logical layout
@@ -16,6 +18,7 @@ extends SceneTree
 var _state: String = ""
 var _output: String = ""
 var _size := Vector2i(1920, 1080)
+var _body: PlayerInputState = null
 
 
 func _initialize() -> void:
@@ -44,7 +47,7 @@ func _capture() -> void:
 	await process_frame
 	var node: Node = null
 	match _state:
-		"settings", "settings_page2", "settings_page3", "picker", "hand_confirm", "picker_lang", \
+		"settings", "settings_page2", "settings_page3", "picker", "two_hands", "picker_lang", \
 				"picker_trail", "picker_background":
 			node = (load("res://scenes/settings.tscn") as PackedScene).instantiate()
 			root.add_child(node)
@@ -64,10 +67,11 @@ func _capture() -> void:
 				panel.call("_open_picker", &"acc_dwell")
 			elif _state == "picker_lang":
 				panel.call("_open_picker", &"acc_lang")
-			elif _state == "hand_confirm":
-				panel.call("_open_picker", &"acc_hand")
-				panel.call("_begin_hand_trial", 1)
-		"calibration":
+			elif _state == "two_hands":
+				_pose(Vector3(-0.24, 0.12, -0.3), Vector3(0.05, 0.12, -0.3))
+		"calibration", "calibration_hands":
+			if _state == "calibration_hands":
+				_pose(Vector3(-0.30, 0.02, -0.3), Vector3(0.18, -0.05, -0.3))
 			node = (load("res://scenes/calibration.tscn") as PackedScene).instantiate()
 			root.add_child(node)
 		_:
@@ -98,12 +102,32 @@ func _capture() -> void:
 				"trails":
 					await _stage_trails(node)
 	for i in range(30 if not _state.begins_with("play_") and _state != "trails" else 2):
+		if _body != null:
+			root.get_node(^"InputManager").call("_update_hands", 1.0 / 60.0)
 		await process_frame
 	await RenderingServer.frame_post_draw
 	var image := root.get_texture().get_image()
 	var result := image.save_png(_output)
 	print("CAPTURE ", _state, " ", result, " ", image.get_size())
 	quit()
+
+
+## Replaces the live input with a still body whose hands sit at these
+## shoulder-relative offsets, so both cursors show.
+func _pose(left: Vector3, right: Vector3) -> void:
+	var im := root.get_node(^"InputManager")
+	im.set_process(false)
+	_body = PlayerInputState.new()
+	_body.player_tracked = true
+	var tracked := GenericJoint.Tracking.TRACKED
+	var centre := Vector3(0.0, 0.45, 2.1)
+	_body.set_joint(GenericJoint.Id.SHOULDER_LEFT, JointData.create(centre + Vector3(-0.19, 0, 0), tracked))
+	_body.set_joint(GenericJoint.Id.SHOULDER_RIGHT, JointData.create(centre + Vector3(0.19, 0, 0), tracked))
+	_body.set_joint(GenericJoint.Id.HAND_LEFT, JointData.create(centre + left, tracked))
+	_body.set_joint(GenericJoint.Id.HAND_RIGHT, JointData.create(centre + right, tracked))
+	im.set("_active", null)
+	im.set("_state", _body)
+	im.set("_tracked", true)
 
 
 ## A round in play on one background: a volley of items thrown and advanced to

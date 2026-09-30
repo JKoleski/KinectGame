@@ -231,9 +231,11 @@ func _update_restart() -> void:
 	if phase != Phase.DONE or not _tracked:
 		InputManager.set_cursor_owner(&"")
 		return
-	# get_normalized_hand_position() is the primary cursor: one hand, picked by
-	# the player's profile (preferred hand, or the better tracked one). It is
-	# smoothed and calibrated like the values from get_normalized_hands().
+	# get_normalized_hand_position() is the legacy single cursor: the primary
+	# hand, which starts as the right hand and only moves to the left one after
+	# the right hand has been lost for a moment. It is smoothed and calibrated
+	# like get_hand_cursor(). Menus that should take either hand use the
+	# per-hand calls (set_hand_owner, get_hand_cursor) instead.
 	var cursor := HandCursor.to_screen(InputManager.get_normalized_hand_position(), size)
 	# Claim the cursor while it is over the button and release it with an empty
 	# id otherwise. While claimed, InputManager counts up the player's dwell

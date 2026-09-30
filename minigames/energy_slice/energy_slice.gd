@@ -121,13 +121,20 @@ var _pause_button: Button
 var _overlay: Control
 var _overlay_orb: Control
 var _orb_progress := 0.0
+## Overlay and pause holds: either hand can charge a button, one hold at a
+## time, so two hands on one button cannot fire it twice.
 var _dwell_button: Button
+var _dwell_hand: StringName = &""
 var _dwell_time := 0.0
-var _dwell_blocked: Button
+## Buttons that wait for every hand to leave them: whatever was under a hand
+## when the overlay opened, and a button that just fired.
+var _dwell_blocked: Array[Button] = []
 var _dwell_capture := true
 var _dwell_age := 0.0
-var _hand_speed := 0.0
-var _last_hand := Vector2.ZERO
+## Hand id -> screen point of that hand's cursor, refreshed every frame.
+var _pointers: Dictionary = {}
+var _hand_speeds: Dictionary = {}
+var _last_pointers: Dictionary = {}
 var _phase: Phase = Phase.PLAY
 var _seen_for := 0.0
 var _go_time := 0.0
@@ -182,8 +189,8 @@ func _process(delta: float) -> void:
 		return
 	var tracked := InputManager.is_player_tracked()
 	if _phase != Phase.PLAY:
-		# Readiness waits for the cursor hand itself, not just a body in view.
-		_advance_readiness(delta, InputManager.is_cursor_hand_tracked())
+		# Readiness waits for a TRACKED hand, not just a body in view.
+		_advance_readiness(delta, InputManager.is_any_hand_tracked())
 		_hold_frame()
 		return
 	# A lost sensor must not silently spend lives while the player cannot act.
@@ -237,11 +244,14 @@ func _advance_readiness(delta: float, tracked: bool) -> void:
 
 
 func _track_hand_speed(delta: float) -> void:
-	if delta > 0.0:
-		var speed := _hand.distance_to(_last_hand) / delta
-		# Smoothed so one jittery frame neither opens nor closes the gate.
-		_hand_speed = lerpf(_hand_speed, speed, clampf(delta * 12.0, 0.0, 1.0))
-	_last_hand = _hand
+	for hand: StringName in _pointers:
+		var point: Vector2 = _pointers[hand]
+		if delta > 0.0 and _last_pointers.has(hand):
+			var speed := point.distance_to(_last_pointers[hand]) / delta
+			# Smoothed so one jittery frame neither opens nor closes the gate.
+			_hand_speeds[hand] = lerpf(float(_hand_speeds.get(hand, 0.0)), speed,
+				clampf(delta * 12.0, 0.0, 1.0))
+		_last_pointers[hand] = point
 
 
 func _input(event: InputEvent) -> void:
@@ -315,6 +325,11 @@ func _build_3d_stage() -> void:
 func _read_hands(delta: float) -> void:
 	var point := InputManager.get_normalized_hand_position()
 	_hand = Vector2(point.x * size.x, (1.0 - point.y) * size.y)
+	var pointers: Dictionary = {}
+	for hand: StringName in InputManager.get_hand_ids():
+		var cursor := InputManager.get_hand_cursor(hand)
+		pointers[hand] = Vector2(cursor.x * size.x, (1.0 - cursor.y) * size.y)
+	_pointers = pointers
 	var next: Dictionary = {}
 	var live_hands := InputManager.get_normalized_hands()
 	for key in live_hands:
@@ -1035,7 +1050,7 @@ func _update_prep() -> void:
 	_ready_card.visible = checking
 	_countdown.visible = counting
 	if checking:
-		var seen := InputManager.is_cursor_hand_tracked()
+		var seen := InputManager.is_any_hand_tracked()
 		var key := "hand_searching"
 		if seen:
 			key = "mouse_ready" if InputManager.get_active_source() == &"mouse_keyboard" else "hand_found"
@@ -1202,6 +1217,7 @@ func _show_overlay(title: String, explanation: String, primary_text: String, act
 
 func _close_overlay() -> void:
 	_dwell_button = null
+	_dwell_hand = &""
 	_dwell_time = 0.0
 	_overlay_orb = null
 	# Whatever sits under the hand when the screen changes waits for the hand
@@ -1214,15 +1230,26 @@ func _close_overlay() -> void:
 
 
 func _update_dwell(delta: float) -> void:
-	# The cursor only moves on a TRACKED hand; an inferred hand leaves it frozen,
-	# and a frozen cursor must never finish a hold.
-	var tracked := InputManager.is_cursor_hand_tracked()
+	# Only a TRACKED, raised hand charges (InputManager.is_hand_pointing). A
+	# frozen hand still counts as over its button for the blocking rule, so one
+	# flickering frame cannot unblock a button that just fired.
+	var pointing: Dictionary = {}
+	var present: Dictionary = {}
+	for hand: StringName in _hand_order():
+		if not _pointers.has(hand):
+			continue
+		if InputManager.is_hand_present(hand):
+			present[hand] = _pointers[hand]
+		if InputManager.is_hand_pointing(hand):
+			pointing[hand] = _pointers[hand]
 	if _overlay_orb != null:
-		_overlay_orb.visible = tracked
-		_overlay_orb.position = _hand - _overlay_orb.size * 0.5
-	if not tracked:
+		_overlay_orb.visible = not present.is_empty()
+		var orb_at: Vector2 = present.get(_dwell_hand, present.values()[0] if not present.is_empty() else _hand)
+		_overlay_orb.position = orb_at - _overlay_orb.size * 0.5
+	if present.is_empty():
 		_set_dwell_progress(_dwell_button, 0.0)
 		_dwell_button = null
+		_dwell_hand = &""
 		_dwell_time = 0.0
 		return
 	_dwell_age += delta
@@ -1231,24 +1258,49 @@ func _update_dwell(delta: float) -> void:
 		_collect_buttons(_overlay, buttons)
 	elif _pause_button.visible:
 		buttons.append(_pause_button)
-	var hovered: Button = null
-	for button in buttons:
-		if button.is_visible_in_tree() and button.get_global_rect().has_point(_hand):
-			hovered = button
-			break
+
+	var over: Array[Button] = []
+	for hand: StringName in present:
+		var button := _button_at(buttons, present[hand])
+		if button != null and not button in over:
+			over.append(button)
 	if _dwell_capture:
 		_dwell_capture = false
-		_dwell_blocked = hovered
-	if _dwell_blocked != null and hovered != _dwell_blocked:
-		_dwell_blocked = null
-	if hovered != null and (hovered == _dwell_blocked or _dwell_age < ARM_DELAY):
-		hovered = null
-	if hovered != _dwell_button:
+		_dwell_blocked = over.duplicate()
+	for button in _dwell_blocked.duplicate():
+		if not button in over:
+			_dwell_blocked.erase(button)
+
+	# Keep the hand that is already charging while it stays on its button,
+	# including frames where it is only frozen (present but not TRACKED): one
+	# INFERRED frame pauses the hold instead of restarting it or handing it to
+	# the other hand. Otherwise the first free pointing hand on an armed button
+	# starts a new hold.
+	var hovered: Button = null
+	var holder: StringName = &""
+	if _dwell_button != null and present.has(_dwell_hand) \
+			and _button_at(buttons, present[_dwell_hand]) == _dwell_button:
+		hovered = _dwell_button
+		holder = _dwell_hand
+	else:
+		for hand: StringName in pointing:
+			var button := _button_at(buttons, pointing[hand])
+			if button == null or button in _dwell_blocked or _dwell_age < ARM_DELAY:
+				continue
+			hovered = button
+			holder = hand
+			break
+
+	if hovered != _dwell_button or holder != _dwell_hand:
 		_set_dwell_progress(_dwell_button, 0.0)
 		_dwell_button = hovered
+		_dwell_hand = holder
 		_dwell_time = 0.0
 	elif hovered != null:
-		if hovered == _pause_button and _hand_speed > PAUSE_MAX_SPEED:
+		if not pointing.has(holder):
+			# Frozen holder: drain like InputManager's dwell does, never reset.
+			_dwell_time = maxf(0.0, _dwell_time - delta * DwellDetector.DECAY_RATE_MULTIPLIER)
+		elif hovered == _pause_button and float(_hand_speeds.get(holder, 0.0)) > PAUSE_MAX_SPEED:
 			_dwell_time = 0.0
 		else:
 			_dwell_time += delta
@@ -1257,11 +1309,29 @@ func _update_dwell(delta: float) -> void:
 		if _dwell_time >= duration:
 			_dwell_time = 0.0
 			_set_dwell_progress(hovered, 0.0)
-			# One activation per hold: the button waits for the hand to leave.
-			_dwell_blocked = hovered
+			# One activation per hold: the button waits for every hand to leave.
+			_dwell_blocked.append(hovered)
 			_dwell_button = null
+			_dwell_hand = &""
 			AudioManager.play_sfx(&"confirm")
 			hovered.pressed.emit()
+
+
+## The primary hand first, so a tie between two free hands is stable.
+func _hand_order() -> Array[StringName]:
+	var order: Array[StringName] = [InputManager.get_primary_hand()]
+	for hand: StringName in InputManager.get_hand_ids():
+		if not hand in order:
+			order.append(hand)
+	return order
+
+
+func _button_at(buttons: Array[Button], point: Vector2) -> Button:
+	for button in buttons:
+		if is_instance_valid(button) and button.is_visible_in_tree() \
+				and button.get_global_rect().has_point(point):
+			return button
+	return null
 
 
 func _set_dwell_progress(button: Button, value: float) -> void:

@@ -30,11 +30,6 @@
         "medium": "Médio",
         "heavy": "Forte"
       },
-      "hand": {
-        "either": "Qualquer mão",
-        "left": "Mão esquerda",
-        "right": "Mão direita"
-      },
       "current": "Atual",
       "seconds": "%s s",
       "decimal": ",",
@@ -45,7 +40,6 @@
       "explain": {
         "acc_dwell": "Quanto tempo a mão fica parada sobre uma opção até ela ser escolhida.",
         "acc_swipe": "Quanto a mão precisa andar para contar como um gesto de deslizar.",
-        "acc_hand": "Qual mão move o cursor. Qualquer mão segue a que aparece melhor.",
         "acc_smoothing": "Deixa o cursor mais firme se a mão treme. Mais forte fica mais lento.",
         "acc_lang": "O idioma dos textos e das instruções por voz.",
         "acc_trail": "A cor do rastro brilhante que segue as suas mãos.",
@@ -55,18 +49,10 @@
         "acc_motion": "Sem rastros nem faíscas",
         "acc_narration": "Lê em voz alta os passos da calibração"
       },
-      "hand_trial": {
-        "left": "Levante a MÃO ESQUERDA e segure em Confirmar",
-        "right": "Levante a MÃO DIREITA e segure em Confirmar",
-        "confirm": "Confirmar",
-        "cancel": "Cancelar",
-        "timeout": "Sem confirmação, volta à mão anterior em %d s"
-      },
       "tiles": {
         "acc_dwell": "Tempo para selecionar",
         "acc_swipe": "Distância do movimento",
         "acc_smoothing": "Estabilizar a mão",
-        "acc_hand": "Mão para jogar",
         "acc_seated": "Posição",
         "acc_motion": "Tela mais calma",
         "acc_narration": "Instruções por voz",
@@ -128,21 +114,23 @@
   },
   "calibration": {
     "step_count": "Etapa %d de %d",
-    "move_first": "Mova a mão na direção indicada primeiro",
+    "move_first": "Mova primeiro a mão indicada na direção da próxima borda",
     "left": {
-      "prompt": "Mova a mão para a ESQUERDA até onde for confortável",
-      "hint": "Depois segure sem mexer"
+      "prompt": "Leve a MÃO ESQUERDA para a ESQUERDA até onde for confortável",
+      "hint": "Depois segure sem mexer",
+      "prompt_any": "Leve a mão para a ESQUERDA até onde for confortável"
     },
     "right": {
-      "prompt": "Agora para a DIREITA, até onde for confortável",
-      "hint": "Depois segure sem mexer"
+      "prompt": "Agora leve a MÃO DIREITA para a DIREITA até onde for confortável",
+      "hint": "Depois segure sem mexer",
+      "prompt_any": "Agora leve a mão para a DIREITA até onde for confortável"
     },
     "up": {
-      "prompt": "Agora para CIMA, até onde for confortável",
+      "prompt": "Agora levante as duas mãos para CIMA até onde for confortável",
       "hint": "Depois segure sem mexer"
     },
     "down": {
-      "prompt": "Agora para BAIXO, até onde for confortável",
+      "prompt": "Agora abaixe as duas mãos para BAIXO até onde for confortável",
       "hint": "Depois segure sem mexer"
     },
     "skip": "Aperte ESPAÇO para pular e usar os ajustes padrão",

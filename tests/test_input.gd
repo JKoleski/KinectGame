@@ -58,8 +58,12 @@ func _process(_delta: float) -> bool:
 	_test_save_manager_recovers_from_wrong_types()
 	_test_save_manager_keeps_look_settings()
 	_test_calibration_capture_and_minimum_span()
+	_test_calibration_reads_the_named_hand()
 	_test_cursor_hand_tracking()
+	_test_flicker_on_one_hand_leaves_the_other_alone()
+	_test_resting_hand_is_ignored()
 	_test_losing_the_player_cancels_a_hold()
+	_test_a_new_body_does_not_inherit_a_hold()
 
 	_restore_profile()
 
@@ -677,36 +681,167 @@ func _test_calibration_capture_and_minimum_span() -> void:
 # --- Cursor hand -------------------------------------------------------------
 
 
-## A Kinect body counts as tracked with only an inferred hand, but the cursor
-## freezes on an inferred hand. Holds ask is_cursor_hand_tracked() instead.
+## Calibration reads a named hand for each edge: the LEFT hand for the left
+## edge, the RIGHT hand for the right edge, and the further of both hands for
+## up and down. A player holding both hands up can never have the right hand
+## recorded as their left reach just because it was seen better.
+func _test_calibration_reads_the_named_hand() -> void:
+	_begin("Calibration reads the LEFT hand for left, the RIGHT hand for right")
+	_set_profile(AccessibilityProfile.new())
+	_access.begin_calibration(0)
+	# The right hand is further left than the left hand (arms crossed). The
+	# left edge must still come from the left hand.
+	_normalize(_two_hands(Vector3(-0.21, 0.0, -0.3), Vector3(-0.30, 0.0, -0.3)))
+	var sample: Dictionary = _access.calibration_sample(0, -1)
+	_expect(sample.hand == &"left", "the left edge sample is the left hand")
+	_expect(_access.record_calibration_extreme(0, -1), "the left edge records")
+	# The left hand wanders far left as INFERRED while the right hand reaches
+	# right: the inferred sample must not change anything.
+	var state := _two_hands(Vector3(-0.9, 0.0, -0.3), Vector3(0.27, 0.0, -0.3))
+	state.get_joint(GenericJoint.Id.HAND_LEFT).tracking = GenericJoint.Tracking.INFERRED
+	_normalize(state)
+	_expect(_access.record_calibration_extreme(0, 1), "the right edge records")
+	_access.finish_calibration()
+	var profile: AccessibilityProfile = _access.get_profile()
+	_expect_near(profile.left_limit, -0.21, "left edge is the left hand's reach")
+	_expect_near(profile.right_limit, 0.27, "right edge is the right hand's reach")
+
+	_access.begin_calibration(1)
+	_normalize(_two_hands(Vector3(-0.2, 0.30, -0.3), Vector3(0.2, 0.22, -0.3)))
+	_expect(_access.record_calibration_extreme(1, 1), "the top edge records")
+	_normalize(_two_hands(Vector3(-0.2, -0.18, -0.3), Vector3(0.2, -0.33, -0.3)))
+	_expect(_access.record_calibration_extreme(1, -1), "the bottom edge records")
+	_access.finish_calibration()
+	profile = _access.get_profile()
+	_expect_near(profile.up_limit, 0.30, "the top edge is the higher of both hands")
+	_expect_near(profile.down_limit, -0.33, "the bottom edge is the lower of both hands")
+
+	# One arm is enough. A left hand lost for a moment blocks the left edge
+	# rather than swapping in the right hand, but a left hand that has not been
+	# seen for CALIBRATION_ABSENT_MS lets the right hand stand in.
+	_access.begin_calibration(0)
+	_normalize(_body(Vector3(-0.18, 0.0, -0.3)))
+	var seen: Dictionary = _access.get("_hand_seen_ms")
+	seen[&"left"] = Time.get_ticks_msec() - 1000
+	_expect(not _access.record_calibration_extreme(0, -1),
+		"a left hand lost for 1 s does not hand the left edge to the right hand")
+	seen[&"left"] = Time.get_ticks_msec() - _access.CALIBRATION_ABSENT_MS - 500
+	_expect(_access.record_calibration_extreme(0, -1), "a player with one arm can still set the left edge")
+	_expect_near(float(_access.get_captured_extremes()["0:-1"]), -0.18, "from the hand they have")
+	_access.cancel_calibration()
+	_set_profile(AccessibilityProfile.new())
+
+
+## Each hand reports its own tracking. A body counts as tracked with only an
+## inferred hand, but that hand cannot drive a hold.
 func _test_cursor_hand_tracking() -> void:
-	_begin("A body with an inferred or missing hand does not drive holds")
+	_begin("Each hand reports its own tracking")
 	var im := root.get_node(^"InputManager")
-	var saved_active = im.get("_active")
-	var saved_state = im.get("_state")
-	var saved_tracked: bool = im.get("_tracked")
-	var profile := AccessibilityProfile.new()
-	profile.preferred_hand = GenericJoint.Id.HAND_RIGHT
-	profile.auto_hand = true
-	_set_profile(profile)
-	im.set("_active", null)
+	var saved := _hold_input_manager(im)
+	_set_profile(AccessibilityProfile.new())
 	var state := _body(Vector3(0.2, 0.0, -0.3))
-	im.set("_state", state)
-	im.set("_tracked", true)
-	_expect(im.is_cursor_hand_tracked(), "a tracked hand drives the cursor")
+	_drive(im, state, 1, 0.05)
+	_expect(im.is_hand_tracked(&"right"), "a tracked right hand is tracked")
+	_expect(not im.is_hand_tracked(&"left"), "a missing left hand is not")
+	_expect(im.is_any_hand_tracked(), "one hand is enough to count as found")
+	_expect(im.is_cursor_hand_tracked(), "the primary (right) hand drives the legacy cursor")
 	state.get_joint(GenericJoint.Id.HAND_RIGHT).tracking = GenericJoint.Tracking.INFERRED
 	_expect(im.is_player_tracked(), "the body still counts as tracked")
-	_expect(not im.is_cursor_hand_tracked(), "an inferred hand does not")
-	state.joints.erase(GenericJoint.Id.HAND_RIGHT)
-	_expect(not im.is_cursor_hand_tracked(), "a missing hand does not")
+	_expect(not im.is_hand_pointing(&"right"), "an inferred hand cannot hold")
+	_expect(not im.is_any_hand_tracked(), "no hand is found")
 	state.set_joint(GenericJoint.Id.HAND_LEFT,
-		JointData.create(Vector3(-0.2, 0.45, 1.8), GenericJoint.Tracking.TRACKED))
-	_expect(im.is_cursor_hand_tracked(), "auto hand falls back to the other tracked hand")
+		JointData.create(state.shoulder_center() + Vector3(-0.2, 0.0, -0.3), GenericJoint.Tracking.TRACKED))
+	_drive(im, state, 1, 0.05)
+	_expect(im.is_hand_pointing(&"left"), "the left hand points on its own")
+	_expect(im.get_primary_hand() == &"right", "the primary does not jump on one frame")
+	_drive(im, state, 10, 0.05)
+	_expect(im.get_primary_hand() == &"left",
+		"the primary moves to the left hand after the right is lost for 0.4 s")
 	im.set("_tracked", false)
-	_expect(not im.is_cursor_hand_tracked(), "no player means no cursor hand")
-	im.set("_active", saved_active)
-	im.set("_state", saved_state)
-	im.set("_tracked", saved_tracked)
+	_expect(not im.is_any_hand_tracked(), "no player means no hand")
+	_restore_input_manager(im, saved)
+
+
+## The bug this rework fixes: a flickering hand used to steal the single cursor.
+## Now INFERRED frames on one hand freeze only that hand's cursor, the other
+## cursor does not move, and neither cursor changes identity.
+func _test_flicker_on_one_hand_leaves_the_other_alone() -> void:
+	_begin("An INFERRED/TRACKED flicker on one hand leaves the other alone")
+	var im := root.get_node(^"InputManager")
+	var saved := _hold_input_manager(im)
+	_set_profile(AccessibilityProfile.new())
+	var state := _two_hands(Vector3(-0.2, 0.05, -0.3), Vector3(0.2, 0.0, -0.3))
+	_drive(im, state, 10, 0.033)
+	var left_start: Vector2 = im.get_hand_cursor(&"left")
+	var right_start: Vector2 = im.get_hand_cursor(&"right")
+	_expect(left_start.x < 0.5 and right_start.x > 0.5, "left cursor on the left, right on the right")
+	var changes: Array = []
+	var on_change := func(hand: StringName) -> void: changes.append(hand)
+	im.primary_hand_changed.connect(on_change)
+	var right_joint := state.get_joint(GenericJoint.Id.HAND_RIGHT)
+	var right_home := right_joint.position
+	var frozen_ok := true
+	var left_steady := true
+	for i in 40:
+		var inferred := i % 2 == 0
+		if inferred:
+			right_joint.tracking = GenericJoint.Tracking.INFERRED
+			# A Kinect guess can throw a lost hand across the body.
+			right_joint.position = right_home + Vector3(-0.6, 0.1, 0.0)
+		else:
+			right_joint.tracking = GenericJoint.Tracking.TRACKED
+			right_joint.position = right_home
+		var before: Vector2 = im.get_hand_cursor(&"right")
+		_drive(im, state, 1, 0.033)
+		if inferred and im.get_hand_cursor(&"right") != before:
+			frozen_ok = false
+		if im.get_hand_cursor(&"left").distance_to(left_start) > 0.0001:
+			left_steady = false
+	im.primary_hand_changed.disconnect(on_change)
+	_expect(frozen_ok, "inferred frames freeze the right cursor")
+	_expect(left_steady, "the left cursor never moves")
+	_expect(im.get_hand_cursor(&"right").x > 0.5, "the right cursor stays on the right")
+	_expect(changes.is_empty() and im.get_primary_hand() == &"right",
+		"the primary hand never switches")
+	_expect(im.is_hand_visible(&"right"), "the flickering hand stays visible")
+	_restore_input_manager(im, saved)
+
+
+## A hand hanging at the player's side is resting: it has no pull on targets
+## and cannot charge a hold, while the raised hand works normally.
+func _test_resting_hand_is_ignored() -> void:
+	_begin("A resting hand cannot point or charge a hold")
+	var im := root.get_node(^"InputManager")
+	var saved := _hold_input_manager(im)
+	_set_profile(AccessibilityProfile.new())
+	# Default reach: down -0.30, up 0.25, so -0.45 is below the bottom edge.
+	var state := _two_hands(Vector3(-0.2, -0.45, -0.1), Vector3(0.2, 0.0, -0.3))
+	_drive(im, state, 5, 0.033)
+	_expect(im.is_hand_resting(&"left"), "a hand at the side is resting")
+	_expect(im.is_hand_tracked(&"left"), "while still tracked")
+	_expect(not im.is_hand_pointing(&"left"), "it does not point")
+	_expect(not im.is_hand_present(&"left"), "it is over no target")
+	_expect(im.is_hand_visible(&"left"), "its cursor is still drawn (dimmed)")
+	_expect(im.is_hand_pointing(&"right"), "the raised hand points")
+	im.set_hand_owner(&"left", &"rest_tile")
+	for i in 30:
+		im.call("_feed_gestures", 0.05)
+	_expect(im.get_hand_dwell_progress(&"left") == 0.0, "a resting hand never charges")
+	im.set_hand_owner(&"left", &"")
+	# Hysteresis: between the enter and exit lines the hand stays resting.
+	var left := state.get_joint(GenericJoint.Id.HAND_LEFT)
+	var shoulders := state.shoulder_center()
+	var profile: AccessibilityProfile = _access.get_profile()
+	var span := profile.up_limit - profile.down_limit
+	var between: float = profile.down_limit + span * (im.REST_ENTER_Y + im.REST_EXIT_Y) * 0.5
+	left.position = shoulders + Vector3(-0.2, between, -0.3)
+	_drive(im, state, 5, 0.033)
+	_expect(im.is_hand_resting(&"left"), "between the lines the hand stays resting")
+	left.position = shoulders + Vector3(-0.2, 0.0, -0.3)
+	_drive(im, state, 5, 0.033)
+	_expect(not im.is_hand_resting(&"left"), "raised past the exit line it points again")
+	_expect(im.is_hand_pointing(&"left"), "and can hold")
+	_restore_input_manager(im, saved)
 
 
 ## A hold in progress when the player walks away must tell its target, or the
@@ -714,39 +849,99 @@ func _test_cursor_hand_tracking() -> void:
 func _test_losing_the_player_cancels_a_hold() -> void:
 	_begin("Losing the player cancels a hold out loud")
 	var im := root.get_node(^"InputManager")
-	var saved_active = im.get("_active")
-	var saved_state = im.get("_state")
-	var saved_tracked: bool = im.get("_tracked")
-	im.set("_active", null)
+	var saved := _hold_input_manager(im)
 	var state := _body(Vector3(0.2, 0.0, -0.3))
-	im.set("_state", state)
-	im.set("_tracked", true)
-	im.set_cursor_owner(&"test_tile")
-	var dwell = im.get("_dwell")
+	_drive(im, state, 1, 0.05)
+	im.set_hand_owner(&"right", &"test_tile")
+	var dwell = im.get("_hands")[&"right"].dwell
 	dwell.feed(true, Vector2(0.5, 0.5), 0.2)
 	_expect(dwell.is_active(), "the hold is running")
 	var cancelled: Array = []
+	var hand_cancelled: Array = []
 	var on_cancel := func(id: StringName) -> void: cancelled.append(id)
+	var on_hand_cancel := func(hand: StringName, id: StringName) -> void:
+		hand_cancelled.append([hand, id])
 	im.dwell_cancelled.connect(on_cancel)
+	im.hand_dwell_cancelled.connect(on_hand_cancel)
 	state.player_tracked = false
 	im.call("_update_tracking")
 	im.dwell_cancelled.disconnect(on_cancel)
+	im.hand_dwell_cancelled.disconnect(on_hand_cancel)
 	_expect(cancelled == [&"test_tile"], "the owner hears dwell_cancelled once")
+	_expect(hand_cancelled == [[&"right", &"test_tile"]], "and hand_dwell_cancelled names the hand")
 	_expect(not dwell.is_active(), "the hold is cleared")
-	im.set_cursor_owner(&"")
-	im.set("_active", saved_active)
-	im.set("_state", saved_state)
-	im.set("_tracked", saved_tracked)
+	_restore_input_manager(im, saved)
+
+
+## The sensor hands tracking to a different person without a gap. The first
+## player's half-charged hold must be cancelled out loud and their claims
+## dropped, so the newcomer cannot finish a hold they never started.
+func _test_a_new_body_does_not_inherit_a_hold() -> void:
+	_begin("A new body does not inherit the previous player's hold")
+	var im := root.get_node(^"InputManager")
+	var saved := _hold_input_manager(im)
+	_set_profile(AccessibilityProfile.new())
+	var first := _two_hands(Vector3(-0.2, 0.0, -0.3), Vector3(0.2, 0.0, -0.3))
+	first.body_id = 1
+	_drive(im, first, 2, 0.05)
+	im.set_hand_owner(&"right", &"test_body_tile")
+	for i in 10:
+		im.call("_feed_gestures", 0.05)
+	_expect(im.get_hand_dwell_progress(&"right") > 0.0, "the first player's hold is charging")
+	var cancelled: Array = []
+	var on_cancel := func(hand: StringName, id: StringName) -> void: cancelled.append([hand, id])
+	im.hand_dwell_cancelled.connect(on_cancel)
+	var second := _two_hands(Vector3(-0.2, 0.0, -0.3), Vector3(0.2, 0.0, -0.3))
+	second.body_id = 2
+	_drive(im, second, 1, 0.05)
+	im.hand_dwell_cancelled.disconnect(on_cancel)
+	_expect(cancelled == [[&"right", &"test_body_tile"]], "the target hears its hold cancelled")
+	_expect(im.get_hand_owner(&"right") == &"", "the claim is dropped")
+	_expect(im.get_hand_dwell_progress(&"right") == 0.0, "no charge carries over")
+	var completed: Array = []
+	var on_complete := func(hand: StringName, id: StringName) -> void: completed.append(id)
+	im.hand_dwell_completed.connect(on_complete)
+	for i in 20:
+		im.call("_feed_gestures", 0.05)
+	im.hand_dwell_completed.disconnect(on_complete)
+	_expect(completed.is_empty(), "the newcomer completes nothing without claiming")
+	_restore_input_manager(im, saved)
+
+
+func _hold_input_manager(im: Node) -> Dictionary:
+	var saved := {"active": im.get("_active"), "state": im.get("_state"), "tracked": im.get("_tracked")}
+	im.set("_active", null)
+	return saved
+
+
+func _restore_input_manager(im: Node, saved: Dictionary) -> void:
+	for hand: StringName in im.get_hand_ids():
+		im.set_hand_owner(hand, &"")
+	im.set("_active", saved.active)
+	im.set("_state", saved.state)
+	im.set("_tracked", saved.tracked)
+	im.call("_reset_hands")
+
+
+## Runs InputManager's per-frame hand pipeline on a hand-made state.
+func _drive(im: Node, state: PlayerInputState, frames: int, delta: float) -> void:
+	im.set("_state", state)
+	for i in frames:
+		im.call("_update_tracking")
+		im.call("_update_hands", delta)
+		im.call("_update_primary", delta)
 
 
 func _capture_span(left_metres: float, right_metres: float) -> Vector2:
 	_set_profile(AccessibilityProfile.new())
 	_access.begin_calibration(0)
 
-	_normalize(_body(Vector3(left_metres, 0.0, 0.0)))
+	# The left edge is read from the left hand and the right edge from the
+	# right hand, the way the calibration screen asks for them.
+	_normalize(_two_hands(Vector3(left_metres, 0.0, 0.0), Vector3(0.1, 0.0, 0.0)))
 	_access.record_calibration_extreme(0, -1)
 
-	_normalize(_body(Vector3(right_metres, 0.0, 0.0)))
+	_normalize(_two_hands(Vector3(-0.1, 0.0, 0.0), Vector3(right_metres, 0.0, 0.0)))
 	_access.record_calibration_extreme(0, 1)
 
 	_access.finish_calibration()
@@ -801,6 +996,14 @@ func _body_at(hand_offset: Vector3, shoulder_centre: Vector3) -> PlayerInputStat
 		JointData.create(shoulder_centre + Vector3(0.0, 0.16, 0.0), tracked))
 	state.set_joint(GenericJoint.Id.HAND_RIGHT,
 		JointData.create(shoulder_centre + hand_offset, tracked))
+	return state
+
+
+## A body with both hands raised, each at its own offset from the shoulders.
+func _two_hands(left_offset: Vector3, right_offset: Vector3) -> PlayerInputState:
+	var state := _body(right_offset)
+	state.set_joint(GenericJoint.Id.HAND_LEFT,
+		JointData.create(state.shoulder_center() + left_offset, GenericJoint.Tracking.TRACKED))
 	return state
 
 

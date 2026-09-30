@@ -47,6 +47,10 @@ const FRAMES: Array = [
 ## Leave empty to follow whichever target the cursor is dwelling on. Set it to
 ## show progress for one target only.
 @export var only_target: StringName = &""
+## Leave empty to follow holds from either hand. Set to &"left" or &"right" to
+## show only that hand's hold, which is how each hand cursor gets its own ring.
+## Read once, when the ring enters the tree.
+@export var only_hand: StringName = &""
 
 var _target: StringName = &""
 var _progress: float = 0.0
@@ -59,10 +63,10 @@ func _ready() -> void:
 	visible = false
 	set_frame_index(0)
 
-	InputManager.dwell_started.connect(_on_started)
-	InputManager.dwell_progress_changed.connect(_on_progress)
-	InputManager.dwell_completed.connect(_on_completed)
-	InputManager.dwell_cancelled.connect(_on_cancelled)
+	InputManager.hand_dwell_started.connect(_on_hand_started)
+	InputManager.hand_dwell_progress_changed.connect(_on_hand_progress)
+	InputManager.hand_dwell_completed.connect(_on_hand_completed)
+	InputManager.hand_dwell_cancelled.connect(_on_hand_cancelled)
 
 
 func _process(delta: float) -> void:
@@ -97,6 +101,30 @@ func _accepts(target_id: StringName) -> bool:
 	if String(only_target).is_empty():
 		return true
 	return target_id == only_target
+
+
+func _wants_hand(hand: StringName) -> bool:
+	return String(only_hand).is_empty() or hand == only_hand
+
+
+func _on_hand_started(hand: StringName, target_id: StringName) -> void:
+	if _wants_hand(hand):
+		_on_started(target_id)
+
+
+func _on_hand_progress(hand: StringName, target_id: StringName, progress: float) -> void:
+	if _wants_hand(hand):
+		_on_progress(target_id, progress)
+
+
+func _on_hand_completed(hand: StringName, target_id: StringName) -> void:
+	if _wants_hand(hand):
+		_on_completed(target_id)
+
+
+func _on_hand_cancelled(hand: StringName, target_id: StringName) -> void:
+	if _wants_hand(hand):
+		_on_cancelled(target_id)
 
 
 func _on_started(target_id: StringName) -> void:

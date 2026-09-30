@@ -1,5 +1,12 @@
-## Picks an input source, turns it into a smoothed 0..1 cursor, and runs the
-## four gestures the whole game is built from.
+## Picks an input source, turns both hands into steady 0..1 cursors, and runs
+## the four gestures the whole game is built from.
+##
+## Both hands are always read. Each has its own cursor, filter, resting state,
+## dwell hold and claimed target, keyed by a fixed id (&"left" or &"right"), so
+## a hand that drops to INFERRED freezes only its own cursor and never swaps
+## identity with the other. The legacy single-cursor calls follow a "primary"
+## hand that changes only after the current one has been unable to point for
+## PRIMARY_HANDOFF_SECONDS, never on one flickering frame.
 ##
 ## Everything above this node sees normalized numbers and signals. It never
 ## learns which source produced them, which is what lets the same minigame run
@@ -19,23 +26,72 @@ signal dwell_progress_changed(target_id: StringName, progress: float)
 signal dwell_completed(target_id: StringName)
 signal dwell_cancelled(target_id: StringName)
 signal lean_changed(direction: int)
+## Per-hand dwell. The target-only dwell_* signals above still fire for every
+## hand, so older listeners keep working; these add which hand is holding.
+signal hand_dwell_started(hand: StringName, target_id: StringName)
+signal hand_dwell_progress_changed(hand: StringName, target_id: StringName, progress: float)
+signal hand_dwell_completed(hand: StringName, target_id: StringName)
+signal hand_dwell_cancelled(hand: StringName, target_id: StringName)
+## The legacy single cursor moved to the other hand.
+signal primary_hand_changed(hand: StringName)
+
+const HAND_LEFT: StringName = &"left"
+const HAND_RIGHT: StringName = &"right"
+
+## Resting-hand guard, in calibrated 0..1 height. A hand whose cursor is below
+## REST_ENTER_Y hangs at the player's side: its cursor is drawn dim and it can
+## neither hover nor charge a target. It wakes again above REST_EXIT_Y.
+## Calibration's "down" step records the lowered arms as 0, so a relaxed arm
+## lands here. The mouse is never resting.
+const REST_ENTER_Y: float = 0.10
+const REST_EXIT_Y: float = 0.16
+## A hand that stops being TRACKED keeps its frozen cursor on screen, and keeps
+## counting as "still over" whatever it was over, for this long.
+const HAND_GRACE_SECONDS: float = 0.6
+## How long the primary hand must be unable to point before the legacy cursor
+## moves to the other hand.
+const PRIMARY_HANDOFF_SECONDS: float = 0.4
+
+
+## One hand's cursor and hold. Never re-keyed: the left hand is always "left".
+class Hand:
+	var id: StringName
+	var joint: int
+	var smoothed: Vector2 = Vector2(0.5, 0.5)
+	var filter = HandMotionFilter.new()
+	var dwell: DwellDetector
+	var owner: StringName = &""
+	var resting: bool = false
+	var seen: bool = false
+	var since_tracked: float = INF
+
+	func _init(p_id: StringName, p_joint: int) -> void:
+		id = p_id
+		joint = p_joint
+
+	func reset() -> void:
+		filter.reset()
+		seen = false
+		resting = false
+		since_tracked = INF
+
 
 var _adapters: Array[InputAdapter] = []
 var _active: InputAdapter = null
 var _state: PlayerInputState = PlayerInputState.new()
 var _tracked: bool = false
 
-var _normalized: Vector2 = Vector2(0.5, 0.5)
-var _smoothed: Vector2 = Vector2(0.5, 0.5)
-var _cursor_filter = HandMotionFilter.new()
+var _hands: Dictionary = {}
+var _primary: StringName = HAND_RIGHT
+var _primary_idle: float = 0.0
 var _cursor_body_id := -1
 var _joint_filters: Dictionary = {}
 var _joint_tracking: Dictionary = {}
 var _joint_body_id := -1
-var _cursor_owner: StringName = &""
+## The target most recently claimed through the legacy set_cursor_owner().
+var _legacy_target: StringName = &""
 
 var _swipe: SwipeDetector
-var _dwell: DwellDetector
 var _movement: MovementDetector
 var _lean: LeanDetector
 var _bridge_supervisor: Node = null
@@ -73,7 +129,8 @@ func _process(delta: float) -> void:
 	_state = _active.get_player_state()
 	_update_tracking()
 	_filter_joints(delta)
-	_update_cursor(delta)
+	_update_hands(delta)
+	_update_primary(delta)
 	_feed_gestures(delta)
 
 
@@ -84,14 +141,75 @@ func is_player_tracked() -> bool:
 	return _tracked
 
 
-## True when a player is tracked and the hand that moves the cursor is itself
-## TRACKED. The cursor freezes on an inferred or missing hand, so any hold,
-## countdown or "hand found" message must ask this, not is_player_tracked().
-func is_cursor_hand_tracked() -> bool:
-	if not _tracked:
+## The two hand ids, left first. Keys for every per-hand call.
+func get_hand_ids() -> Array[StringName]:
+	return [HAND_LEFT, HAND_RIGHT]
+
+
+## "A hand is found": at least one hand is TRACKED right now. Readiness checks
+## and "hand found" messages ask this.
+func is_any_hand_tracked() -> bool:
+	for id: StringName in get_hand_ids():
+		if is_hand_tracked(id):
+			return true
+	return false
+
+
+## True when this hand is TRACKED this frame. The mouse drives only "right".
+func is_hand_tracked(hand: StringName) -> bool:
+	if not _tracked or not _hands.has(hand):
 		return false
-	var profile := AccessibilityManager.get_profile()
-	return _state.cursor_hand_tracked(profile.preferred_hand, profile.auto_hand)
+	if get_active_source() == &"mouse_keyboard" and hand != HAND_RIGHT:
+		return false
+	var joint := _state.get_joint((_hands[hand] as Hand).joint)
+	return joint != null and joint.tracking == GenericJoint.Tracking.TRACKED
+
+
+## True while the hand hangs at the player's side (see REST_ENTER_Y).
+func is_hand_resting(hand: StringName) -> bool:
+	return _hands.has(hand) and (_hands[hand] as Hand).resting
+
+
+## TRACKED and raised: this hand may charge a hold.
+func is_hand_pointing(hand: StringName) -> bool:
+	return is_hand_tracked(hand) and not is_hand_resting(hand)
+
+
+## Raised, and either TRACKED or frozen for less than HAND_GRACE_SECONDS. A
+## present hand still counts as "over" a target for arming rules, so one
+## INFERRED frame cannot look like the hand leaving.
+func is_hand_present(hand: StringName) -> bool:
+	if is_hand_pointing(hand):
+		return true
+	return is_hand_visible(hand) and not is_hand_resting(hand)
+
+
+## Whether a cursor should be drawn for this hand at all.
+func is_hand_visible(hand: StringName) -> bool:
+	if not _tracked or not _hands.has(hand):
+		return false
+	if get_active_source() == &"mouse_keyboard" and hand != HAND_RIGHT:
+		return false
+	if is_hand_tracked(hand):
+		return true
+	var h := _hands[hand] as Hand
+	return h.seen and h.since_tracked < HAND_GRACE_SECONDS
+
+
+## This hand's cursor: 0..1, calibrated, smoothed. Frozen while not TRACKED.
+func get_hand_cursor(hand: StringName) -> Vector2:
+	return (_hands[hand] as Hand).smoothed if _hands.has(hand) else Vector2(0.5, 0.5)
+
+
+## The hand behind the legacy single cursor.
+func get_primary_hand() -> StringName:
+	return _primary
+
+
+## True when the primary hand, the one behind the legacy single cursor, is
+## TRACKED. New code asks is_any_hand_tracked() or is_hand_pointing().
+func is_cursor_hand_tracked() -> bool:
+	return is_hand_tracked(_primary)
 
 
 func get_player_state() -> PlayerInputState:
@@ -108,19 +226,16 @@ func get_player_silhouette() -> Dictionary:
 	return bridge.get_player_silhouette() if bridge != null else {}
 
 
-## Raw metres, sensor camera space.
+## Raw metres, sensor camera space, of the primary hand.
 func get_hand_position() -> Vector3:
-	var hand := _state.best_hand(
-		AccessibilityManager.get_profile().preferred_hand,
-		AccessibilityManager.get_profile().auto_hand
-	)
-	return hand.position if hand != null else Vector3.ZERO
+	var joint := _state.get_joint((_hands[_primary] as Hand).joint)
+	return joint.position if joint != null and joint.is_usable() else Vector3.ZERO
 
 
-## The cursor: 0..1 on both axes, calibrated to this player, smoothed.
-## x grows to the player's right, y grows upward.
+## The legacy single cursor: the primary hand's cursor, 0..1 on both axes,
+## calibrated to this player, smoothed. x grows to the player's right, y up.
 func get_normalized_hand_position() -> Vector2:
-	return _smoothed
+	return get_hand_cursor(_primary)
 
 
 ## Both usable Kinect hands, in calibrated 0..1 coordinates. Mouse play keeps
@@ -130,11 +245,11 @@ func get_normalized_hands() -> Dictionary:
 	if not _tracked:
 		return hands
 	if get_active_source() == &"mouse_keyboard":
-		hands[&"right"] = _smoothed
+		hands[HAND_RIGHT] = get_hand_cursor(HAND_RIGHT)
 		return hands
 	for entry in [
-		[&"left", GenericJoint.Id.HAND_LEFT],
-		[&"right", GenericJoint.Id.HAND_RIGHT],
+		[HAND_LEFT, GenericJoint.Id.HAND_LEFT],
+		[HAND_RIGHT, GenericJoint.Id.HAND_RIGHT],
 	]:
 		var joint := _state.get_joint(int(entry[1]))
 		if joint == null or joint.tracking != GenericJoint.Tracking.TRACKED:
@@ -166,26 +281,81 @@ func get_bridge_supervisor() -> Node:
 	return _bridge_supervisor
 
 
-## A target claims the cursor while it is under it, and releases with an empty
-## id. Dwell runs for whoever holds the claim.
-func set_cursor_owner(target_id: StringName) -> void:
-	if target_id == _cursor_owner:
-		return
-	var previous := _cursor_owner
-	_cursor_owner = target_id
-	if not String(previous).is_empty() and _dwell.is_active():
-		_dwell.reset()
+# --- Targets and holds -------------------------------------------------------
+
+
+## A target claims one hand while that hand is over it, and releases it with an
+## empty id. Dwell runs per hand for whatever it holds. A target belongs to one
+## hand at a time, so two hands on one tile cannot both complete it: the claim
+## is refused (returns false) while the other hand holds that target.
+func set_hand_owner(hand: StringName, target_id: StringName) -> bool:
+	if not _hands.has(hand):
+		return false
+	var h := _hands[hand] as Hand
+	if target_id == h.owner:
+		return true
+	if not String(target_id).is_empty() and not String(get_target_hand(target_id)).is_empty():
+		return false
+	var previous := h.owner
+	var holding := h.dwell.is_active()
+	h.owner = target_id
+	h.dwell.reset()
+	if holding and not String(previous).is_empty():
+		hand_dwell_cancelled.emit(hand, previous)
 		dwell_cancelled.emit(previous)
-	else:
-		_dwell.reset()
+	return true
 
 
+func get_hand_owner(hand: StringName) -> StringName:
+	return (_hands[hand] as Hand).owner if _hands.has(hand) else &""
+
+
+## The hand holding a target, or an empty id.
+func get_target_hand(target_id: StringName) -> StringName:
+	if String(target_id).is_empty():
+		return &""
+	for id: StringName in get_hand_ids():
+		if (_hands[id] as Hand).owner == target_id:
+			return id
+	return &""
+
+
+func get_hand_dwell_progress(hand: StringName) -> float:
+	return (_hands[hand] as Hand).dwell.progress if _hands.has(hand) else 0.0
+
+
+## Legacy single-cursor claim: gives the target to the primary hand, taking it
+## from the other hand if needed. An empty id releases the primary hand and any
+## hand still holding the last legacy target.
+func set_cursor_owner(target_id: StringName) -> void:
+	if String(target_id).is_empty():
+		set_hand_owner(_primary, &"")
+		var holder := get_target_hand(_legacy_target)
+		if not String(holder).is_empty():
+			set_hand_owner(holder, &"")
+		_legacy_target = &""
+		return
+	var other := get_target_hand(target_id)
+	if not String(other).is_empty() and other != _primary:
+		set_hand_owner(other, &"")
+	_legacy_target = target_id
+	set_hand_owner(_primary, target_id)
+
+
+## The primary hand's target, or the other hand's when the primary holds none.
 func get_cursor_owner() -> StringName:
-	return _cursor_owner
+	var own := get_hand_owner(_primary)
+	if not String(own).is_empty():
+		return own
+	return get_hand_owner(_other_hand(_primary))
 
 
+## Progress of the hold get_cursor_owner() reports.
 func get_dwell_progress() -> float:
-	return _dwell.progress
+	var hand := _primary
+	if String(get_hand_owner(hand)).is_empty():
+		hand = _other_hand(_primary)
+	return get_hand_dwell_progress(hand)
 
 
 ## Everything the debug overlay needs about arbitration, with no device names
@@ -229,8 +399,7 @@ func _select_adapter() -> void:
 		return
 	_active = best
 	_reset_gestures()
-	_cursor_filter.reset()
-	_cursor_body_id = -1
+	_reset_hands()
 	_joint_filters.clear()
 	_joint_tracking.clear()
 	_joint_body_id = -1
@@ -256,15 +425,14 @@ func _update_tracking() -> void:
 		return
 	_tracked = now
 	if _tracked:
-		_cursor_filter.reset()
+		_reset_hands()
 		_cursor_body_id = _state.body_id
 		_joint_filters.clear()
 		_joint_tracking.clear()
 		_joint_body_id = _state.body_id
 		player_detected.emit()
 	else:
-		_cursor_filter.reset()
-		_cursor_body_id = -1
+		_reset_hands()
 		_joint_filters.clear()
 		_joint_tracking.clear()
 		_joint_body_id = -1
@@ -304,28 +472,85 @@ func _filter_joints(delta: float) -> void:
 			_joint_tracking.erase(id)
 
 
-func _update_cursor(delta: float) -> void:
-	_normalized = AccessibilityManager.normalize_hand(_state)
-	if _tracked:
-		if _state.body_id != _cursor_body_id:
-			_cursor_filter.reset()
-			_cursor_body_id = _state.body_id
-		var hand := _state.best_hand(
-			AccessibilityManager.get_profile().preferred_hand,
-			AccessibilityManager.get_profile().auto_hand)
-		if hand != null and hand.tracking == GenericJoint.Tracking.TRACKED:
-			_smoothed = _cursor_filter.update(_normalized, delta,
-				0.0 if get_active_source() != &"mouse_keyboard" else AccessibilityManager.get_smoothing(),
-				hand.tracking)
+## Each hand is normalized on its own through the calibrated range, and only a
+## TRACKED sample moves its cursor. An INFERRED or missing hand freezes its own
+## cursor and leaves the other hand alone.
+func _update_hands(delta: float) -> void:
+	# Keeps AccessibilityManager's calibration view of both hands current.
+	AccessibilityManager.normalize_hand(_state, (_hands[_primary] as Hand).joint)
+	if not _tracked:
+		return
+	if _state.body_id != _cursor_body_id:
+		# A different person: the previous player's partial holds and claims
+		# must not carry over, or the newcomer could finish someone else's hold.
+		_cancel_holds(true)
+		_reset_hands()
+		_cursor_body_id = _state.body_id
+	var mouse := get_active_source() == &"mouse_keyboard"
+	# Sensor joints were already filtered in _filter_joints.
+	var strength := AccessibilityManager.get_smoothing() if mouse else 0.0
+	for id: StringName in get_hand_ids():
+		var h := _hands[id] as Hand
+		var point := AccessibilityManager.normalize_joint(_state, h.joint)
+		if not is_hand_tracked(id) or point.x < 0.0:
+			h.since_tracked += delta
+			continue
+		h.smoothed = h.filter.update(point, delta, strength, GenericJoint.Tracking.TRACKED)
+		h.seen = true
+		h.since_tracked = 0.0
+		if mouse:
+			h.resting = false
+		elif h.resting:
+			h.resting = h.smoothed.y < REST_EXIT_Y
+		else:
+			h.resting = h.smoothed.y < REST_ENTER_Y
+
+
+## The primary hand moves to the other hand only after it has been unable to
+## point for PRIMARY_HANDOFF_SECONDS while the other hand can.
+func _update_primary(delta: float) -> void:
+	if not _tracked or is_hand_pointing(_primary):
+		_primary_idle = 0.0
+		return
+	_primary_idle += delta
+	var other := _other_hand(_primary)
+	if _primary_idle >= PRIMARY_HANDOFF_SECONDS and is_hand_pointing(other):
+		_set_primary(other)
+
+
+func _set_primary(hand: StringName) -> void:
+	if hand == _primary:
+		return
+	_primary = hand
+	_primary_idle = 0.0
+	# The jump between hands is neither a swipe nor an aim movement.
+	_swipe.reset()
+	_movement.reset()
+	primary_hand_changed.emit(hand)
+
+
+func _other_hand(hand: StringName) -> StringName:
+	return HAND_LEFT if hand == HAND_RIGHT else HAND_RIGHT
+
+
+func _reset_hands() -> void:
+	_cursor_body_id = -1
+	for id: StringName in get_hand_ids():
+		(_hands[id] as Hand).reset()
+	_primary_idle = 0.0
+	_set_primary(HAND_RIGHT)
 
 
 func _feed_gestures(delta: float) -> void:
 	if not _tracked:
 		return
-	_swipe.feed(_smoothed, delta)
-	_movement.feed(_smoothed, delta)
+	var cursor := get_normalized_hand_position()
+	_swipe.feed(cursor, delta)
+	_movement.feed(cursor, delta)
 	_lean.feed(_state, delta)
-	_dwell.feed(not String(_cursor_owner).is_empty() and is_cursor_hand_tracked(), _smoothed, delta)
+	for id: StringName in get_hand_ids():
+		var h := _hands[id] as Hand
+		h.dwell.feed(not String(h.owner).is_empty() and is_hand_pointing(id), h.smoothed, delta)
 
 
 func _build_detectors() -> void:
@@ -334,13 +559,17 @@ func _build_detectors() -> void:
 	_swipe.swiped.connect(_on_swiped)
 	add_child(_swipe)
 
-	_dwell = DwellDetector.new()
-	_dwell.name = "DwellDetector"
-	_dwell.dwell_started.connect(_on_dwell_started)
-	_dwell.dwell_progress_changed.connect(_on_dwell_progress_changed)
-	_dwell.dwell_completed.connect(_on_dwell_completed)
-	_dwell.dwell_cancelled.connect(_on_dwell_cancelled)
-	add_child(_dwell)
+	for entry in [[HAND_LEFT, GenericJoint.Id.HAND_LEFT], [HAND_RIGHT, GenericJoint.Id.HAND_RIGHT]]:
+		var id: StringName = entry[0]
+		var h := Hand.new(id, int(entry[1]))
+		h.dwell = DwellDetector.new()
+		h.dwell.name = "DwellDetector_%s" % id
+		h.dwell.dwell_started.connect(_on_dwell_started.bind(id))
+		h.dwell.dwell_progress_changed.connect(_on_dwell_progress_changed.bind(id))
+		h.dwell.dwell_completed.connect(_on_dwell_completed.bind(id))
+		h.dwell.dwell_cancelled.connect(_on_dwell_cancelled.bind(id))
+		add_child(h.dwell)
+		_hands[id] = h
 
 	_movement = MovementDetector.new()
 	_movement.name = "MovementDetector"
@@ -356,12 +585,24 @@ func _reset_gestures() -> void:
 	_swipe.reset()
 	# A hold in progress when the player is lost is cancelled out loud, so the
 	# target that showed its charge clears it instead of freezing part-full.
-	var holding := _dwell.is_active()
-	_dwell.reset()
-	if holding and not String(_cursor_owner).is_empty():
-		dwell_cancelled.emit(_cursor_owner)
+	_cancel_holds(false)
 	_movement.reset()
 	_lean.reset()
+
+
+## Cancels every hand's hold, telling its target, and optionally drops every
+## claim so targets have to be claimed afresh.
+func _cancel_holds(release: bool) -> void:
+	for id: StringName in get_hand_ids():
+		var h := _hands[id] as Hand
+		var holding := h.dwell.is_active()
+		var owner := h.owner
+		h.dwell.reset()
+		if release:
+			h.owner = &""
+		if holding and not String(owner).is_empty():
+			hand_dwell_cancelled.emit(id, owner)
+			dwell_cancelled.emit(owner)
 
 
 func _on_swiped(direction: int) -> void:
@@ -371,20 +612,28 @@ func _on_swiped(direction: int) -> void:
 		swipe_right.emit()
 
 
-func _on_dwell_started() -> void:
-	dwell_started.emit(_cursor_owner)
+func _on_dwell_started(hand: StringName) -> void:
+	var target := get_hand_owner(hand)
+	hand_dwell_started.emit(hand, target)
+	dwell_started.emit(target)
 
 
-func _on_dwell_progress_changed(progress: float) -> void:
-	dwell_progress_changed.emit(_cursor_owner, progress)
+func _on_dwell_progress_changed(progress: float, hand: StringName) -> void:
+	var target := get_hand_owner(hand)
+	hand_dwell_progress_changed.emit(hand, target, progress)
+	dwell_progress_changed.emit(target, progress)
 
 
-func _on_dwell_completed() -> void:
-	dwell_completed.emit(_cursor_owner)
+func _on_dwell_completed(hand: StringName) -> void:
+	var target := get_hand_owner(hand)
+	hand_dwell_completed.emit(hand, target)
+	dwell_completed.emit(target)
 
 
-func _on_dwell_cancelled() -> void:
-	dwell_cancelled.emit(_cursor_owner)
+func _on_dwell_cancelled(hand: StringName) -> void:
+	var target := get_hand_owner(hand)
+	hand_dwell_cancelled.emit(hand, target)
+	dwell_cancelled.emit(target)
 
 
 func _on_lean_changed(direction: int) -> void:

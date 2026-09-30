@@ -99,17 +99,31 @@ Both hands cut at once when both are tracked. One hand is
 enough.
 
 Buttons on the start, pause and game-over panels accept a click or a dwell of
-the hand cursor for the player's hold time. A button under the hand when its
+either hand for the player's hold time. One hand holds a button at a time;
+if it leaves, the other hand can start its own hold. A button under the hand when its
 panel opens, or one that has just fired, waits for the hand to leave. `Esc` or
 the Pause corner button toggles pause; the corner only charges while the hand
 moves slower than 420 px/s, so a slice across it does not pause. Starting or
-resuming goes through a readiness check (hand or mouse seen for 1 s) and a
+resuming goes through a readiness check (at least one hand TRACKED, or the
+mouse, for 1 s) and a
 3-second countdown. If the sensor
 loses the player, spawning and movement freeze until tracking returns, so a
 lost track never costs a life.
 
 No grabbing, closed hand, crouching or jumping. Hand open or closed is Kinect v2
 only, so the protocol leaves it out and dwell does that job everywhere.
+
+## Two hands
+
+InputManager keeps a left and a right hand, each with its own cursor, filter,
+dwell and claimed target. A hand's cursor moves only on TRACKED samples, so an
+INFERRED frame freezes that hand alone and can never move the other cursor or
+swap them. A hand below 10 percent of the calibrated height is resting and is
+ignored until it rises past 16 percent. Menus, calibration and the Energy
+Slice overlays take either hand; a target is held by one hand at a time, so
+two hands on one tile fire it once. The older single-cursor calls follow a
+primary hand for code that has not moved to the per-hand API. The mouse is
+the right hand.
 
 ## Rules
 

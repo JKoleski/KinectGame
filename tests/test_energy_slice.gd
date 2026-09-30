@@ -155,6 +155,7 @@ func _check_scene() -> void:
 	await _check_dwell_rules(packed)
 	await _check_readiness(packed)
 	await _check_inferred_hand(packed)
+	await _check_frozen_holder_keeps_the_hold(packed)
 	_check_countdown_centring(packed)
 	await _check_spawn_and_look(packed)
 	if _failures > 0:
@@ -205,7 +206,7 @@ func _check_inferred_hand(packed: PackedScene) -> void:
 	var on_start: Vector2 = buttons[0].get_global_rect().get_center()
 	game._dwell_capture = false
 	game._dwell_age = 10.0
-	game._hand = on_start
+	_point(game, on_start)
 	for i in 60:
 		_dwell_tick(game, 0.1)
 	_check(not game._running, "an inferred hand does not complete the Start hold")
@@ -224,16 +225,16 @@ func _check_inferred_hand(packed: PackedScene) -> void:
 	game._phase = game.Phase.PLAY
 	game._dwell_age = 10.0
 	game._dwell_capture = false
-	game._dwell_blocked = null
-	game._hand = game._pause_button.get_global_rect().get_center()
+	game._dwell_blocked.clear()
+	_point(game, game._pause_button.get_global_rect().get_center())
 	for i in 60:
-		game._hand_speed = 0.0
+		game._hand_speeds = {&"right": 0.0}
 		_dwell_tick(game, 0.1)
 	_check(not game._paused, "an inferred hand does not complete the pause hold")
 
 	state.get_joint(GenericJoint.Id.HAND_RIGHT).tracking = GenericJoint.Tracking.TRACKED
 	for i in 60:
-		game._hand_speed = 0.0
+		game._hand_speeds = {&"right": 0.0}
 		_dwell_tick(game, 0.1)
 		if game._paused:
 			break
@@ -241,6 +242,62 @@ func _check_inferred_hand(packed: PackedScene) -> void:
 
 	im.set("_active", saved_active)
 	im.set("_state", saved_state)
+	game.queue_free()
+	await process_frame
+
+
+## Both hands rest on Start. The right hand charges; every fourth frame it
+## drops to INFERRED for one frame. The hold pauses on those frames instead of
+## restarting or passing to the left hand, and still completes.
+func _check_frozen_holder_keeps_the_hold(packed: PackedScene) -> void:
+	var im := root.get_node(^"InputManager")
+	var saved_active = im.get("_active")
+	var saved_state = im.get("_state")
+	var game := packed.instantiate() as Control
+	root.add_child(game)
+	await process_frame
+	await process_frame
+	game._show_overlay("t", "b", "s", game._start_game)
+	await process_frame
+	await process_frame
+	im.set("_active", null)
+	var state := PlayerInputState.new()
+	state.player_tracked = true
+	var tracked := GenericJoint.Tracking.TRACKED
+	var centre := Vector3(0.0, 0.45, 2.1)
+	state.set_joint(GenericJoint.Id.SHOULDER_LEFT, JointData.create(centre + Vector3(-0.19, 0, 0), tracked))
+	state.set_joint(GenericJoint.Id.SHOULDER_RIGHT, JointData.create(centre + Vector3(0.19, 0, 0), tracked))
+	state.set_joint(GenericJoint.Id.HAND_LEFT, JointData.create(centre + Vector3(-0.1, 0.0, -0.3), tracked))
+	state.set_joint(GenericJoint.Id.HAND_RIGHT, JointData.create(centre + Vector3(0.1, 0.0, -0.3), tracked))
+	im.set("_state", state)
+	im.set("_tracked", true)
+	im.call("_reset_hands")
+	im.call("_update_hands", 0.05)
+
+	var buttons: Array[Button] = []
+	game._collect_buttons(game._overlay, buttons)
+	var on_start: Vector2 = buttons[0].get_global_rect().get_center()
+	game._pointers = {&"left": on_start, &"right": on_start}
+	game._dwell_capture = false
+	game._dwell_age = 10.0
+	game._dwell_blocked.clear()
+	var right := state.get_joint(GenericJoint.Id.HAND_RIGHT)
+	var holders: Array = []
+	for i in 80:
+		right.tracking = GenericJoint.Tracking.INFERRED if i % 4 == 3 else tracked
+		im.call("_update_hands", 0.05)
+		game._pointers = {&"left": on_start, &"right": on_start}
+		_dwell_tick(game, 0.05)
+		if game._running:
+			break
+		if not game._dwell_hand in holders:
+			holders.append(game._dwell_hand)
+	_check(holders == [&"right"], "one INFERRED frame never hands the hold to the other hand (holders %s)" % str(holders))
+	_check(game._running, "the flickering hand's hold still starts the round")
+
+	im.set("_active", saved_active)
+	im.set("_state", saved_state)
+	im.call("_reset_hands")
 	game.queue_free()
 	await process_frame
 
@@ -340,14 +397,14 @@ func _check_dwell_rules(packed: PackedScene) -> void:
 	game._collect_buttons(game._overlay, buttons)
 	var on_start: Vector2 = buttons[0].get_global_rect().get_center()
 	# The hand is resting on Start as the overlay opens.
-	game._hand = on_start
+	_point(game, on_start)
 	game._show_overlay("t", "b", "s", game._start_game)
 	await process_frame
 	await process_frame
 	buttons.clear()
 	game._collect_buttons(game._overlay, buttons)
 	on_start = buttons[0].get_global_rect().get_center()
-	game._hand = on_start
+	_point(game, on_start)
 	# The two frames above let the containers lay out, and the game's own
 	# frames read the real (absent) hand. Restore the state _show_overlay
 	# leaves, so the next tick is the overlay's first look at this hand.
@@ -356,9 +413,9 @@ func _check_dwell_rules(packed: PackedScene) -> void:
 	for i in 40:
 		_dwell_tick(game, 0.1)
 	_check(not game._running, "a button that was under the hand when it appeared ignores the hold")
-	game._hand = Vector2(4, 4)
+	_point(game, Vector2(4, 4))
 	_dwell_tick(game, 0.1)
-	game._hand = on_start
+	_point(game, on_start)
 	for i in 40:
 		_dwell_tick(game, 0.1)
 		if game._running:
@@ -366,15 +423,15 @@ func _check_dwell_rules(packed: PackedScene) -> void:
 	_check(game._running, "after leaving and coming back, a hold starts the round")
 
 	var pause: Button = game._pause_button
-	game._hand = Vector2(4, 4)
+	_point(game, Vector2(4, 4))
 	_dwell_tick(game, 0.5)
-	game._hand = pause.get_global_rect().get_center()
+	_point(game, pause.get_global_rect().get_center())
 	for i in 40:
-		game._hand_speed = 2000.0
+		game._hand_speeds = {&"right": 2000.0}
 		_dwell_tick(game, 0.1)
 	_check(not game._paused, "a hand sweeping fast across the pause corner does not pause")
 	for i in 40:
-		game._hand_speed = 0.0
+		game._hand_speeds = {&"right": 0.0}
 		_dwell_tick(game, 0.1)
 		if game._paused:
 			break
@@ -406,6 +463,12 @@ func _check_readiness(packed: PackedScene) -> void:
 	_check(game._phase == game.Phase.PLAY and game._go_time > 0.0)
 	game.queue_free()
 	await process_frame
+
+
+## Puts the right hand, the mouse's hand, at a screen point for the overlay.
+func _point(game: Control, point: Vector2) -> void:
+	game._hand = point
+	game._pointers = {&"right": point}
 
 
 func _dwell_tick(game: Control, delta: float) -> void:

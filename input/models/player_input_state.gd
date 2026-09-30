@@ -46,31 +46,24 @@ func shoulder_center() -> Vector3:
 	return Vector3.ZERO
 
 
-## The hand to drive the cursor with. With [param auto] the better-tracked hand
-## wins, so a player whose preferred arm drops out keeps playing with the other.
+## Legacy single-hand lookup. With [param auto], the preferred hand while it is
+## usable (TRACKED or INFERRED), otherwise the other usable hand. It never
+## compares tracking levels, because swapping to whichever hand is tracked
+## better on this frame is what made the old single cursor flip between hands.
+## Menus and holds use InputManager's per-hand cursors instead.
 func best_hand(preferred: int, auto: bool) -> JointData:
 	if not GenericJoint.is_hand(preferred):
 		preferred = GenericJoint.Id.HAND_RIGHT
 	var primary := get_joint(preferred)
-	if not auto:
-		return primary if primary != null and primary.is_usable() else null
-	var fallback := get_joint(GenericJoint.other_hand(preferred))
-	var primary_ok := primary != null and primary.is_usable()
-	var fallback_ok := fallback != null and fallback.is_usable()
-	if primary_ok and fallback_ok:
-		# A solidly tracked hand beats an inferred one, otherwise keep the
-		# preferred hand so the cursor does not flip back and forth.
-		return fallback if fallback.tracking > primary.tracking else primary
-	if primary_ok:
+	if primary != null and primary.is_usable():
 		return primary
-	if fallback_ok:
-		return fallback
-	return null
+	if not auto:
+		return null
+	var fallback := get_joint(GenericJoint.other_hand(preferred))
+	return fallback if fallback != null and fallback.is_usable() else null
 
 
-## True when the hand that drives the cursor is solidly tracked. An inferred
-## hand still counts toward "a player is here", but InputManager does not move
-## the cursor on it, so nothing that completes a hold may trust it either.
+## True when [method best_hand] returns a TRACKED hand.
 func cursor_hand_tracked(preferred: int, auto: bool) -> bool:
 	var hand := best_hand(preferred, auto)
 	return hand != null and hand.tracking == GenericJoint.Tracking.TRACKED

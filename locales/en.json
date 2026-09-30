@@ -30,11 +30,6 @@
         "medium": "Medium",
         "heavy": "Heavy"
       },
-      "hand": {
-        "either": "Either hand",
-        "left": "Left hand",
-        "right": "Right hand"
-      },
       "current": "Current",
       "seconds": "%s s",
       "decimal": ".",
@@ -45,7 +40,6 @@
       "explain": {
         "acc_dwell": "How long your hand stays still on an option before it is chosen.",
         "acc_swipe": "How far your hand has to travel to count as a swipe.",
-        "acc_hand": "Which hand moves the cursor. Either hand follows the one seen best.",
         "acc_smoothing": "Steadies the cursor if your hand shakes. Stronger feels slower.",
         "acc_lang": "The language for text and spoken instructions.",
         "acc_trail": "The colour of the glowing trail that follows your hands.",
@@ -55,18 +49,10 @@
         "acc_motion": "No slash trails or sparks",
         "acc_narration": "Reads the setup steps aloud"
       },
-      "hand_trial": {
-        "left": "Raise your LEFT HAND and hold it on Confirm",
-        "right": "Raise your RIGHT HAND and hold it on Confirm",
-        "confirm": "Confirm",
-        "cancel": "Cancel",
-        "timeout": "Not confirmed: back to the previous hand in %d s"
-      },
       "tiles": {
         "acc_dwell": "Selection time",
         "acc_swipe": "Movement distance",
         "acc_smoothing": "Steady my hand",
-        "acc_hand": "Hand to play with",
         "acc_seated": "Position",
         "acc_motion": "Calmer screen",
         "acc_narration": "Voice instructions",
@@ -128,21 +114,23 @@
   },
   "calibration": {
     "step_count": "Step %d of %d",
-    "move_first": "Move your hand toward the next edge first",
+    "move_first": "Move the named hand toward the next edge first",
     "left": {
-      "prompt": "Move your hand as far LEFT as is comfortable",
-      "hint": "Then hold it still"
+      "prompt": "Reach as far LEFT as is comfortable with your LEFT hand",
+      "hint": "Then hold it still",
+      "prompt_any": "Reach as far LEFT as is comfortable"
     },
     "right": {
-      "prompt": "Now as far RIGHT as is comfortable",
-      "hint": "Then hold it still"
+      "prompt": "Now reach as far RIGHT as is comfortable with your RIGHT hand",
+      "hint": "Then hold it still",
+      "prompt_any": "Now reach as far RIGHT as is comfortable"
     },
     "up": {
-      "prompt": "Now as far UP as is comfortable",
+      "prompt": "Now raise both hands as far UP as is comfortable",
       "hint": "Then hold it still"
     },
     "down": {
-      "prompt": "Now as far DOWN as is comfortable",
+      "prompt": "Now lower both hands as far DOWN as is comfortable",
       "hint": "Then hold it still"
     },
     "skip": "Press SPACE to skip and use standard settings",

@@ -61,10 +61,12 @@ func _process(_delta: float) -> bool:
 	_test_dwell_ring_tracks_decay()
 	_test_targets_clear_the_size_floor()
 	_test_accessibility_ui_writes_through_the_manager()
-	_test_hand_picker_cannot_strand_the_cursor()
+	_test_there_is_no_hand_setting()
 	_test_fresh_tiles_wait_for_the_hand_to_arrive()
 	_test_one_hold_fires_once()
 	_test_overlap_strip_has_one_owner()
+	_test_two_hands_on_one_tile_fire_once()
+	_test_frozen_hand_cannot_lock_out_the_other()
 	_test_tile_charge_clears_when_the_player_leaves()
 	_test_boot_scene_routes_into_the_game()
 	_test_settings_scene_comes_back_to_the_game()
@@ -212,7 +214,7 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 		return
 
 	var ids: Array = panel.call("get_visible_target_ids")
-	_expect_int(ids.size(), 8, "the first page holds eight targets")
+	_expect_int(ids.size(), 7, "the first page holds seven targets")
 	_expect(
 		ids.has(&"acc_calibrate") and ids.has(&"acc_more") and ids.has(&"acc_done"),
 		"the first page keeps calibration, the way to more settings, and the way out apart"
@@ -329,72 +331,179 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 	panel.queue_free()
 
 
-## Choosing a specific hand is only applied on trial. If the new hand never
-## reaches Confirm, the previous hand comes back on its own, so a player whose
-## chosen hand is out of view is never left with a cursor that cannot move.
-func _test_hand_picker_cannot_strand_the_cursor() -> void:
-	_begin("choosing a hand needs confirming with that hand, or it reverts")
+## Both hands always drive their own cursor, so there is no hand to choose. An
+## old save that still names a preferred hand loads without error and changes
+## nothing about which hands work.
+func _test_there_is_no_hand_setting() -> void:
+	_begin("there is no hand setting, and old saves with one still load")
 
 	var panel := _instantiate("res://scenes/ui/accessibility_ui.tscn")
 	if panel == null:
 		return
-	var profile: AccessibilityProfile = _call(_access, "get_profile", [])
-	profile.auto_hand = true
-	profile.preferred_hand = GenericJoint.Id.HAND_RIGHT
-	_call(_access, "set_profile", [profile])
-	_call(root.get_node(^"SaveManager"), "save_profile", [profile])
-
-	_activate(panel, &"acc_hand")
-	_activate(panel, &"acc_hand_choice_1")
-	profile = _call(_access, "get_profile", [])
-	_expect(bool(panel.call("is_hand_trial_active")), "choosing the left hand starts a trial")
-	_expect(not profile.auto_hand and profile.preferred_hand == GenericJoint.Id.HAND_LEFT,
-		"during the trial the cursor follows the left hand")
 	var ids: Array = panel.call("get_visible_target_ids")
-	_expect(ids.has(&"acc_hand_confirm") and ids.has(&"acc_hand_cancel"), "the trial offers Confirm and Cancel")
-	var saved: AccessibilityProfile = _call(root.get_node(^"SaveManager"), "load_profile", [])
-	_expect(saved.auto_hand, "the trial hand is not saved before it is confirmed")
-
-	# Nobody holds Confirm: the time runs out and the old hand is back.
-	panel.call("_process", 4.0)
-	_expect(bool(panel.call("is_hand_trial_active")), "the trial is still open after 4 s")
-	panel.call("_process", 7.0)
-	profile = _call(_access, "get_profile", [])
-	_expect(not bool(panel.call("is_hand_trial_active")), "the trial ends when its time runs out")
-	_expect(profile.auto_hand and profile.preferred_hand == GenericJoint.Id.HAND_RIGHT,
-		"a trial nobody confirmed restores the previous hand")
-
-	_activate(panel, &"acc_hand")
-	_activate(panel, &"acc_hand_choice_1")
-	_activate(panel, &"acc_hand_cancel")
-	profile = _call(_access, "get_profile", [])
-	_expect(profile.auto_hand, "Cancel restores the previous hand")
-
-	_activate(panel, &"acc_hand")
-	_activate(panel, &"acc_hand_choice_2")
-	root.remove_child(panel)
-	panel.free()
-	profile = _call(_access, "get_profile", [])
-	_expect(profile.auto_hand, "leaving the screen during a trial restores the previous hand")
-	panel = _instantiate("res://scenes/ui/accessibility_ui.tscn")
-
-	_activate(panel, &"acc_hand")
-	_activate(panel, &"acc_hand_choice_1")
-	_activate(panel, &"acc_hand_confirm")
-	profile = _call(_access, "get_profile", [])
-	_expect(not bool(panel.call("is_hand_trial_active")), "Confirm ends the trial")
-	_expect(not profile.auto_hand and profile.preferred_hand == GenericJoint.Id.HAND_LEFT,
-		"Confirm keeps the left hand")
-	panel.call("_process", 20.0)
-	profile = _call(_access, "get_profile", [])
-	_expect(profile.preferred_hand == GenericJoint.Id.HAND_LEFT, "a confirmed hand does not time out")
-
-	# Either hand needs no trial: any visible hand drives the cursor.
-	_activate(panel, &"acc_hand")
-	_activate(panel, &"acc_hand_choice_0")
-	profile = _call(_access, "get_profile", [])
-	_expect(profile.auto_hand and not bool(panel.call("is_hand_trial_active")), "Either hand applies at once")
+	_expect(not ids.has(&"acc_hand"), "the settings page has no hand tile")
 	panel.queue_free()
+
+	var save := root.get_node(^"SaveManager")
+	var old := AccessibilityProfile.new()
+	old.preferred_hand = GenericJoint.Id.HAND_LEFT
+	old.auto_hand = false
+	_call(save, "save_profile", [old])
+	var loaded: AccessibilityProfile = _call(save, "load_profile", [])
+	_expect(loaded != null and loaded.preferred_hand == GenericJoint.Id.HAND_LEFT and not loaded.auto_hand,
+		"an old save's hand fields load unchanged")
+	var im := root.get_node(^"InputManager")
+	_expect(im.get_hand_ids() == [&"left", &"right"], "both hands are always available")
+	_call(save, "save_profile", [AccessibilityProfile.new()])
+
+
+## Two hands on one tile: the tile claims one of them and the other only lights
+## the focus ring. Holding both hands there for several dwell durations fires
+## the tile exactly once, and if the charging hand leaves, the other takes over.
+func _test_two_hands_on_one_tile_fire_once() -> void:
+	_begin("two hands on one tile fire it once")
+
+	var im := root.get_node(^"InputManager")
+	for hand: StringName in im.get_hand_ids():
+		im.set_hand_owner(hand, &"")
+	var delay := float(_dwell_tile.get_script_constant_map()["ARM_DELAY"])
+	var saved_active = im.get("_active")
+	var saved_state = im.get("_state")
+	var saved_tracked: bool = im.get("_tracked")
+	im.set("_active", null)
+	im.set("_state", _two_hand_body())
+	im.set("_tracked", true)
+	im.call("_update_hands", 0.033)
+	_expect(im.is_hand_pointing(&"left") and im.is_hand_pointing(&"right"), "both hands point")
+
+	var tile: Control = _dwell_tile.new()
+	tile.set("target_id", &"test_both_tile")
+	root.add_child(tile)
+	var fired := [0]
+	tile.connect(&"activated", func() -> void: fired[0] += 1)
+	var completions: Array = []
+	var on_complete := func(hand: StringName, id: StringName) -> void:
+		if id == &"test_both_tile":
+			completions.append(hand)
+	im.hand_dwell_completed.connect(on_complete)
+
+	var both := {&"left": true, &"right": true}
+	tile.call("_step_hands", {&"left": false, &"right": false}, delay)
+	tile.call("_step_hands", both, 0.01)
+	var holder: StringName = im.get_target_hand(&"test_both_tile")
+	var other: StringName = &"left" if holder == &"right" else &"right"
+	_expect(not String(holder).is_empty(), "one hand holds the tile")
+	_expect(im.get_hand_owner(other) == &"", "the other hand holds nothing")
+	_expect(not im.set_hand_owner(other, &"test_both_tile"), "a second hand cannot claim a held tile")
+	var duration: float = _access.get_dwell_duration()
+	var t := 0.0
+	while t < duration * 3.0:
+		tile.call("_step_hands", both, 0.05)
+		im.call("_feed_gestures", 0.05)
+		t += 0.05
+	im.hand_dwell_completed.disconnect(on_complete)
+	_expect_int(fired[0], 1, "held with both hands for three dwell times, the tile fires once")
+	_expect_int(completions.size(), 1, "only one hand completed a hold")
+
+	# Re-arm, then the charging hand leaves: the other hand takes the tile.
+	tile.call("_step_hands", {&"left": false, &"right": false}, 0.05)
+	tile.call("_step_hands", both, 0.05)
+	holder = im.get_target_hand(&"test_both_tile")
+	other = &"left" if holder == &"right" else &"right"
+	var inside := {holder: false, other: true}
+	tile.call("_step_hands", inside, 0.05)
+	_expect(im.get_target_hand(&"test_both_tile") == other, "when the charging hand leaves, the other takes over")
+	_expect(im.get_hand_owner(holder) == &"", "the hand that left holds nothing")
+
+	tile.queue_free()
+	for hand: StringName in im.get_hand_ids():
+		im.set_hand_owner(hand, &"")
+	im.set("_active", saved_active)
+	im.set("_state", saved_state)
+	im.set("_tracked", saved_tracked)
+	im.call("_reset_hands")
+
+
+## The primary (right) hand flickers: INFERRED two frames out of three, so it
+## is present over the tile but rarely TRACKED. The left hand is TRACKED and
+## still. Through the real per-frame path (InputManager hands, the tile's own
+## _process, per-hand dwell), the left hand must claim the tile and fire it;
+## the frozen hand must not take the claim and starve it.
+func _test_frozen_hand_cannot_lock_out_the_other() -> void:
+	_begin("a flickering hand cannot lock a still hand out of a tile")
+
+	var im := root.get_node(^"InputManager")
+	for hand: StringName in im.get_hand_ids():
+		im.set_hand_owner(hand, &"")
+	var delay := float(_dwell_tile.get_script_constant_map()["ARM_DELAY"])
+	var saved_active = im.get("_active")
+	var saved_state = im.get("_state")
+	var saved_tracked: bool = im.get("_tracked")
+	var state := _two_hand_body()
+	im.set("_active", null)
+	im.set("_state", state)
+	im.set("_tracked", true)
+	im.call("_reset_hands")
+	im.call("_update_hands", 0.02)
+
+	var tile: Control = _dwell_tile.new()
+	tile.set("target_id", &"test_frozen_tile")
+	root.add_child(tile)
+	tile.position = Vector2.ZERO
+	tile.size = root.get_visible_rect().size
+	# Armed: no hand over it for ARM_DELAY.
+	tile.call("_step_hands", {&"left": false, &"right": false}, delay)
+	var fired := [0]
+	tile.connect(&"activated", func() -> void: fired[0] += 1)
+	var completions: Array = []
+	var on_complete := func(hand: StringName, id: StringName) -> void:
+		if id == &"test_frozen_tile":
+			completions.append(hand)
+	im.hand_dwell_completed.connect(on_complete)
+
+	var right := state.get_joint(GenericJoint.Id.HAND_RIGHT)
+	var first_holder: StringName = &""
+	var duration: float = _access.get_dwell_duration()
+	var t := 0.0
+	var frame := 0
+	while t < duration * 2.0 and fired[0] == 0:
+		frame += 1
+		if frame % 3 == 0:
+			right.tracking = GenericJoint.Tracking.TRACKED
+		else:
+			right.tracking = GenericJoint.Tracking.INFERRED
+		im.call("_update_hands", 0.02)
+		im.call("_update_primary", 0.02)
+		tile.call("_process", 0.02)
+		im.call("_feed_gestures", 0.02)
+		if String(first_holder).is_empty():
+			first_holder = im.get_target_hand(&"test_frozen_tile")
+		t += 0.02
+	im.hand_dwell_completed.disconnect(on_complete)
+	_expect(im.get_primary_hand() == &"right", "the flickering hand is still the primary")
+	_expect(first_holder == &"left", "the TRACKED hand claims the tile (got %s)" % first_holder)
+	_expect_int(fired[0], 1, "the tile fires")
+	_expect(completions == [&"left"], "the hold that fired it was the left hand's")
+
+	tile.queue_free()
+	for hand: StringName in im.get_hand_ids():
+		im.set_hand_owner(hand, &"")
+	im.set("_active", saved_active)
+	im.set("_state", saved_state)
+	im.set("_tracked", saved_tracked)
+	im.call("_reset_hands")
+
+
+func _two_hand_body() -> PlayerInputState:
+	var state := PlayerInputState.new()
+	state.player_tracked = true
+	var tracked := GenericJoint.Tracking.TRACKED
+	var centre := Vector3(0.0, 0.45, 2.1)
+	state.set_joint(GenericJoint.Id.SHOULDER_LEFT, JointData.create(centre + Vector3(-0.19, 0, 0), tracked))
+	state.set_joint(GenericJoint.Id.SHOULDER_RIGHT, JointData.create(centre + Vector3(0.19, 0, 0), tracked))
+	state.set_joint(GenericJoint.Id.HAND_LEFT, JointData.create(centre + Vector3(-0.1, 0.0, -0.3), tracked))
+	state.set_joint(GenericJoint.Id.HAND_RIGHT, JointData.create(centre + Vector3(0.1, 0.0, -0.3), tracked))
+	return state
 
 
 ## A screen that appears under a resting hand must not fire the tile beneath
@@ -523,8 +632,9 @@ func _test_tile_charge_clears_when_the_player_leaves() -> void:
 	tile.call("_step", false, delay)
 	tile.call("_step", true, 0.01)
 	# The first feed starts the hold, the second one charges it.
-	im.get("_dwell").feed(true, Vector2(0.5, 0.5), 0.1)
-	im.get("_dwell").feed(true, Vector2(0.5, 0.5), 0.3)
+	var dwell = im.get("_hands")[&"right"].dwell
+	dwell.feed(true, Vector2(0.5, 0.5), 0.1)
+	dwell.feed(true, Vector2(0.5, 0.5), 0.3)
 	_expect(float(tile.get("_charge")) > 0.0, "the tile shows the hold charging")
 	state.player_tracked = false
 	im.call("_update_tracking")

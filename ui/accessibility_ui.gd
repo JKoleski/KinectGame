@@ -14,10 +14,9 @@
 ## two to four large named choices, so the player sees every option at once
 ## instead of cycling blind.
 ##
-## Choosing a specific hand is the one setting that can take the cursor away:
-## if that hand is not in view, nothing moves. So a specific hand is only
-## applied on trial. The player has to hold Confirm with the new hand; if that
-## does not happen within HAND_TRIAL_SECONDS, the previous hand comes back.
+## There is no "hand to play with" setting. Both hands always have their own
+## cursor and either can operate every tile, so no choice here can take the
+## cursor away from the player.
 class_name AccessibilityUI
 extends Control
 
@@ -25,10 +24,7 @@ const PAGE_SETTINGS: int = 0
 const PAGE_ACTIONS: int = 1
 const PAGE_LOOK: int = 2
 
-enum View { PAGE, PICKER, HAND_TRIAL }
-
-## How long a newly chosen hand has to prove itself on Confirm.
-const HAND_TRIAL_SECONDS: float = 10.0
+enum View { PAGE, PICKER }
 
 const ICONS := "res://assets/ui/theme/icons/"
 
@@ -80,7 +76,6 @@ const BACKGROUND_TEXTURES: Array[Texture2D] = [
 const EXPLAIN_KEYS: Dictionary = {
 	&"acc_dwell": &"ui.accessibility.explain.acc_dwell",
 	&"acc_swipe": &"ui.accessibility.explain.acc_swipe",
-	&"acc_hand": &"ui.accessibility.explain.acc_hand",
 	&"acc_smoothing": &"ui.accessibility.explain.acc_smoothing",
 	&"acc_lang": &"ui.accessibility.explain.acc_lang",
 	&"acc_trail": &"ui.accessibility.explain.acc_trail",
@@ -93,12 +88,6 @@ const NOTE_KEYS: Dictionary = {
 	&"acc_narration": &"ui.accessibility.note.acc_narration",
 }
 
-const HAND_KEYS: Array = [
-	&"ui.accessibility.hand.either",
-	&"ui.accessibility.hand.left",
-	&"ui.accessibility.hand.right",
-]
-
 ## Tile ids double as their label keys: the words for a tile are at
 ## ui.accessibility.tiles.<id>. acc_lang is the exception in spirit: that key
 ## holds each language's own name, shown as the tile's value, so the switcher
@@ -109,7 +98,6 @@ const HAND_KEYS: Array = [
 const SETTING_TILES: Array = [
 	{"id": &"acc_dwell", "role": &"setting", "icon": "bgi_hourglass.png"},
 	{"id": &"acc_swipe", "role": &"setting", "icon": "bgi_arrow_horizontal.png"},
-	{"id": &"acc_hand", "role": &"setting", "icon": "bgi_hand.png"},
 	{"id": &"acc_seated", "role": &"toggle", "icon": "seat.svg"},
 	{"id": &"acc_smoothing", "role": &"setting", "icon": "wave.svg"},
 	{"id": &"acc_calibrate", "role": &"action", "icon": "gi_target.png"},
@@ -165,13 +153,6 @@ var _page: int = PAGE_SETTINGS
 var _picker_id: StringName = &""
 var _tiles: Dictionary = {}
 
-var _trial_hand: int = 0
-var _trial_left: float = 0.0
-var _trial_previous_auto: bool = true
-var _trial_previous_hand: int = 0
-var _trial_bar: ProgressBar
-var _trial_label: Label
-
 
 ## A distance drawn to scale, so "small movement" and "big movement" can be
 ## compared at a glance instead of read.
@@ -214,29 +195,10 @@ func _ready() -> void:
 	_show_page(PAGE_SETTINGS)
 
 
-func _exit_tree() -> void:
-	# Leaving mid-trial must never strand the player on an unconfirmed hand.
-	if _view == View.HAND_TRIAL:
-		_revert_hand_trial()
-
-
-func _process(delta: float) -> void:
-	if _view != View.HAND_TRIAL:
-		return
-	# Runs whether or not any hand is tracked: an untracked hand is exactly
-	# the case the countdown exists for.
-	_trial_left = maxf(0.0, _trial_left - delta)
-	_update_trial_countdown()
-	if _trial_left <= 0.0:
-		_end_hand_trial(false)
-
-
 func _unhandled_input(event: InputEvent) -> void:
 	if not event.is_action_pressed(&"ui_cancel"):
 		return
-	if _view == View.HAND_TRIAL:
-		_end_hand_trial(false)
-	elif _view == View.PICKER:
+	if _view == View.PICKER:
 		_show_page(_page)
 	else:
 		return
@@ -265,10 +227,6 @@ func get_page() -> int:
 
 func get_view() -> View:
 	return _view
-
-
-func is_hand_trial_active() -> bool:
-	return _view == View.HAND_TRIAL
 
 
 ## The tile ids currently on screen, in order. A test or a host scene can check
@@ -306,16 +264,12 @@ func _render() -> void:
 			container.remove_child(child)
 			child.queue_free()
 	_tiles.clear()
-	_trial_bar = null
-	_trial_label = null
 
 	match _view:
 		View.PAGE:
 			_render_page()
 		View.PICKER:
 			_render_picker()
-		View.HAND_TRIAL:
-			_render_hand_trial()
 
 
 func _render_page() -> void:
@@ -544,9 +498,6 @@ func _state_for(id: StringName) -> Dictionary:
 		&"acc_smoothing":
 			var index := _nearest(SMOOTHING_VALUES, profile.input_smoothing)
 			return {"label": LocalizationManager.text(SMOOTHING_KEYS[index]), "index": index, "count": SMOOTHING_VALUES.size()}
-		&"acc_hand":
-			var index := _hand_index()
-			return {"label": LocalizationManager.text(HAND_KEYS[index]), "index": index, "count": HAND_KEYS.size()}
 		&"acc_seated":
 			return _toggle_state(id, profile.seated_mode)
 		&"acc_motion":
@@ -594,13 +545,6 @@ func _seconds(value: float) -> String:
 	return LocalizationManager.text(&"ui.accessibility.seconds") % number
 
 
-func _hand_index() -> int:
-	var profile := _profile()
-	if profile.auto_hand:
-		return 0
-	return 1 if profile.preferred_hand == GenericJoint.Id.HAND_LEFT else 2
-
-
 ## Index of the closest option to a value already in the profile. The profile
 ## can hold anything a previous build or a device default put there, so the
 ## nearest step is the honest answer rather than a failed lookup.
@@ -640,9 +584,6 @@ func _choices_for(id: StringName) -> Array:
 		&"acc_smoothing":
 			for key: StringName in SMOOTHING_KEYS:
 				choices.append({"name": LocalizationManager.text(key)})
-		&"acc_hand":
-			for i in HAND_KEYS.size():
-				choices.append({"name": LocalizationManager.text(HAND_KEYS[i]), "hand": i})
 		&"acc_trail":
 			for i in TRAIL_KEYS.size():
 				choices.append({"name": LocalizationManager.text(TRAIL_KEYS[i]), "trail": i})
@@ -699,8 +640,6 @@ func _render_picker() -> void:
 			arrow.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 			arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			column.add_child(arrow)
-		elif choice.has("hand"):
-			column.add_child(_hand_visual(int(choice["hand"])))
 		elif choice.has("trail"):
 			column.add_child(_trail_visual(int(choice["trail"])))
 		elif choice.has("background"):
@@ -727,21 +666,6 @@ func _lone_nav_tile(id: StringName) -> DwellTile:
 	tile.custom_minimum_size = Vector2(0.0, 380.0)
 	tile.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_CENTER
 	return tile
-
-
-## Either hand shows both hands; left is the right-hand art mirrored.
-func _hand_visual(hand: int) -> Control:
-	var row := HBoxContainer.new()
-	row.name = "Visual"
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override(&"separation", 8)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sides: Array = [true, false] if hand == 0 else [hand == 1]
-	for mirrored: bool in sides:
-		var icon := _icon_rect(ICONS + "bgi_hand.png", 80.0)
-		icon.flip_h = mirrored
-		row.add_child(icon)
-	return row
 
 
 ## A still comet in the trail's colours: a tapering streak into a bright head.
@@ -797,13 +721,6 @@ func _on_choice_activated(id: StringName, index: int) -> void:
 		&"acc_background":
 			profile.background_style = clampi(index, 0, BACKGROUND_KEYS.size() - 1)
 			AccessibilityManager.set_profile(profile)
-		&"acc_hand":
-			if index != 0 and index != _hand_index():
-				_begin_hand_trial(index)
-				return
-			if index == 0:
-				profile.auto_hand = true
-				AccessibilityManager.set_profile(profile)
 		&"acc_lang":
 			var locales := LocalizationManager.get_available_locales()
 			_persist()
@@ -819,104 +736,6 @@ func _on_choice_activated(id: StringName, index: int) -> void:
 	_show_page(_page)
 
 
-# --- Hand trial --------------------------------------------------------------
-
-
-## Applies the chosen hand for real, so the cursor follows it, but does not
-## save it. Only a hold on Confirm, which the new hand has to reach, saves it.
-func _begin_hand_trial(index: int) -> void:
-	var profile := _profile()
-	if _view != View.HAND_TRIAL:
-		_trial_previous_auto = profile.auto_hand
-		_trial_previous_hand = profile.preferred_hand
-	_trial_hand = GenericJoint.Id.HAND_LEFT if index == 1 else GenericJoint.Id.HAND_RIGHT
-	_trial_left = HAND_TRIAL_SECONDS
-	_view = View.HAND_TRIAL
-	_picker_id = &"acc_hand"
-	profile.auto_hand = false
-	profile.preferred_hand = _trial_hand
-	AccessibilityManager.set_profile(profile)
-	_render()
-
-
-func _end_hand_trial(confirmed: bool) -> void:
-	if _view != View.HAND_TRIAL:
-		return
-	if confirmed:
-		_persist()
-	else:
-		_revert_hand_trial()
-	_show_page(_page)
-
-
-func _revert_hand_trial() -> void:
-	var profile := _profile()
-	profile.auto_hand = _trial_previous_auto
-	profile.preferred_hand = _trial_previous_hand
-	_view = View.PAGE
-	AccessibilityManager.set_profile(profile)
-
-
-func _render_hand_trial() -> void:
-	var left := _trial_hand == GenericJoint.Id.HAND_LEFT
-	_set_header(
-		"bgi_hand.png",
-		_tile_title(&"acc_hand"),
-		LocalizationManager.text(&"ui.accessibility.hand_trial.left" if left else &"ui.accessibility.hand_trial.right"),
-		""
-	)
-	_grid.columns = 2
-	_grid.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_CENTER
-
-	# The countdown card. Not a target: it only says how long is left.
-	var card := PanelContainer.new()
-	card.name = "TrialCard"
-	card.theme_type_variation = &"Card"
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var column := VBoxContainer.new()
-	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_theme_constant_override(&"separation", 20)
-	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(column)
-	column.add_child(_hand_visual(1 if left else 2))
-	column.add_child(_label("Hand", LocalizationManager.text(HAND_KEYS[1 if left else 2]), &"TileValueLabel"))
-	_trial_bar = ProgressBar.new()
-	_trial_bar.name = "TrialBar"
-	_trial_bar.theme_type_variation = &"DwellBar"
-	_trial_bar.show_percentage = false
-	_trial_bar.max_value = HAND_TRIAL_SECONDS
-	_trial_bar.custom_minimum_size = Vector2(0, 18)
-	_trial_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.add_child(_trial_bar)
-	_trial_label = _label("Timeout", "", &"CaptionLabel")
-	column.add_child(_trial_label)
-	_grid.add_child(card)
-
-	var confirm := _new_tile(&"acc_hand_confirm", &"primary")
-	confirm.custom_minimum_size = Vector2(0.0, 380.0)
-	var confirm_column := confirm.get_node(^"Column") as VBoxContainer
-	confirm_column.add_child(_icon_rect(ICONS + "gi_checkmark.png", 88.0, true))
-	confirm_column.add_child(_label("Title", LocalizationManager.text(&"ui.accessibility.hand_trial.confirm"), &"PrimaryLabel"))
-	confirm.activated.connect(_on_tile_activated.bind(&"acc_hand_confirm"))
-	_grid.add_child(confirm)
-
-	var cancel := _lone_nav_tile(&"acc_hand_cancel")
-	var cancel_column := cancel.get_node(^"Column") as VBoxContainer
-	cancel_column.add_child(_icon_rect(ICONS + "gi_cross.png", 76.0))
-	cancel_column.add_child(_label("Title", LocalizationManager.text(&"ui.accessibility.hand_trial.cancel"), &"NavLabel"))
-	cancel.activated.connect(_on_tile_activated.bind(&"acc_hand_cancel"))
-	_actions.add_child(cancel)
-	_update_trial_countdown()
-
-
-func _update_trial_countdown() -> void:
-	if _trial_bar != null:
-		_trial_bar.value = _trial_left
-	if _trial_label != null:
-		_trial_label.text = LocalizationManager.text(&"ui.accessibility.hand_trial.timeout") % ceili(_trial_left)
-
-
 # --- Activation --------------------------------------------------------------
 
 
@@ -930,11 +749,7 @@ func _on_tile_activated(id: StringName) -> void:
 			_show_page(PAGE_LOOK)
 		&"acc_picker_back":
 			_show_page(_page)
-		&"acc_hand_confirm":
-			_end_hand_trial(true)
-		&"acc_hand_cancel":
-			_end_hand_trial(false)
-		&"acc_dwell", &"acc_swipe", &"acc_smoothing", &"acc_hand", &"acc_lang", \
+		&"acc_dwell", &"acc_swipe", &"acc_smoothing", &"acc_lang", \
 				&"acc_trail", &"acc_background":
 			_open_picker(id)
 		&"acc_calibrate":

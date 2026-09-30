@@ -1,8 +1,16 @@
-## The player's hand, drawn where the game thinks it is.
+## The player's two hands, each drawn where the game thinks it is.
 ##
-## It reads one number from the input layer, the normalized 0..1 hand position,
-## and turns it into a point on screen. It never learns what produced that
-## number, so the same cursor runs from a sensor or from a mouse.
+## One cursor per hand, each with a fixed identity: the right hand is the art
+## as drawn, the left hand is the same art mirrored. A hand never takes over
+## the other's cursor. Each reads its own normalized 0..1 position from the
+## input layer and turns it into a point on screen, without learning what
+## produced that number, so the same cursors run from a sensor or from a mouse
+## (which only ever shows the right hand).
+##
+## A hand that is frozen (not seen clearly for a moment) is drawn half faded,
+## and a hand resting at the player's side is drawn faint: both are visibly not
+## able to choose anything. A hand gone for longer than the grace time is not
+## drawn.
 ##
 ## The Kenney hand keeps its black outline and white fill. A separate central
 ## aim mark identifies the exact cursor point without changing the source art.
@@ -22,6 +30,8 @@ const HOTSPOT: Vector2 = Vector2(64.0, 64.0)
 ## worse than no hint at all.
 const HINT_DELAY_SECONDS: float = 0.6
 const FADE_SECONDS: float = 0.25
+const ALPHA_FROZEN: float = 0.5
+const ALPHA_RESTING: float = 0.3
 
 @export var hand_path: NodePath
 @export var ring_path: NodePath
@@ -40,6 +50,9 @@ var _hint_label: Label
 
 var _tracked: bool = true
 var _untracked_for: float = 0.0
+## Hand id -> {"hand": Sprite2D, "ring": CanvasItem}. The scene's Hand and
+## DwellRing nodes are the right hand; the left pair is built from them.
+var _pointers: Dictionary = {}
 
 
 func _ready() -> void:
@@ -49,6 +62,7 @@ func _ready() -> void:
 	_ring = get_node_or_null(ring_path) as CanvasItem
 	_hint = get_node_or_null(hint_path) as Control
 	_hint_label = get_node_or_null(hint_label_path) as Label
+	_build_pointers()
 
 	_apply_hint_text()
 	LocalizationManager.locale_changed.connect(_on_locale_changed)
@@ -69,26 +83,61 @@ func _on_locale_changed(_locale: String) -> void:
 	_apply_hint_text()
 
 
-func _process(delta: float) -> void:
-	# The same projection every dwell tile uses, so the point under the drawn
-	# hand and the point a tile tests against are one number.
-	var point := to_screen(
-		InputManager.get_normalized_hand_position(), get_viewport().get_visible_rect().size
-	)
-
-	# The art is kept fully on screen; the aim mark stays on the true point.
-	# Without this the hand is cut in half at the edges of the view, exactly
-	# where a player with limited reach spends a lot of time.
-	var drawn := _clamp_art(point)
-	if _hand != null:
-		_hand.position = drawn
-		var aim := _hand.get_node_or_null(^"Aim") as Node2D
-		if aim != null and not is_zero_approx(_hand.scale.x) and not is_zero_approx(_hand.scale.y):
-			aim.position = (point - drawn) / _hand.scale
+func _build_pointers() -> void:
+	if _hand == null:
+		return
+	var left_hand := _hand.duplicate() as Sprite2D
+	left_hand.name = "HandLeft"
+	left_hand.flip_h = true
+	add_child(left_hand)
+	move_child(left_hand, _hand.get_index() + 1)
+	var left_ring: CanvasItem = null
 	if _ring != null:
-		_ring.position = drawn
+		_ring.set("only_hand", &"right")
+		left_ring = _ring.duplicate() as CanvasItem
+		left_ring.name = "DwellRingLeft"
+		left_ring.set("only_hand", &"left")
+		add_child(left_ring)
+		move_child(left_ring, _ring.get_index())
+	_pointers[&"right"] = {"hand": _hand, "ring": _ring}
+	_pointers[&"left"] = {"hand": left_hand, "ring": left_ring}
+
+
+func _process(delta: float) -> void:
+	var view := _viewport_size()
+	for id: StringName in _pointers:
+		var entry: Dictionary = _pointers[id]
+		var hand := entry["hand"] as Sprite2D
+		var ring := entry["ring"] as CanvasItem
+		# The same projection every dwell tile uses, so the point under the
+		# drawn hand and the point a tile tests against are one number.
+		var point := to_screen(InputManager.get_hand_cursor(id), view)
+
+		# The art is kept fully on screen; the aim mark stays on the true point.
+		# Without this the hand is cut in half at the edges of the view,
+		# exactly where a player with limited reach spends a lot of time.
+		var drawn := _clamp_art(hand, point)
+		hand.position = drawn
+		var aim := hand.get_node_or_null(^"Aim") as Node2D
+		if aim != null and not is_zero_approx(hand.scale.x) and not is_zero_approx(hand.scale.y):
+			aim.position = (point - drawn) / hand.scale
+		if ring != null:
+			ring.position = drawn
+		hand.modulate.a = hand_alpha(id)
 
 	_update_presence(delta)
+
+
+## How strongly a hand is drawn: full while it can choose, faded while frozen,
+## faint while resting at the player's side, and 0 when it is not shown.
+func hand_alpha(id: StringName) -> float:
+	if not InputManager.is_hand_visible(id):
+		return 0.0
+	if InputManager.is_hand_resting(id):
+		return ALPHA_RESTING
+	if not InputManager.is_hand_tracked(id):
+		return ALPHA_FROZEN
+	return 1.0
 
 
 ## Normalized 0..1 to a point in a viewport of the given size.
@@ -113,10 +162,10 @@ static func to_normalized(point: Vector2, viewport_size: Vector2) -> Vector2:
 	)
 
 
-func _clamp_art(point: Vector2) -> Vector2:
-	if _hand == null or _hand.texture == null:
+func _clamp_art(hand: Sprite2D, point: Vector2) -> Vector2:
+	if hand == null or hand.texture == null:
 		return point
-	var half := _hand.texture.get_size() * _hand.scale.abs() * 0.5
+	var half := hand.texture.get_size() * hand.scale.abs() * 0.5
 	var view := _viewport_size()
 	return Vector2(
 		clampf(point.x, half.x, maxf(half.x, view.x - half.x)),
@@ -147,10 +196,13 @@ func _update_presence(delta: float) -> void:
 	if want_hand != _tracked:
 		_tracked = want_hand
 
-	if _hand != null:
-		_hand.visible = want_hand
-	if _ring != null and not want_hand:
-		_ring.visible = false
+	for id: StringName in _pointers:
+		var entry: Dictionary = _pointers[id]
+		var shown := want_hand and InputManager.is_hand_visible(id)
+		(entry["hand"] as Sprite2D).visible = shown
+		var ring := entry["ring"] as CanvasItem
+		if ring != null and not shown:
+			ring.visible = false
 
 	_fade(_hint, not want_hand, delta)
 

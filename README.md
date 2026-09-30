@@ -6,7 +6,8 @@ them. Water, wind and solar fly up too, and you leave those alone.
 
 Built for players with intellectual disabilities, limited range of movement,
 seated play, and one-arm play. One hand is enough to play. Two hands work at
-once if you have them.
+once if you have them: each hand has its own cursor on every screen, and
+either one can hold an option.
 
 The Godot project and the exported executable are still named "City Power".
 The save folder under `user://` follows that name, so renaming the project
@@ -59,8 +60,8 @@ waits until it has seen your hand (or the mouse) for a second, then counts
 down from 3 before targets move.
 
 The start and game-over panels have a Settings button. The first settings
-page covers hold time, movement distance, which hand, seated or standing, and
-hand steadying, plus a tile that reruns calibration. The second page covers
+page covers hold time, movement distance, seated or standing, and hand
+steadying, plus a tile that reruns calibration. The second page covers
 language, spoken instructions, calmer screen, timers and reset. A setting with
 more than two values opens a picker with every choice on screen; a two-value
 setting flips with one hold. "Voltar ao jogo" returns to Energy Slice.
@@ -119,16 +120,19 @@ godot --headless --path . --script tests/test_hand_motion_filter.gd
 
 ## Calibration
 
-Calibration asks you to move your hand as far left as is comfortable, then
-right, then up, then down. Whatever range you show becomes the full play area.
+Calibration asks you to reach as far left as is comfortable with your left
+hand, as far right with your right hand, then up and down with both hands.
+Each edge is read from the hand it names, so the two hands never get mixed up.
+If one hand never shows up, the other one fills in after a few seconds, so
+one arm is enough. Whatever range you show becomes the full play area.
 Someone who can move ten centimetres gets the same reach in the game as someone
 who can move eighty. The measurement is relative to your own shoulders, so it
 does not matter where you sit, how tall you are, or which Kinect generation is
 watching.
 
 Each step shows its number. After you hold still at one edge, the next step
-waits until you move your hand toward the new edge, so a hand left at the old
-edge cannot record the next limit.
+waits until you move that step's hand toward the new edge, so a hand left at
+the old edge cannot record the next limit.
 
 ## Sound and voice
 

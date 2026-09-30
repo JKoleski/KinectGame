@@ -4,15 +4,24 @@
 ## needed a mouse would lock out exactly the players the settings are for. Every
 ## tile here is operated the same way as everything else in the game.
 ##
-## The tile claims the cursor while it is inside it and hands the claim back on
-## the way out. InputManager runs the actual hold, which means the tile inherits
-## the player's own dwell duration and the same drift tolerance as gameplay
-## without reimplementing any of it.
+## Either hand can operate a tile. The tile claims one hand while that hand is
+## over it and hands the claim back on the way out. InputManager runs the hold
+## per hand, which means the tile inherits the player's own dwell duration and
+## the same drift tolerance as gameplay without reimplementing any of it. A
+## tile holds at most one hand at a time: a second hand over the same tile only
+## lights the focus ring, so two hands can never fire it twice. If the charging
+## hand leaves, the other hand takes over and starts its own hold.
 ##
-## A tile is born disarmed. It only accepts a hold once the cursor has been
-## seen outside it and it has existed for ARM_DELAY. Without that, a new page
-## or picker that appears under a resting hand would fire the tile beneath it
-## the moment it is built, and one hold would turn into two choices.
+## A hand at the player's side is "resting" (InputManager.REST_ENTER_Y) and is
+## ignored entirely, so an arm hanging down cannot charge tiles near the bottom
+## edge. A hand frozen for a moment (not TRACKED) still counts as over the tile
+## for arming, so one flickering frame is never read as the hand leaving.
+##
+## A tile is born disarmed. It only accepts a hold once no hand has been over it
+## and it has existed for ARM_DELAY. Without that, a new page or picker that
+## appears under a raised hand would fire the tile beneath it the moment it is
+## built, and one hold would turn into two choices. The same rule re-arms a
+## tile after it fires: every hand has to leave first.
 class_name DwellTile
 extends PanelContainer
 
@@ -61,6 +70,8 @@ var selected: bool = false:
 		queue_redraw()
 
 var _focused: bool = false
+## Hand id -> true for each hand over the tile this frame.
+var _inside: Dictionary = {}
 ## False until the cursor has been outside the tile, and again after every
 ## activation until the hand leaves. A hand resting on a tile that already
 ## fired cannot fire it again, and a value tile cannot race through options.
@@ -70,8 +81,8 @@ var _age: float = 0.0
 var _charge: float = 0.0
 var _flash: float = 0.0
 
-## Live tiles by target id, so a tile can tell whether the current cursor owner
-## is a neighbour that still has the hand.
+## Live tiles by target id, so a tile can tell whether a hand's current owner
+## is a neighbour that still has that hand.
 static var _live: Dictionary = {}
 
 
@@ -83,9 +94,9 @@ func _ready() -> void:
 		maxf(custom_minimum_size.x, MINIMUM_SIDE),
 		maxf(custom_minimum_size.y, MINIMUM_SIDE)
 	)
-	InputManager.dwell_completed.connect(_on_dwell_completed)
-	InputManager.dwell_progress_changed.connect(_on_dwell_progress)
-	InputManager.dwell_cancelled.connect(_on_dwell_cancelled)
+	InputManager.hand_dwell_completed.connect(_on_hand_dwell_completed)
+	InputManager.hand_dwell_progress_changed.connect(_on_hand_dwell_progress)
+	InputManager.hand_dwell_cancelled.connect(_on_hand_dwell_cancelled)
 	set_process(true)
 
 
@@ -101,23 +112,50 @@ func _exit_tree() -> void:
 
 
 func _process(delta: float) -> void:
-	_step(enabled and is_visible_in_tree() and contains_cursor(), delta)
+	var live := enabled and is_visible_in_tree()
+	var inside: Dictionary = {}
+	var pointing: Dictionary = {}
+	for hand: StringName in InputManager.get_hand_ids():
+		inside[hand] = live and contains_hand(hand)
+		pointing[hand] = bool(inside[hand]) and InputManager.is_hand_pointing(hand)
+	_step_hands(inside, delta, pointing)
+
+
+## Single-hand form of [method _step_hands], kept so tests can drive the state
+## machine with one boolean. It stands for the right hand, the mouse's hand.
+func _step(inside: bool, delta: float) -> void:
+	_step_hands({&"left": false, &"right": inside}, delta)
 
 
 ## One frame of the tile's state machine, split out so tests can drive it
-## without a real hand.
-func _step(inside: bool, delta: float) -> void:
+## without real hands. [param inside] maps hand id to "over this tile" (a
+## present hand, possibly frozen). [param pointing] maps hand id to "over this
+## tile and TRACKED": only those hands may make a new claim, so a frozen hand
+## can never take the tile from a hand that is really there. Null treats every
+## inside hand as pointing.
+func _step_hands(inside: Dictionary, delta: float, pointing = null) -> void:
+	if pointing == null:
+		pointing = inside
 	_age += delta
 	if _flash > 0.0:
 		_flash = maxf(0.0, _flash - delta)
 		queue_redraw()
 
-	if inside != _focused:
-		_focused = inside
+	_inside = inside.duplicate()
+	var any_inside := false
+	for hand: StringName in _inside:
+		if bool(_inside[hand]):
+			any_inside = true
+		elif InputManager.get_hand_owner(hand) == target_id:
+			# This hand left; a hand that is not over the tile cannot hold it.
+			InputManager.set_hand_owner(hand, &"")
+
+	if any_inside != _focused:
+		_focused = any_inside
 		queue_redraw()
 		focus_changed.emit(_focused)
 
-	if not inside:
+	if not any_inside:
 		_seen_outside = true
 		_set_charge(0.0)
 		_release()
@@ -131,32 +169,53 @@ func _step(inside: bool, delta: float) -> void:
 	if not _armed:
 		return
 
-	var owner := InputManager.get_cursor_owner()
-	if owner == target_id:
+	if not String(InputManager.get_target_hand(target_id)).is_empty():
 		return
-	# Sticky claim. In the strip where two tiles' forgiveness margins overlap,
-	# the tile that already has the hand keeps it; the neighbour waits until
-	# that tile loses focus and lets go.
-	var holder = _live.get(owner)
-	if holder != null and holder != self and is_instance_valid(holder) \
-			and not holder.is_queued_for_deletion() and holder.is_focused():
-		return
-	_live[target_id] = self
-	InputManager.set_cursor_owner(target_id)
+	# Primary hand first, so a tie between two fresh hands is stable.
+	var order: Array[StringName] = [InputManager.get_primary_hand()]
+	for hand: StringName in InputManager.get_hand_ids():
+		if not hand in order:
+			order.append(hand)
+	for hand in order:
+		if not bool(pointing.get(hand, false)):
+			continue
+		# Sticky claim, per hand. In the strip where two tiles' forgiveness
+		# margins overlap, the tile that already has this hand keeps it; the
+		# neighbour waits until that tile loses the hand and lets go.
+		var holder = _live.get(InputManager.get_hand_owner(hand))
+		if holder != null and holder != self and is_instance_valid(holder) \
+				and not holder.is_queued_for_deletion() and holder.has_hand(hand):
+			continue
+		_live[target_id] = self
+		if InputManager.set_hand_owner(hand, target_id):
+			return
 
 
-## Screen-space hit test against the live cursor. Deliberately a rectangle
-## rather than a circle: the tile is a rectangle, and a player aiming at its
-## corner should not find a dead spot there.
-func contains_cursor() -> bool:
+## Screen-space hit test for one hand. Deliberately a rectangle rather than a
+## circle: the tile is a rectangle, and a player aiming at its corner should not
+## find a dead spot there. A resting or vanished hand is never inside.
+func contains_hand(hand: StringName) -> bool:
 	var viewport := get_viewport()
-	if viewport == null:
+	if viewport == null or not InputManager.is_hand_present(hand):
 		return false
 	var point := HandCursor.to_screen(
-		InputManager.get_normalized_hand_position(),
+		InputManager.get_hand_cursor(hand),
 		viewport.get_visible_rect().size
 	)
 	return get_global_rect().grow(EDGE_FORGIVENESS).has_point(point)
+
+
+## True when any hand is over the tile.
+func contains_cursor() -> bool:
+	for hand: StringName in InputManager.get_hand_ids():
+		if contains_hand(hand):
+			return true
+	return false
+
+
+## Whether this hand was over the tile on its last frame.
+func has_hand(hand: StringName) -> bool:
+	return _focused and bool(_inside.get(hand, false))
 
 
 func is_focused() -> bool:
@@ -174,25 +233,30 @@ func set_enabled(value: bool) -> void:
 
 
 func _release() -> void:
-	if InputManager.get_cursor_owner() == target_id:
-		InputManager.set_cursor_owner(&"")
+	var hand := InputManager.get_target_hand(target_id)
+	if not String(hand).is_empty():
+		InputManager.set_hand_owner(hand, &"")
 
 
-func _on_dwell_progress(progress_id: StringName, progress: float) -> void:
+func _on_hand_dwell_progress(_hand: StringName, progress_id: StringName, progress: float) -> void:
 	if progress_id == target_id and _armed:
 		_set_charge(progress)
 
 
-func _on_dwell_cancelled(cancelled_id: StringName) -> void:
+func _on_hand_dwell_cancelled(_hand: StringName, cancelled_id: StringName) -> void:
 	if cancelled_id == target_id:
 		_set_charge(0.0)
+
+
+func _on_hand_dwell_completed(_hand: StringName, completed_id: StringName) -> void:
+	_on_dwell_completed(completed_id)
 
 
 func _on_dwell_completed(completed_id: StringName) -> void:
 	if completed_id != target_id or not enabled or not _armed:
 		return
 	_armed = false
-	# The hand has to leave before this tile can fire again.
+	# Every hand has to leave before this tile can fire again.
 	_seen_outside = false
 	_set_charge(0.0)
 	_release()

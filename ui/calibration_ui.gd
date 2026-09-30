@@ -1,8 +1,16 @@
 ## Teaches the game the player's own comfortable range.
 ##
-## Four prompts, one per edge, each confirmed by holding the hand still. The
-## player moves toward each new edge before another hold can start. Nothing can
-## be failed, and the whole screen can be skipped with a working default profile.
+## Four prompts, one per edge, each confirmed by holding still. Both hands take
+## part on purpose: the LEFT hand shows the left edge, the RIGHT hand the right
+## edge, and both hands go up together, then down together, where the higher
+## (or lower) hand is recorded. Each step reads only the hand it asked for, so a
+## flicker on the other hand cannot move the capture. The player moves toward
+## each new edge before another hold can start. Nothing can be failed, and the
+## whole screen can be skipped with a working default profile.
+##
+## Both hands share one calibrated range, which is how either hand can reach
+## any menu tile: the left hand covers the left of the screen, the right hand
+## the right.
 ##
 ## Two design decisions drive the code. Confirmation uses dwell rather than a
 ## button because dwell is the only selection gesture the game has, and a player
@@ -26,15 +34,20 @@ const STEPS: Array[Dictionary] = [
 		"axis": AXIS_HORIZONTAL,
 		"edge": EDGE_MIN,
 		"prompt_key": "calibration.left.prompt",
+		# Shown instead once the other hand stands in for a player with one arm.
+		"fallback_key": "calibration.left.prompt_any",
 		"hint_key": "calibration.left.hint",
 		"audio": &"calibrate_left",
+		"hands": [&"left"],
 	},
 	{
 		"axis": AXIS_HORIZONTAL,
 		"edge": EDGE_MAX,
 		"prompt_key": "calibration.right.prompt",
+		"fallback_key": "calibration.right.prompt_any",
 		"hint_key": "calibration.right.hint",
 		"audio": &"calibrate_right",
+		"hands": [&"right"],
 	},
 	{
 		"axis": AXIS_VERTICAL,
@@ -42,6 +55,7 @@ const STEPS: Array[Dictionary] = [
 		"prompt_key": "calibration.up.prompt",
 		"hint_key": "calibration.up.hint",
 		"audio": &"calibrate_up",
+		"hands": [&"left", &"right"],
 	},
 	{
 		"axis": AXIS_VERTICAL,
@@ -49,6 +63,7 @@ const STEPS: Array[Dictionary] = [
 		"prompt_key": "calibration.down.prompt",
 		"hint_key": "calibration.down.hint",
 		"audio": &"calibrate_down",
+		"hands": [&"left", &"right"],
 	},
 ]
 
@@ -88,12 +103,19 @@ var _current_axis: int = -1
 var _pause_left: float = 0.0
 var _finished: bool = false
 var _needs_rearm: bool = false
+## Where the next step's hand was at the moment of the last capture. The next
+## edge arms only after that hand moves REARM_DISTANCE_METRES from here.
 var _previous_capture: Vector3 = Vector3.ZERO
+var _has_rearm_origin: bool = false
 
 var _trail: Array[Vector2] = []
 var _trail_timer: float = 0.0
 var _cursor: Vector2 = Vector2(0.5, 0.5)
 var _tracked: bool = false
+## The hand this step reads is TRACKED right now, so a hold may fill.
+var _sample_live: bool = false
+## True while the prompt shows the step's fallback wording.
+var _prompt_fallback: bool = false
 
 
 func _ready() -> void:
@@ -131,17 +153,14 @@ func _process(delta: float) -> void:
 		return
 
 	_tracked = InputManager.is_player_tracked()
-	var offset := AccessibilityManager.get_calibration_offset()
-	# Pseudo-normalized: raw metres against a fixed reference span, so drift
-	# tolerance keeps its meaning before any range has been demonstrated.
-	_cursor = Vector2(
-		0.5 + offset.x / TRAIL_REFERENCE_SPAN,
-		0.5 + offset.y / TRAIL_REFERENCE_SPAN
-	)
+	var sample := _current_sample()
+	var offset: Vector3 = sample["offset"]
+	_sample_live = _tracked and bool(sample["tracked"])
+	_cursor = _pseudo(offset)
 
-	if _tracked:
+	if _sample_live:
 		_sample_trail(delta)
-	else:
+	elif not _tracked:
 		_trail.clear()
 
 	if _pause_left > 0.0:
@@ -154,14 +173,24 @@ func _process(delta: float) -> void:
 		return
 
 	if _needs_rearm:
-		_try_rearm(offset)
+		if bool(sample["ok"]):
+			_try_rearm(offset)
 		_update_status()
 		queue_redraw()
 		return
 
-	# The player only has to be seen and be still. There is no target to be
-	# inside of, because the whole point is that we do not know their range yet.
-	_dwell.feed(_tracked, _cursor, delta)
+	_update_prompt(sample)
+	# The step's hand only has to be seen and be still. There is no target to
+	# be inside of, because the whole point is that we do not know the range yet.
+	# Only the axis being measured counts as drift: on an up or down step the
+	# reading can pass from one hand to the other, and that sideways jump is not
+	# the player moving.
+	var held := _cursor
+	if _current_axis == AXIS_VERTICAL:
+		held.x = 0.5
+	else:
+		held.y = 0.5
+	_dwell.feed(_sample_live, held, delta)
 	_update_status()
 	queue_redraw()
 
@@ -171,6 +200,7 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, rect.size), COLOUR_BACKGROUND, true)
 
 	_draw_trail(rect.size)
+	_draw_hands(rect.size)
 	_draw_cursor(rect.size)
 	_draw_progress(rect.size)
 	_draw_step_dots(rect.size)
@@ -184,6 +214,26 @@ func _sample_trail(delta: float) -> void:
 	_trail.append(_cursor)
 	while _trail.size() > TRAIL_LENGTH:
 		_trail.remove_at(0)
+
+
+## Pseudo-normalized: raw metres against a fixed reference span, so drift
+## tolerance keeps its meaning before any range has been demonstrated.
+func _pseudo(offset: Vector3) -> Vector2:
+	return Vector2(0.5 + offset.x / TRAIL_REFERENCE_SPAN, 0.5 + offset.y / TRAIL_REFERENCE_SPAN)
+
+
+## What this step reads, from AccessibilityManager.calibration_sample().
+func _current_sample() -> Dictionary:
+	if _step_index < 0 or _step_index >= STEPS.size():
+		return {"ok": false, "tracked": false, "hand": &"", "offset": Vector3.ZERO}
+	var step := STEPS[_step_index]
+	return AccessibilityManager.calibration_sample(int(step["axis"]), int(step["edge"]))
+
+
+func _step_hands() -> Array:
+	if _step_index < 0 or _step_index >= STEPS.size():
+		return []
+	return STEPS[_step_index]["hands"]
 
 
 func _to_screen(normalized: Vector2, size: Vector2) -> Vector2:
@@ -210,9 +260,34 @@ func _draw_trail(size: Vector2) -> void:
 		)
 
 
+## Both hands, always. The hand or hands this step asks for are drawn large;
+## the other is a small outline so the player can see it is not being read.
+func _draw_hands(size: Vector2) -> void:
+	if not _tracked:
+		return
+	var wanted := _step_hands()
+	for hand: StringName in [&"left", &"right"]:
+		if hand in wanted:
+			continue
+		var centre := _to_screen(_pseudo(AccessibilityManager.get_hand_offset(hand)), size)
+		var colour := COLOUR_TRAIL if AccessibilityManager.is_hand_offset_live(hand) else COLOUR_DIM
+		draw_arc(centre, 26.0, 0.0, TAU, 48, Color(colour.r, colour.g, colour.b, 0.6), 4.0, true)
+	if wanted.size() < 2:
+		return
+	# Both hands count for up and down: mark the one not being recorded too.
+	var sample := _current_sample()
+	for hand: StringName in wanted:
+		if hand == sample["hand"]:
+			continue
+		var centre := _to_screen(_pseudo(AccessibilityManager.get_hand_offset(hand)), size)
+		var colour := COLOUR_ACCENT if AccessibilityManager.is_hand_offset_live(hand) else COLOUR_DIM
+		draw_arc(centre, 40.0, 0.0, TAU, 56, colour, 5.0, true)
+		draw_circle(centre, 12.0, colour)
+
+
 func _draw_cursor(size: Vector2) -> void:
 	var centre := _to_screen(_cursor, size)
-	var colour := COLOUR_ACCENT if _tracked else COLOUR_DIM
+	var colour := COLOUR_ACCENT if _sample_live else COLOUR_DIM
 	draw_circle(centre, 52.0, Color(colour.r, colour.g, colour.b, 0.22))
 	draw_arc(centre, 52.0, 0.0, TAU, 64, colour, 6.0, true)
 	draw_circle(centre, 16.0, colour)
@@ -271,6 +346,7 @@ func _advance_step() -> void:
 		_current_axis = axis
 		AccessibilityManager.begin_calibration(axis)
 
+	_prompt_fallback = false
 	if _prompt != null:
 		_prompt.text = LocalizationManager.text(str(step["prompt_key"]))
 	if _hint != null:
@@ -281,14 +357,20 @@ func _advance_step() -> void:
 	AudioManager.play_instruction(step["audio"] as StringName)
 
 
-## A new edge only arms after a real move in that edge's direction. The player
-## can take as long as needed; losing tracking never counts as a release.
+## A new edge only arms after a real move in that edge's direction, measured on
+## the hand the new step reads. The player can take as long as needed; losing
+## tracking never counts as a release.
 func _try_rearm(offset: Vector3) -> void:
 	if not _tracked or not _needs_rearm:
 		return
 	var step := STEPS[_step_index]
 	var axis := int(step["axis"])
 	var direction := int(step["edge"])
+	if not _has_rearm_origin:
+		# The next hand was out of view at the capture: start measuring now.
+		_previous_capture = offset
+		_has_rearm_origin = true
+		return
 	var distance := offset.x - _previous_capture.x if axis == AXIS_HORIZONTAL else offset.y - _previous_capture.y
 	if distance * float(direction) < REARM_DISTANCE_METRES:
 		return
@@ -298,18 +380,51 @@ func _try_rearm(offset: Vector3) -> void:
 		_hint.text = LocalizationManager.text(str(step["hint_key"]))
 
 
+## Snapshot the hand the next step reads, so holding a pose, or the other hand
+## already sitting further along, cannot count as moving toward the new edge.
+func _snapshot_rearm_origin() -> void:
+	_has_rearm_origin = false
+	var next := _step_index + 1
+	if next >= STEPS.size():
+		return
+	var sample := AccessibilityManager.calibration_sample(int(STEPS[next]["axis"]), int(STEPS[next]["edge"]))
+	if bool(sample["ok"]):
+		_previous_capture = sample["offset"]
+		_has_rearm_origin = true
+
+
 func _on_confirm() -> void:
 	if _finished or not _tracked or _needs_rearm or _pause_left > 0.0 or _step_index < 0 or _step_index >= STEPS.size():
 		return
 	var step := STEPS[_step_index]
-	_previous_capture = AccessibilityManager.get_calibration_offset()
-	AccessibilityManager.record_calibration_extreme(int(step["axis"]), int(step["edge"]))
+	var sample := _current_sample()
+	if not bool(sample["ok"]):
+		return
+	if not AccessibilityManager.record_calibration_extreme(int(step["axis"]), int(step["edge"])):
+		return
+	_snapshot_rearm_origin()
 	AudioManager.play_sfx(&"confirm")
 	if _prompt != null:
 		_prompt.text = LocalizationManager.text(&"calibration.got_it")
 	if _hint != null:
 		_hint.text = ""
 	_pause_left = STEP_PAUSE_SECONDS
+
+
+## A side step names one hand. When the other hand is standing in for it, the
+## prompt stops naming the hand the player is not using.
+func _update_prompt(sample: Dictionary) -> void:
+	if _prompt == null or _step_index < 0 or _step_index >= STEPS.size():
+		return
+	var step := STEPS[_step_index]
+	if not step.has("fallback_key") or not bool(sample["ok"]):
+		return
+	var fallback: bool = not (sample["hand"] in (step["hands"] as Array))
+	if fallback == _prompt_fallback:
+		return
+	_prompt_fallback = fallback
+	var key := str(step["fallback_key"]) if fallback else str(step["prompt_key"])
+	_prompt.text = LocalizationManager.text(key)
 
 
 func _update_status() -> void:

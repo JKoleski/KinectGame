@@ -30,11 +30,6 @@
         "medium": "Mittel",
         "heavy": "Stark"
       },
-      "hand": {
-        "either": "Jede Hand",
-        "left": "Linke Hand",
-        "right": "Rechte Hand"
-      },
       "current": "Aktuell",
       "seconds": "%s s",
       "decimal": ",",
@@ -45,7 +40,6 @@
       "explain": {
         "acc_dwell": "Wie lange die Hand still auf einer Option bleibt, bis sie gewählt ist.",
         "acc_swipe": "Wie weit sich die Hand bewegen muss, damit es als Wischen zählt.",
-        "acc_hand": "Welche Hand den Zeiger bewegt. Jede Hand folgt der, die am besten zu sehen ist.",
         "acc_smoothing": "Beruhigt den Zeiger, wenn die Hand zittert. Stärker fühlt sich langsamer an.",
         "acc_lang": "Die Sprache für Texte und Sprachanleitung.",
         "acc_trail": "Die Farbe der leuchtenden Spur, die deinen Händen folgt.",
@@ -55,18 +49,10 @@
         "acc_motion": "Keine Schnittspuren und Funken",
         "acc_narration": "Liest die Einrichtungsschritte vor"
       },
-      "hand_trial": {
-        "left": "Hebe die LINKE HAND und halte sie auf Bestätigen",
-        "right": "Hebe die RECHTE HAND und halte sie auf Bestätigen",
-        "confirm": "Bestätigen",
-        "cancel": "Abbrechen",
-        "timeout": "Nicht bestätigt: zurück zur vorherigen Hand in %d s"
-      },
       "tiles": {
         "acc_dwell": "Auswahlzeit",
         "acc_swipe": "Bewegungsweite",
         "acc_smoothing": "Hand stabilisieren",
-        "acc_hand": "Spielhand",
         "acc_seated": "Position",
         "acc_motion": "Ruhigeres Bild",
         "acc_narration": "Sprachanleitung",
@@ -128,21 +114,23 @@
   },
   "calibration": {
     "step_count": "Schritt %d von %d",
-    "move_first": "Bewege deine Hand zuerst in die angezeigte Richtung",
+    "move_first": "Bewege zuerst die genannte Hand zum nächsten Rand",
     "left": {
-      "prompt": "Bewege deine Hand so weit nach LINKS, wie es angenehm ist",
-      "hint": "Dann halte sie still"
+      "prompt": "Strecke die LINKE HAND so weit nach LINKS, wie es angenehm ist",
+      "hint": "Dann halte sie still",
+      "prompt_any": "Strecke die Hand so weit nach LINKS, wie es angenehm ist"
     },
     "right": {
-      "prompt": "Jetzt so weit nach RECHTS, wie es angenehm ist",
-      "hint": "Dann halte sie still"
+      "prompt": "Jetzt die RECHTE HAND so weit nach RECHTS, wie es angenehm ist",
+      "hint": "Dann halte sie still",
+      "prompt_any": "Jetzt die Hand so weit nach RECHTS, wie es angenehm ist"
     },
     "up": {
-      "prompt": "Jetzt so weit nach OBEN, wie es angenehm ist",
+      "prompt": "Jetzt beide Hände so weit nach OBEN, wie es angenehm ist",
       "hint": "Dann halte sie still"
     },
     "down": {
-      "prompt": "Jetzt so weit nach UNTEN, wie es angenehm ist",
+      "prompt": "Jetzt beide Hände so weit nach UNTEN, wie es angenehm ist",
       "hint": "Dann halte sie still"
     },
     "skip": "Drücke die Leertaste, um mit den Standardeinstellungen zu spielen",

@@ -58,7 +58,7 @@ var timestamp_ms: int
 func get_joint(id: int) -> JointData          # null when absent
 func has_joint(id: int) -> bool
 func shoulder_center() -> Vector3             # midpoint; falls back to torso, then origin
-func best_hand(preferred: int, auto: bool) -> JointData   # falls back to the other hand
+func best_hand(preferred: int, auto: bool) -> JointData   # preferred if usable, else (auto) the other
 func duplicate_state() -> PlayerInputState
 ```
 
@@ -112,17 +112,65 @@ signal dwell_progress_changed(target_id: StringName, progress: float)
 signal dwell_completed(target_id: StringName)
 signal dwell_cancelled(target_id: StringName)
 signal lean_changed(direction: int)        # -1 left, 0 centre, +1 right
+# Per hand. The legacy dwell_* signals above still fire for every hand.
+signal hand_dwell_started(hand: StringName, target_id: StringName)
+signal hand_dwell_progress_changed(hand: StringName, target_id: StringName, progress: float)
+signal hand_dwell_completed(hand: StringName, target_id: StringName)
+signal hand_dwell_cancelled(hand: StringName, target_id: StringName)
+signal primary_hand_changed(hand: StringName)
+
+const HAND_LEFT := &"left"
+const HAND_RIGHT := &"right"
+const REST_ENTER_Y := 0.10     # normalized height below which a hand is resting
+const REST_EXIT_Y := 0.16      # it must rise above this to point again
 
 func is_player_tracked() -> bool
 func get_player_state() -> PlayerInputState
-func get_hand_position() -> Vector3              # raw metres
-func get_normalized_hand_position() -> Vector2   # 0..1, calibrated, smoothed
-func get_normalized_hands() -> Dictionary         # left/right -> calibrated 0..1; mouse exposes one
 func get_torso_position() -> Vector3
 func get_active_source() -> StringName
 func get_device_info() -> Dictionary
-func set_cursor_owner(target_id: StringName) -> void
+func get_normalized_hands() -> Dictionary         # left/right -> calibrated 0..1; mouse exposes one
+
+# Per hand. `hand` is &"left" or &"right".
+func get_hand_ids() -> Array[StringName]          # [&"left", &"right"]
+func is_any_hand_tracked() -> bool                # "hand found": at least one hand TRACKED
+func is_hand_tracked(hand) -> bool                # TRACKED this frame
+func is_hand_resting(hand) -> bool                # hanging at the player's side
+func is_hand_pointing(hand) -> bool               # TRACKED and not resting: may charge a hold
+func is_hand_present(hand) -> bool                # pointing, or frozen < 0.6 s and not resting
+func is_hand_visible(hand) -> bool                # draw a cursor for it
+func get_hand_cursor(hand) -> Vector2             # 0..1, calibrated; frozen while not TRACKED
+func set_hand_owner(hand, target_id) -> bool      # false if the other hand holds that target
+func get_hand_owner(hand) -> StringName
+func get_target_hand(target_id) -> StringName     # which hand holds a target, or &""
+func get_hand_dwell_progress(hand) -> float
+func get_primary_hand() -> StringName
+
+# Legacy single cursor, backed by the primary hand.
+func is_cursor_hand_tracked() -> bool             # the primary hand is TRACKED
+func get_hand_position() -> Vector3               # primary hand, raw metres
+func get_normalized_hand_position() -> Vector2    # primary hand cursor
+func set_cursor_owner(target_id: StringName) -> void   # claims for the primary hand
+func get_cursor_owner() -> StringName
+func get_dwell_progress() -> float
 ```
+
+Both hands are always tracked as two separate cursors. Each hand has a fixed
+identity, its own filter, its own dwell, and its own owner. An INFERRED or
+missing sample freezes only that hand's cursor, so a flickering hand can never
+move the other cursor or swap which cursor is which. With the mouse, only the
+right hand exists.
+
+A target belongs to at most one hand: `set_hand_owner` refuses a target the
+other hand already holds, so two hands over one tile cannot fire it twice. A
+resting hand (below REST_ENTER_Y, with hysteresis up to REST_EXIT_Y) is never
+present or pointing, so an arm hanging at the player's side cannot charge
+targets along the bottom edge. The mouse never rests.
+
+The primary hand is only there for code written against one cursor. It starts
+as the right hand and moves to the left hand only after the right hand has been
+unable to point for 0.4 s while the left hand can, which is what swipes and
+the legacy calls read.
 
 InputManager owns adapter selection and arbitration: it polls every registered
 adapter, and the available adapter with the highest `get_priority()` wins. The
@@ -137,7 +185,7 @@ signal profile_changed(profile: AccessibilityProfile)
 signal calibration_completed(profile: AccessibilityProfile)
 
 func get_profile() -> AccessibilityProfile
-func normalize_hand(state: PlayerInputState) -> Vector2   # clamped 0..1
+func normalize_hand(state: PlayerInputState, hand_id := -1) -> Vector2   # clamped 0..1; also records both hands for calibration
 func normalize_joint(state: PlayerInputState, id: int) -> Vector2  # -1,-1 if absent
 func get_dwell_duration() -> float
 func get_swipe_threshold() -> float      # normalized units, not metres
@@ -148,7 +196,10 @@ func get_dead_zone() -> float
 func is_reduced_motion() -> bool
 func is_seated_mode() -> bool
 func begin_calibration(axis: int) -> void            # 0 horizontal, 1 vertical
-func record_calibration_extreme(axis: int, edge: int) -> void   # edge -1 min, +1 max
+func record_calibration_extreme(axis: int, edge: int) -> bool   # edge -1 min, +1 max
+func calibration_sample(axis: int, edge: int) -> Dictionary     # {ok, tracked, hand, offset}
+func get_hand_offset(hand: StringName) -> Vector3               # last TRACKED offset from the shoulders
+func is_hand_offset_live(hand: StringName) -> bool
 func finish_calibration() -> void
 func apply_device_defaults(info: Dictionary) -> void  # called on adapter_changed
 ```
@@ -162,6 +213,17 @@ var ny := inverse_lerp(profile.down_limit, profile.up_limit, rel.y)
 return Vector2(clampf(nx, 0.0, 1.0), clampf(ny, 0.0, 1.0))
 ```
 
+Calibration reads a named hand for each edge. The left edge comes from the
+LEFT hand, the right edge from the RIGHT hand, and up and down from whichever
+hand is further along. On up and down a TRACKED hand always beats a frozen
+one, and the chosen hand keeps the step until the other is 2.5 cm further, so
+two hands at the same height do not trade it every frame. The screen's hold
+only measures drift on the axis being calibrated. A hand's last TRACKED
+offset stays usable for 600 ms so a single flickering frame does not block a
+capture, and if the named hand for a side edge is unseen for 3 s the other
+hand stands in and the prompt stops naming a hand.
+`record_calibration_extreme` returns false when no usable hand has been seen.
+
 Because the limits come from the player's own demonstrated range, a 10 cm reach
 and an 80 cm reach both map to the full 0..1 span, and the result is identical on
 v1 and v2. Calibration must also enforce a minimum span (about 6 cm) so a player
@@ -171,8 +233,8 @@ who barely moves during calibration does not end up with a hair-trigger cursor.
 
 ```gdscript
 class_name AccessibilityProfile extends Resource
-@export var preferred_hand: int = GenericJoint.Id.HAND_RIGHT
-@export var auto_hand: bool = true          # use whichever hand is better tracked
+@export var preferred_hand: int = GenericJoint.Id.HAND_RIGHT   # legacy; kept so old saves load
+@export var auto_hand: bool = true          # legacy; both hands always drive their own cursor
 @export var left_limit: float = -0.35       # metres, relative to shoulder centre
 @export var right_limit: float = 0.35
 @export var down_limit: float = -0.30
@@ -472,6 +534,8 @@ class_name HandCursor extends CanvasLayer
 static func to_screen(normalized: Vector2, viewport_size: Vector2) -> Vector2
 static func to_normalized(point: Vector2, viewport_size: Vector2) -> Vector2
 func is_hint_visible() -> bool
+# Draws one pointer per hand (the left one mirrored). A resting hand is dimmed,
+# a frozen one half transparent, and a hand gone for 0.6 s is hidden.
 ```
 
 ```gdscript
@@ -493,14 +557,23 @@ signal activated()
 signal focus_changed(focused: bool)
 @export var target_id: StringName
 @export var enabled: bool = true
-func contains_cursor() -> bool
+func contains_cursor() -> bool                 # any hand over the tile
+func contains_hand(hand: StringName) -> bool    # a present hand over the tile
+func has_hand(hand: StringName) -> bool
 func is_focused() -> bool
 func set_enabled(value: bool) -> void
 ```
 
-`DwellProgress` (a `Sprite2D`) draws the dwell ring. `ui/calibration_ui.gd`
-runs the four-step calibration and calls `SceneManager.open_energy_slice()`
-when it finishes or is skipped.
+A tile claims one hand at a time, and only a TRACKED, raised hand can make a
+new claim. A frozen hand keeps a claim it already has for the grace period but
+cannot take a free tile from a hand that is really there. A second hand over
+the same tile only lights the focus ring. If the charging hand leaves, the other hand starts its own hold.
+A tile fires once per hold and re-arms only after every hand has left it.
+
+`DwellProgress` (a `Sprite2D`) draws the dwell ring; `only_hand` limits it to
+one hand's holds. `ui/calibration_ui.gd` runs the four-step calibration (left
+hand left, right hand right, both hands up, both hands down) and calls
+`SceneManager.open_energy_slice()` when it finishes or is skipped.
 
 ## Models
 
@@ -520,6 +593,7 @@ models in one pack share a single colormap material, so tint a duplicate or a
   24 px past its edge so a tremor does not drop a dwell.
 - Text always accompanies an icon. An icon never carries meaning alone.
   Fossil and renewable targets differ in shape as well as colour.
-- Either hand works. Nothing requires two hands, a closed hand, or a raised arm.
+- Either hand works, and both work at once. Nothing requires two hands, a
+  closed hand, or a raised arm. There is no hand setting.
 - Play again is always one button away. The end panel says "Run over" and
   shows the score, not a failure message.

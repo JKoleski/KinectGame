@@ -204,11 +204,17 @@ if hands.has(&"left"):
   example one hidden behind the body, is left out. The dictionary is empty when
   nobody is tracked. Check `has()` before you read a key.
 - With the mouse adapter only `&"right"` is present.
-- `get_normalized_hand_position()` returns the single primary cursor as a
-  `Vector2`. The profile picks the hand: `preferred_hand`, or with `auto_hand`
-  the better tracked of the two. Use it for menus and anything a one-handed
-  player must be able to do. It keeps its last value while nobody is tracked,
-  so check `is_player_tracked()` first.
+- `get_hand_cursor(hand)` returns one hand's cursor (`&"left"` or
+  `&"right"`), calibrated and smoothed. It moves only on TRACKED samples and
+  freezes otherwise, so an inferred frame on one hand never moves the other
+  hand's cursor. Ask `is_hand_pointing(hand)` (TRACKED and raised) before you
+  let a hand charge anything, and `is_any_hand_tracked()` for "a hand is
+  found". A hand hanging at the player's side is resting and never points.
+- `get_normalized_hand_position()` is the legacy single cursor. It follows the
+  primary hand, which starts as the right hand and moves to the left one only
+  after the right hand has been unable to point for 0.4 s. It keeps its last
+  value while nobody is tracked, so check `is_player_tracked()` first. New
+  menus should take either hand through the per-hand calls below.
 - `get_hand_position()` returns the primary hand in sensor metres, or
   `Vector3.ZERO` when there is none.
 
@@ -292,27 +298,36 @@ treat the mouse differently.
 | --- | --- |
 | `swipe_left()`, `swipe_right()` | A fast sideways flick past the profile's swipe threshold. |
 | `lean_changed(direction: int)` | The torso leans past a small threshold: -1 left, 1 right, 0 back to centre. Never make a lean required. |
-| `dwell_started`, `dwell_progress_changed`, `dwell_completed`, `dwell_cancelled` | A hold on a target your scene claimed. Each carries the target id. |
+| `dwell_started`, `dwell_progress_changed`, `dwell_completed`, `dwell_cancelled` | A hold on a target your scene claimed, by any hand. Each carries the target id. |
+| `hand_dwell_started`, `hand_dwell_progress_changed`, `hand_dwell_completed`, `hand_dwell_cancelled` | The same holds with the hand id first. |
 | `get_movement_detector()` | Raw aim deltas instead of an absolute position. |
 
-Dwell follows the primary cursor only. To use it, claim the cursor while it is
-over your target, and release it with an empty id:
+Each hand runs its own dwell. A target claims a hand while that hand is over
+it, and releases it with an empty id. A target belongs to one hand at a time:
+`set_hand_owner` returns false while the other hand holds it, so two hands on
+one button cannot press it twice.
 
 ```gdscript
-if button_rect.has_point(cursor_px):
-	InputManager.set_cursor_owner(&"my_button")
-else:
-	InputManager.set_cursor_owner(&"")
+for hand in InputManager.get_hand_ids():
+	var point := HandCursor.to_screen(InputManager.get_hand_cursor(hand), size)
+	var over := InputManager.is_hand_present(hand) and button_rect.has_point(point)
+	if over and InputManager.get_target_hand(&"my_button").is_empty():
+		InputManager.set_hand_owner(hand, &"my_button")
+	elif not over and InputManager.get_hand_owner(hand) == &"my_button":
+		InputManager.set_hand_owner(hand, &"")
 ```
 
-While a target owns the cursor, `get_dwell_progress()` runs from 0 to 1 over
-`AccessibilityManager.get_dwell_duration()` (1.4 s by default), and then
-`dwell_completed(&"my_button")` fires. `get_cursor_owner()` returns the current
-owner. Release the cursor in `_exit_tree()`. `InputManager` outlives your
-scene.
+While a hand owns the target and points, `get_hand_dwell_progress(hand)` runs
+from 0 to 1 over `AccessibilityManager.get_dwell_duration()` (1.4 s by
+default), and then `dwell_completed(&"my_button")` and
+`hand_dwell_completed(hand, &"my_button")` fire. Release every hand in
+`_exit_tree()`. `InputManager` outlives your scene. `DwellTile` does all of
+this for you.
 
-For a hold on a specific hand, as in the four corners example, keep your own
-timer per hand.
+The older single-cursor calls still work: `set_cursor_owner(id)` claims for
+the primary hand, and `get_cursor_owner()` and `get_dwell_progress()` report
+it. For a game rule that needs a specific hand, as in the four corners
+example, keep your own timer per hand.
 
 ### Silhouette
 
@@ -341,13 +356,21 @@ builds its mask and which sizes it supports.
 A calibration profile (`AccessibilityProfile`, `data/accessibility_profile.gd`)
 stores the player's reach as metres from the shoulder centre:
 `left_limit`, `right_limit`, `down_limit`, and `up_limit`. The defaults are
--0.35, 0.35, -0.30, and 0.25. The same profile holds `preferred_hand`,
-`auto_hand`, `dwell_duration`, `input_smoothing`, `swipe_threshold`,
-`seated_mode`, and the other comfort settings.
+-0.35, 0.35, -0.30, and 0.25. The same profile holds `dwell_duration`,
+`input_smoothing`, `swipe_threshold`, `seated_mode`, and the other comfort
+settings. `preferred_hand` and `auto_hand` are still saved and loaded so old
+profiles open, but nothing reads them for the cursor any more.
 
 - The calibration screen (`scenes/calibration.tscn`) asks the player to reach
-  left, right, up, and down, and records each edge. `SaveManager` writes the
-  profile to `user://profile.cfg`.
+  left with the LEFT hand, right with the RIGHT hand, then up and down with
+  both hands, and records each edge from that hand
+  (`AccessibilityManager.calibration_sample`). Up and down take whichever hand
+  went further, preferring a TRACKED hand over a frozen one and sticking with
+  the chosen hand unless the other is 2.5 cm further. Only TRACKED samples
+  count, so a flickering hand cannot record a wrong edge. If the named hand
+  has not been seen for 3 s the other hand stands in and the prompt drops the
+  hand name, so a player with one arm can still finish. `SaveManager`
+  writes the profile to `user://profile.cfg`.
 - F2 opens the calibration screen at any time. The debug overlay handles F2,
   so the overlay must be installed. When calibration ends, the game opens
   Energy Slice, not your scene, so start your scene again afterwards. Space or
