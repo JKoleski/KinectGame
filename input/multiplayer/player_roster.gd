@@ -1,0 +1,332 @@
+## Turns a per-frame list of tracked bodies into stable player slots.
+##
+## Feed [method update] every body the sensor reports this frame plus a clock
+## value. The roster never reads the bridge, the scene tree or wall time, so the
+## same input always gives the same slots. See docs/MULTIPLAYER.md.
+##
+## Assignment order each frame:
+## 1. A slot whose body id is present keeps it. Crossing bodies keep their
+##    slots because both SDKs keep the id through a cross.
+## 2. A slot whose id vanished may re-acquire the nearest unclaimed body within
+##    [member reacquire_radius_m] of where it was last seen. Kinect hands out a
+##    new id after a full loss, and this is how the player keeps their seat.
+## 3. A slot missing for longer than [member leave_grace_ms] is freed.
+## 4. Any body still unclaimed is a join candidate. With
+##    [member require_join_gesture] it must hold a hand above the head for
+##    [member join_hold_ms]; otherwise it joins at once. It takes the lowest
+##    free slot, or waits when the roster is full.
+##
+## Signals fire after the whole frame is resolved, so a listener always sees
+## a consistent roster.
+class_name PlayerRoster
+extends RefCounted
+
+## A new player took [param slot].
+signal player_joined(slot: PlayerSlot)
+## [param slot] was freed. Its fields still describe the player that left
+## except for body_id and state, which are cleared.
+signal player_left(slot: PlayerSlot)
+## [param slot] kept its player but now follows a different body id.
+signal slot_changed(slot: PlayerSlot, old_body_id: int)
+## [param slot]'s body went missing. The seat is held for the grace period.
+signal player_lost(slot: PlayerSlot)
+## [param slot]'s player came back inside the grace period.
+signal player_restored(slot: PlayerSlot)
+
+## Kinect v2 tracks six bodies. Kinect v1 fully tracks two.
+const HARD_MAX_PLAYERS: int = 6
+
+## How long a vanished player keeps their seat. Matches the bridge BodyLock's
+## release time so single and multiplayer feel the same.
+var leave_grace_ms: int = 1500
+## Largest floor distance, in metres, between where a slot was last seen and a
+## new body for the new body to count as the same player.
+var reacquire_radius_m: float = 0.45
+var require_join_gesture: bool = true
+var join_hold_ms: int = 600
+## How far above the head a hand must be to count as raised.
+var join_raise_margin_m: float = 0.05
+## Used by [method normalize_joint] for slots without their own profile.
+var shared_profile: AccessibilityProfile = null
+
+var _slots: Array[PlayerSlot] = []
+## body id -> ms the join gesture started
+var _pending: Dictionary = {}
+## body id -> 0..1 join progress for the last frame, for UI
+var _progress: Dictionary = {}
+var _events: Array = []
+
+
+func _init(max_players: int = 2) -> void:
+	_resize(clampi(max_players, 1, HARD_MAX_PLAYERS), -1)
+
+
+func get_max_players() -> int:
+	return _slots.size()
+
+
+## Growing adds empty slots. Shrinking frees the highest slots first and emits
+## [signal player_left] for any occupied one.
+func set_max_players(count: int, now_ms: int = 0) -> void:
+	count = clampi(count, 1, HARD_MAX_PLAYERS)
+	if count == _slots.size():
+		return
+	_resize(count, now_ms)
+	_flush_events()
+
+
+func get_slot(index: int) -> PlayerSlot:
+	if index < 0 or index >= _slots.size():
+		return null
+	return _slots[index]
+
+
+func get_slots() -> Array[PlayerSlot]:
+	return _slots.duplicate()
+
+
+func get_active_slots() -> Array[PlayerSlot]:
+	var out: Array[PlayerSlot] = []
+	for slot in _slots:
+		if slot.is_active():
+			out.append(slot)
+	return out
+
+
+## Returns null when no slot follows [param body_id].
+func get_slot_for_body(body_id: int) -> PlayerSlot:
+	if body_id <= 0:
+		return null
+	for slot in _slots:
+		if slot.is_occupied() and slot.body_id == body_id:
+			return slot
+	return null
+
+
+func active_count() -> int:
+	return get_active_slots().size()
+
+
+func occupied_count() -> int:
+	var n := 0
+	for slot in _slots:
+		if slot.is_occupied():
+			n += 1
+	return n
+
+
+func is_full() -> bool:
+	return occupied_count() >= _slots.size()
+
+
+## body id -> 0..1 progress of an unfinished join gesture, as of the last
+## update. A join prompt can draw a ring from this.
+func get_join_progress() -> Dictionary:
+	return _progress.duplicate()
+
+
+## 0..1 point for one joint of one slot, through that slot's profile or the
+## shared one. (-1, -1) when unavailable.
+func normalize_joint(slot_index: int, joint_id: int) -> Vector2:
+	var slot := get_slot(slot_index)
+	if slot == null:
+		return Vector2(-1.0, -1.0)
+	return slot.normalize_joint(joint_id, shared_profile)
+
+
+## Frees every slot. Emits [signal player_left] for each occupied one.
+func reset(now_ms: int = 0) -> void:
+	for slot in _slots:
+		if slot.is_occupied():
+			slot._clear(now_ms)
+			_events.append([&"player_left", slot])
+	_pending.clear()
+	_progress.clear()
+	_flush_events()
+
+
+## Feed every body the sensor reported this frame. [param bodies] holds
+## PlayerInputState values; untracked ones, ones without a positive body id
+## or without a usable root joint are ignored. [param now_ms] is any
+## monotonic clock in milliseconds.
+func update(bodies: Array, now_ms: int) -> void:
+	# Deduplicate and index by id. Later duplicates of an id are dropped.
+	var by_id: Dictionary = {}
+	var order: Array[int] = []
+	for item: Variant in bodies:
+		var body := item as PlayerInputState
+		if body == null or not body.player_tracked or body.body_id <= 0:
+			continue
+		if by_id.has(body.body_id) or not _has_root(body):
+			continue
+		by_id[body.body_id] = body
+		order.append(body.body_id)
+	order.sort()
+
+	var claimed: Dictionary = {}
+	var matched: Dictionary = {}
+
+	# 1. Exact id.
+	for slot in _slots:
+		if slot.is_occupied() and by_id.has(slot.body_id):
+			var was_lost := slot.is_lost()
+			var body := by_id[slot.body_id] as PlayerInputState
+			slot._refresh(slot.body_id, body, _root_of(body), now_ms)
+			claimed[slot.body_id] = true
+			matched[slot.index] = true
+			if was_lost:
+				_events.append([&"player_restored", slot])
+
+	# 2. Proximity re-acquire, nearest pairs first.
+	var pairs: Array = []
+	for slot in _slots:
+		if not slot.is_occupied() or matched.has(slot.index):
+			continue
+		for id in order:
+			if claimed.has(id):
+				continue
+			var root := _root_of(by_id[id])
+			var d := _floor_distance(slot.root_position, root)
+			if d <= reacquire_radius_m:
+				pairs.append([d, slot.index, id])
+	pairs.sort_custom(func(a: Array, b: Array) -> bool:
+		if a[0] != b[0]:
+			return a[0] < b[0]
+		if a[1] != b[1]:
+			return a[1] < b[1]
+		return a[2] < b[2])
+	for pair: Array in pairs:
+		var slot_index: int = pair[1]
+		var id: int = pair[2]
+		if matched.has(slot_index) or claimed.has(id):
+			continue
+		var slot := _slots[slot_index]
+		var was_lost := slot.is_lost()
+		var old_id := slot.body_id
+		var body := by_id[id] as PlayerInputState
+		slot._refresh(id, body, _root_of(body), now_ms)
+		claimed[id] = true
+		matched[slot_index] = true
+		_events.append([&"slot_changed", slot, old_id])
+		if was_lost:
+			_events.append([&"player_restored", slot])
+
+	# 3. Missing slots go lost, then leave after the grace period.
+	for slot in _slots:
+		if not slot.is_occupied() or matched.has(slot.index):
+			continue
+		if slot.is_active():
+			slot._mark_lost(now_ms)
+			_events.append([&"player_lost", slot])
+		if now_ms - slot.lost_since_ms >= leave_grace_ms:
+			slot._clear(now_ms)
+			_events.append([&"player_left", slot])
+
+	# 4. Joins.
+	_progress.clear()
+	for id: Variant in _pending.keys():
+		if not by_id.has(id) or claimed.has(id):
+			_pending.erase(id)
+	for id in order:
+		if claimed.has(id):
+			continue
+		var body := by_id[id] as PlayerInputState
+		var can_join := true
+		if require_join_gesture:
+			if not _is_join_gesture(body):
+				_pending.erase(id)
+				continue
+			if not _pending.has(id):
+				_pending[id] = now_ms
+			var held := now_ms - int(_pending[id])
+			can_join = held >= join_hold_ms
+			if not can_join:
+				_progress[id] = clampf(float(held) / float(maxi(join_hold_ms, 1)), 0.0, 1.0)
+		if not can_join:
+			continue
+		var seat := _first_free_slot()
+		if seat == null:
+			# Full. Keep the gesture pending so the player joins the moment a
+			# seat opens, and show a full ring meanwhile.
+			_progress[id] = 1.0
+			continue
+		seat._bind_new(id, body, _root_of(body), now_ms)
+		claimed[id] = true
+		_pending.erase(id)
+		_events.append([&"player_joined", seat])
+
+	_flush_events()
+
+
+func _is_join_gesture(body: PlayerInputState) -> bool:
+	var head := body.get_joint(GenericJoint.Id.HEAD)
+	if head == null or not head.is_usable():
+		return false
+	for hand_id: int in [GenericJoint.Id.HAND_LEFT, GenericJoint.Id.HAND_RIGHT]:
+		var hand := body.get_joint(hand_id)
+		# Inferred hands are guesses. Joining needs a hand the sensor saw.
+		if hand == null or hand.tracking != GenericJoint.Tracking.TRACKED:
+			continue
+		if hand.position.y >= head.position.y + join_raise_margin_m:
+			return true
+	return false
+
+
+func _first_free_slot() -> PlayerSlot:
+	for slot in _slots:
+		if not slot.is_occupied():
+			return slot
+	return null
+
+
+func _resize(count: int, now_ms: int) -> void:
+	while _slots.size() > count:
+		var slot: PlayerSlot = _slots.pop_back()
+		if slot.is_occupied():
+			slot._clear(now_ms)
+			_events.append([&"player_left", slot])
+	while _slots.size() < count:
+		_slots.append(PlayerSlot.new(_slots.size()))
+
+
+func _flush_events() -> void:
+	var events := _events
+	_events = []
+	for event: Array in events:
+		match event[0]:
+			&"player_joined":
+				player_joined.emit(event[1])
+			&"player_left":
+				player_left.emit(event[1])
+			&"slot_changed":
+				slot_changed.emit(event[1], event[2])
+			&"player_lost":
+				player_lost.emit(event[1])
+			&"player_restored":
+				player_restored.emit(event[1])
+
+
+static func _usable(body: PlayerInputState, id: int) -> bool:
+	var j := body.get_joint(id)
+	return j != null and j.is_usable()
+
+
+static func _has_root(body: PlayerInputState) -> bool:
+	return _usable(body, GenericJoint.Id.HIP_CENTER) \
+		or _usable(body, GenericJoint.Id.TORSO) \
+		or _usable(body, GenericJoint.Id.SHOULDER_LEFT) \
+		or _usable(body, GenericJoint.Id.SHOULDER_RIGHT)
+
+
+static func _root_of(body: PlayerInputState) -> Vector3:
+	if _usable(body, GenericJoint.Id.HIP_CENTER):
+		return body.get_joint(GenericJoint.Id.HIP_CENTER).position
+	if _usable(body, GenericJoint.Id.TORSO):
+		return body.get_joint(GenericJoint.Id.TORSO).position
+	return body.shoulder_center()
+
+
+## Distance on the floor plane. Height changes when a player sits or crouches
+## and says nothing about who they are.
+static func _floor_distance(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
