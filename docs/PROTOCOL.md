@@ -34,7 +34,8 @@ from the `dev` field and needs no SDK probing of its own.
   "depth": [640, 480],
   "min_dist": 0.8,
   "max_dist": 4.0,
-  "seated": true
+  "seated": true,
+  "bodies": 2
 }
 ```
 
@@ -46,6 +47,7 @@ from the `dev` field and needs no SDK probing of its own.
 | `depth` | Depth stream resolution, informational. |
 | `min_dist` | Minimum practical player distance in metres. v1 ~0.8 (~0.4 in near mode), v2 ~0.5. The calibration screen uses this to word its distance prompt. |
 | `seated` | Whether the bridge is running a seated/upper-body tracking mode. |
+| `bodies` | Most bodies the bridge can report in `mbody` packets: 6 for Kinect v2, 2 for Kinect v1, the `--players` count for SimBridge (1 by default, 2 with `--intruder`). Sent whether or not `--multi` is on. Bridges older than `mbody` omit it. |
 
 The game must tolerate unknown extra fields and must not require any field other
 than `t`, `proto`, and `dev`.
@@ -82,8 +84,9 @@ tell "bridge alive, no player" from "bridge dead".
 }
 ```
 
-- `ts` is the bridge's millisecond timestamp. It increases within one bridge
-  session; its origin is unspecified. The game rejects a body packet when its
+- `ts` is the bridge's millisecond timestamp. It strictly increases from one
+  frame to the next within one bridge session, so no two frames share a `ts`;
+  its origin is unspecified. The game rejects a body packet when its
   timestamp is less than or equal to the last accepted body timestamp. A source
   change, clean `bye`, or liveness timeout starts a new timestamp sequence.
 - `bid` is the bridge's own body/skeleton id, so the game can notice the tracked
@@ -141,6 +144,47 @@ of correction. Kinect v1 maps with the SDK 1.8 `CoordinateMapper` and applies
 the refinement after its seated smoothing filter. If the depth sample is
 unreliable, the bridge sends the SDK joint position.
 The transmitted mask does not drive hand tracking.
+
+### mbody
+
+Sent only when the bridge runs with `--multi`. Without the flag the stream is
+hello, body, silhouette, and bye exactly as above.
+
+With `--multi`, each frame still starts with the `body` packet for the locked
+body (and its `silhouette`, if any). Right after them the bridge sends one
+`mbody` packet per tracked body, the locked body included:
+
+Joints are shortened to two here; a real packet carries all eleven.
+
+```json
+{"t":"mbody","ts":1737480000123,"bid":3,"i":0,"n":2,"j":{"head":[0.02,0.61,2.1,2],"hand_right":[0.33,-0.01,1.94,2]}}
+{"t":"mbody","ts":1737480000123,"bid":1,"i":1,"n":2,"j":{"head":[-0.61,0.6,2.4,2],"hand_right":[-0.28,0.02,2.25,1]}}
+```
+
+- `ts` equals the `ts` of the `body` packet sent in the same frame. That is how
+  the game groups the packets of one frame.
+- `bid` uses the same small id mapping as `body.bid`. The locked body's `mbody`
+  repeats the `body` packet's `bid` and joints exactly.
+- `i` is the 0-based index of this packet within the frame and `n` is the
+  number of `mbody` packets in the frame. The frame is complete once `i`
+  values `0..n-1` have arrived. Order within a frame carries no meaning.
+- `j` uses the `body` packet's joint encoding: `[x, y, z, state]`, the eleven
+  generic joints, absent joints omitted, state 0/1/2 per joint. An `mbody`
+  always describes a tracked body, so it has no `tracked` field and always
+  carries `j`.
+- When nobody is tracked, the frame carries one marker instead:
+  `{"t":"mbody","ts":1737480000123,"n":0}`. It has no `bid`, `i`, or `j`.
+- Each `mbody` is one datagram. With all eleven joints and worst-case number
+  widths it is about 520 bytes, well under the 1200-byte limit; bodies are
+  never packed together.
+- Kinect v2 reports up to 6 bodies. Kinect v1 reports only the fully tracked
+  skeletons, at most 2; its position-only skeletons have no joints and are not
+  sent.
+- Silhouettes stay single-body: the `silhouette` packet still describes the
+  locked body only.
+
+A receiver that does not know `mbody` ignores it, as it ignores every unknown
+packet kind.
 
 ### bye
 
@@ -262,7 +306,18 @@ Every bridge accepts three supervisor flags:
 | --- | --- |
 | `--parent-pid <n>` | The bridge exits cleanly, sending `bye`, once process `n` is gone. The game passes its own PID. |
 | `--stdin-control` | A `stop` line on stdin, or stdin closing, makes the bridge exit cleanly with `bye`. |
-| `--verbose` | One stats line per second on stderr: body and mask packets per second, the locked body id, total datagrams. |
+| `--verbose` | One stats line per second on stderr: body and mask packets per second, the locked body id, total datagrams, and mbody packets per second when `--multi` is on. |
+
+The game opts into the multi-body stream with one more flag, also accepted by
+every bridge:
+
+| Flag | Effect |
+| --- | --- |
+| `--multi` | Send `mbody` packets as described above. Off by default. |
+
+A bridge built before `--multi` existed rejects it as an unknown argument and
+exits with code 2 before sending anything. The supervisor then retries the same
+bridge once without the flag and keeps it single-body for the session.
 
 On quit the game writes `stop` to the bridge's stdin, waits up to 0.6 s, and
 kills the bridge if it is still running. If the game itself is killed, the pipe

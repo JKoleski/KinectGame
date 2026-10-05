@@ -140,6 +140,71 @@ namespace KinectBridge
         {
             return Joints[(int)j];
         }
+
+        /// <summary>Copies every field, so an mbody can repeat the body packet exactly.</summary>
+        public void CopyFrom(BodyFrame other)
+        {
+            Ts = other.Ts;
+            Tracked = other.Tracked;
+            Bid = other.Bid;
+            Array.Copy(other.Joints, Joints, Joints.Length);
+        }
+    }
+
+    /// <summary>
+    /// Every body the sensor tracks in one frame, for the --multi mbody
+    /// packets. Frames are pooled and reused, so filling this every tick
+    /// allocates nothing.
+    /// </summary>
+    public sealed class MultiBodySet
+    {
+        /// <summary>Kinect v2 tracks six bodies, the most any bridge sees.</summary>
+        public const int MaxBodies = 6;
+
+        private readonly BodyFrame[] _frames = new BodyFrame[MaxBodies];
+        private int _count;
+
+        public MultiBodySet()
+        {
+            for (int i = 0; i < _frames.Length; i++) _frames[i] = new BodyFrame();
+        }
+
+        public int Count { get { return _count; } }
+
+        public BodyFrame this[int index]
+        {
+            get
+            {
+                if (index < 0 || index >= _count) throw new ArgumentOutOfRangeException("index");
+                return _frames[index];
+            }
+        }
+
+        public void Clear() { _count = 0; }
+
+        /// <summary>
+        /// Starts a tracked body with no joints yet. Returns null once
+        /// MaxBodies are in the set, which no sensor exceeds.
+        /// </summary>
+        public BodyFrame Add(int bid)
+        {
+            if (_count >= _frames.Length) return null;
+            BodyFrame f = _frames[_count++];
+            f.Clear();
+            f.Tracked = true;
+            f.Bid = bid;
+            return f;
+        }
+
+        /// <summary>Adds a copy of a body already built for the body packet.</summary>
+        public BodyFrame AddCopy(BodyFrame source)
+        {
+            BodyFrame f = Add(source.Bid);
+            if (f == null) return null;
+            f.CopyFrom(source);
+            f.Tracked = true;
+            return f;
+        }
     }
 
     // ----------------------------------------------------------------- hello
@@ -163,6 +228,13 @@ namespace KinectBridge
         public bool Seated = true;
         public bool Silhouette;
 
+        /// <summary>
+        /// How many bodies this bridge can report in mbody packets: 6 for
+        /// Kinect v2, 2 for Kinect v1 (the fully tracked skeletons), the
+        /// simulated player count for SimBridge. Always sent in hello.
+        /// </summary>
+        public int Bodies = 1;
+
         public const string DevV1 = "kinect_v1";
         public const string DevV2 = "kinect_v2";
         public const string DevSim = "sim";
@@ -181,6 +253,7 @@ namespace KinectBridge
             h.DepthW = 640; h.DepthH = 480;
             h.MinDist = 0.8f; h.MaxDist = 4.0f;
             h.Seated = true;
+            h.Bodies = 2;
             return h;
         }
 
@@ -198,6 +271,7 @@ namespace KinectBridge
             h.DepthW = 512; h.DepthH = 424;
             h.MinDist = 0.5f; h.MaxDist = 4.5f;
             h.Seated = true;
+            h.Bodies = 6;
             return h;
         }
 
@@ -216,7 +290,7 @@ namespace KinectBridge
     // ------------------------------------------------------------------ json
 
     /// <summary>
-    /// A deliberately tiny JSON writer and scraper. The protocol has three
+    /// A deliberately tiny JSON writer and scraper. The protocol has a few
     /// outbound packet shapes and three inbound ones, all flat, so a full
     /// parser would be more code than the thing it parses.
     /// </summary>
@@ -269,6 +343,7 @@ namespace KinectBridge
             sb.Append(",\"min_dist\":").Append(Num(h.MinDist));
             sb.Append(",\"max_dist\":").Append(Num(h.MaxDist));
             sb.Append(",\"seated\":").Append(h.Seated ? "true" : "false");
+            sb.Append(",\"bodies\":").Append(h.Bodies.ToString(Inv));
             if (h.Silhouette) sb.Append(",\"silhouette\":true");
             sb.Append('}');
             return sb.ToString();
@@ -282,28 +357,72 @@ namespace KinectBridge
             sb.Append(",\"bid\":").Append(f.Bid.ToString(Inv));
 
             // When tracked is false, j is omitted entirely.
-            if (f.Tracked)
-            {
-                sb.Append(",\"j\":{");
-                bool first = true;
-                for (int i = 0; i < JointNames.Count; i++)
-                {
-                    JointSample s = f.Joints[i];
-                    if (!s.Present) continue; // never emitted as null
-                    if (!first) sb.Append(',');
-                    first = false;
-                    AppendString(sb, JointNames.All[i]);
-                    sb.Append(":[")
-                      .Append(Num(s.X)).Append(',')
-                      .Append(Num(s.Y)).Append(',')
-                      .Append(Num(s.Z)).Append(',')
-                      .Append(s.State.ToString(Inv))
-                      .Append(']');
-                }
-                sb.Append('}');
-            }
+            if (f.Tracked) AppendJoints(sb, f);
             sb.Append('}');
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// The j object shared by body and mbody, so both packets encode
+        /// joints identically: [x, y, z, state], absent joints omitted.
+        /// </summary>
+        private static void AppendJoints(StringBuilder sb, BodyFrame f)
+        {
+            sb.Append(",\"j\":{");
+            bool first = true;
+            for (int i = 0; i < JointNames.Count; i++)
+            {
+                JointSample s = f.Joints[i];
+                if (!s.Present) continue; // never emitted as null
+                if (!first) sb.Append(',');
+                first = false;
+                AppendString(sb, JointNames.All[i]);
+                sb.Append(":[")
+                  .Append(Num(s.X)).Append(',')
+                  .Append(Num(s.Y)).Append(',')
+                  .Append(Num(s.Z)).Append(',')
+                  .Append(s.State.ToString(Inv))
+                  .Append(']');
+            }
+            sb.Append('}');
+        }
+
+        /// <summary>
+        /// One tracked body of a --multi frame. ts is the ts of the body
+        /// packet sent in the same frame; i is 0-based and n is the number of
+        /// mbody packets in the frame, so the game knows when it has them all.
+        /// </summary>
+        public static string MBody(long ts, int index, int count, BodyFrame f)
+        {
+            StringBuilder sb = new StringBuilder(640);
+            sb.Append("{\"t\":\"mbody\",\"ts\":").Append(ts.ToString(Inv));
+            sb.Append(",\"bid\":").Append(f.Bid.ToString(Inv));
+            sb.Append(",\"i\":").Append(index.ToString(Inv));
+            sb.Append(",\"n\":").Append(count.ToString(Inv));
+            AppendJoints(sb, f);
+            sb.Append('}');
+            return sb.ToString();
+        }
+
+        /// <summary>The per-frame marker for a --multi frame with nobody tracked.</summary>
+        public static string MBodyEmpty(long ts)
+        {
+            return "{\"t\":\"mbody\",\"ts\":" + ts.ToString(Inv) + ",\"n\":0}";
+        }
+
+        /// <summary>
+        /// Every mbody datagram for one frame, in send order: one per body in
+        /// the set, or a single n=0 marker when the set is empty.
+        /// </summary>
+        public static void MBodies(long ts, MultiBodySet set, IList<string> output)
+        {
+            output.Clear();
+            if (set.Count == 0)
+            {
+                output.Add(MBodyEmpty(ts));
+                return;
+            }
+            for (int i = 0; i < set.Count; i++) output.Add(MBody(ts, i, set.Count, set[i]));
         }
 
         /// <summary>Optional depth-camera foreground mask (Kinect v1 and v2).</summary>
@@ -567,8 +686,24 @@ namespace KinectBridge
         private readonly System.Diagnostics.Stopwatch _sw = System.Diagnostics.Stopwatch.StartNew();
         private readonly long _origin = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
 
+        private long _lastFrameMs = long.MinValue;
+
         public long NowMs { get { return _origin + _sw.ElapsedMilliseconds; } }
         public double NowSeconds { get { return _sw.Elapsed.TotalSeconds; } }
+
+        /// <summary>
+        /// The ts for a new frame, strictly greater than the previous one.
+        /// RateLimiter can run two ticks inside one millisecond while it
+        /// catches up, and mbody packets are grouped by ts, so two frames must
+        /// never share one. Call from the send loop only.
+        /// </summary>
+        public long NextFrameMs()
+        {
+            long now = NowMs;
+            if (now <= _lastFrameMs) now = _lastFrameMs + 1;
+            _lastFrameMs = now;
+            return now;
+        }
     }
 
     // ------------------------------------------------------------- body lock
@@ -827,6 +962,19 @@ namespace KinectBridge
             if (Verbose) CountBody(frame);
         }
 
+        private readonly List<string> _mbodyPackets = new List<string>(MultiBodySet.MaxBodies);
+
+        /// <summary>
+        /// --multi: sends one mbody per body in the set, or the n=0 marker.
+        /// ts must be the ts of the body packet sent this frame.
+        /// </summary>
+        public void SendMultiBodies(long ts, MultiBodySet set)
+        {
+            Json.MBodies(ts, set, _mbodyPackets);
+            for (int i = 0; i < _mbodyPackets.Count; i++) SendRaw(_mbodyPackets[i]);
+            if (Verbose) _statMBodies += set.Count;
+        }
+
         public void SendSilhouette(long ts, int bid, int width, int height, byte[] bits)
         {
             SendRaw(Json.Silhouette(ts, bid, width, height, bits));
@@ -845,6 +993,7 @@ namespace KinectBridge
         private int _statBodies;
         private int _statTracked;
         private int _statMasks;
+        private int _statMBodies;
 
         private void CountBody(BodyFrame frame)
         {
@@ -857,8 +1006,12 @@ namespace KinectBridge
             Console.Error.WriteLine(string.Format(CultureInfo.InvariantCulture,
                 "bridge: {0:0.0} body/s ({1:0.0} tracked), {2:0.0} mask/s, bid={3}, {4} datagrams total",
                 _statBodies / seconds, _statTracked / seconds, _statMasks / seconds,
-                frame.Bid, PacketsSent));
+                frame.Bid, PacketsSent) +
+                (_statMBodies > 0
+                    ? string.Format(CultureInfo.InvariantCulture, ", {0:0.0} mbody/s", _statMBodies / seconds)
+                    : ""));
             _statStartMs = now;
+            _statMBodies = 0;
             _statBodies = 0;
             _statTracked = 0;
             _statMasks = 0;

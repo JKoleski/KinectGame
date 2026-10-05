@@ -80,7 +80,7 @@ namespace KinectBridge.V1
         private static int Main(string[] args)
         {
             string[] valueFlags = { "rate", "mask-size" };
-            string[] boolFlags = { "near", "standing", "quiet" };
+            string[] boolFlags = { "near", "standing", "quiet", "multi" };
 
             BridgeOptions opts;
             if (!BridgeOptions.TryParse(args, new List<string>(valueFlags), new List<string>(boolFlags), out opts))
@@ -98,6 +98,7 @@ namespace KinectBridge.V1
             bool seated = !opts.Has("standing");
             bool near = opts.Has("near");
             bool quiet = opts.Has("quiet");
+            bool multi = opts.Has("multi");
 
             float rateF;
             if (!opts.TryGetFloat("rate", 30f, out rateF)) return 2;
@@ -260,11 +261,12 @@ namespace KinectBridge.V1
                         "  rate=" + rate + "Hz" +
                         "  mask=" + _maskWidth + "x" + _maskHeight +
                         "  depth=" + DepthWidth + "x" + DepthHeight +
-                        " " + _minDepthMm + ".." + _maxDepthMm + "mm");
+                        " " + _minDepthMm + ".." + _maxDepthMm + "mm" +
+                        (multi ? "  multi=on" : ""));
                     Console.Error.WriteLine("KinectV1Bridge: Ctrl+C to stop (sends bye).");
                 }
 
-                exitCode = RunLoop(sender, shutdown, rate, seated, quiet);
+                exitCode = RunLoop(sender, shutdown, rate, seated, quiet, multi);
             }
 
             SafeStop(sensor);
@@ -361,7 +363,7 @@ namespace KinectBridge.V1
 
         // ------------------------------------------------------------- main loop
 
-        private static int RunLoop(BridgeSender sender, ShutdownGuard shutdown, int rate, bool seated, bool quiet)
+        private static int RunLoop(BridgeSender sender, ShutdownGuard shutdown, int rate, bool seated, bool quiet, bool multi)
         {
             MonotonicClock clock = new MonotonicClock();
             RateLimiter limiter = new RateLimiter(clock, rate);
@@ -371,6 +373,11 @@ namespace KinectBridge.V1
             List<BodyLock.Candidate> candidates = new List<BodyLock.Candidate>(6);
             byte[] maskBits = new byte[BodyIndexMask.PackedByteCount(_maskWidth, _maskHeight)];
             long lastMaskSerial = 0;
+
+            // --multi: every fully tracked skeleton, the locked one included.
+            // SDK 1.8 solves joints for at most two; PositionOnly skeletons
+            // have no joints and are never sent.
+            MultiBodySet everyone = multi ? new MultiBodySet() : null;
 
             double lastHello = double.NegativeInfinity;
             bool lost = false;
@@ -448,7 +455,7 @@ namespace KinectBridge.V1
                         Console.Error.WriteLine("KinectV1Bridge: body lock moved to bid=" + lockedId + ".");
 
                     packet.Clear();
-                    packet.Ts = clock.NowMs;
+                    packet.Ts = clock.NextFrameMs();
                     packet.Tracked = chosen != null;
                     packet.Bid = lockedId >= 0 ? lockedId : 0;
 
@@ -458,6 +465,27 @@ namespace KinectBridge.V1
                     // mix joints from two frames. The depth buffers the hand
                     // refinement reads belong to the same frame pair.
                     if (chosen != null) Fill(packet, chosen, chosenSlot, seated);
+
+                    if (everyone != null)
+                    {
+                        // Inside the lock for the same reason as Fill above.
+                        everyone.Clear();
+                        if (_skeletons != null)
+                        {
+                            for (int i = 0; i < _skeletons.Length; i++)
+                            {
+                                Skeleton s = _skeletons[i];
+                                if (s == null || s.TrackingState != SkeletonTrackingState.Tracked) continue;
+                                if (s == chosen)
+                                {
+                                    everyone.AddCopy(packet);
+                                    continue;
+                                }
+                                Packet other = everyone.Add(BidFor(s.TrackingId));
+                                if (other != null) Fill(other, s, i, seated);
+                            }
+                        }
+                    }
                 }
 
                 sender.SendBody(packet);
@@ -466,6 +494,10 @@ namespace KinectBridge.V1
                 // the game pairs a mask with its skeleton.
                 if (sendMask)
                     sender.SendSilhouette(packet.Ts, packet.Bid, _maskWidth, _maskHeight, maskBits);
+
+                // mbody packets carry the body packet's ts, which is how the
+                // game groups them into one frame.
+                if (everyone != null) sender.SendMultiBodies(packet.Ts, everyone);
             }
 
             sender.SendBye();
@@ -705,6 +737,8 @@ namespace KinectBridge.V1
                       default 64x53; smaller sizes use less UDP bandwidth.
   --near          Near mode: usable from about 0.4 m instead of 0.8 m.
                   Kinect for Windows hardware only, not an Xbox 360 sensor.
+  --multi         Also send one mbody packet per fully tracked skeleton
+                  (at most 2 on v1), after the usual body packet.
   --standing      Default tracking mode instead of seated. Seated is the
                   default because the game is designed for seated play.
   --quiet         No status lines on stderr.

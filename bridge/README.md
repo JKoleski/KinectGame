@@ -159,6 +159,55 @@ stay under it on purpose, so one detector can be tested at a time.
 - `--verbose`, `--parent-pid <n>`, and `--stdin-control` work on all three
   bridges. The game passes them when it launches a bridge. `--verbose` prints
   one stats line per second, which is also useful by hand.
+- `--multi` works on all three bridges. After each `body` packet the bridge
+  also sends one `mbody` packet per tracked body, or a single `n=0` marker
+  when nobody is tracked. Without it the packet stream is the same as before.
+  `docs/PROTOCOL.md` describes the packet.
+- `--players <n>` (SimBridge only, 1 to 6) replaces the single simulated
+  player with a scripted roster, described next. Without it SimBridge behaves
+  exactly as before. It cannot be combined with `--intruder` or
+  `--motion lost`, because the script decides who is visible.
+
+### The `--players` script
+
+```
+dotnet run --project bridge/SimBridge -- --multi --players 4
+```
+
+Every simulated player starts visible with `bid` equal to its index plus one,
+so player 0 is bid 1. Player `k` stands with its hip at
+`x = (k - (N - 1) / 2) * 0.45` m and `z = 2.1 + 0.3 * (k % 2)` m, so
+neighbours alternate between a front row and a back row. Each player's hands
+follow `--motion` with a 2.3 s phase offset per player. The body lock picks the
+closest player, which is player 0.
+
+The script repeats every 16 s. Phase is seconds since the bridge started,
+modulo 16; the first frame goes out at about 0.03 s.
+
+| Phase (s) | Who | What happens | Needs |
+| --- | --- | --- | --- |
+| 1.0 to 2.5 | everyone | Active hand (`--hand`, right by default) held straight above the head, hand y about 0.25 m over head y. The join gesture, so every player takes a seat under the default `raise_hand` join mode. Player 3, who rejoins at 10.5 s, gets its seat back at the next cycle's raise. | 1 player |
+| 3.0 to 6.0 | players 0 and 1 | Walk across and swap places, passing each other at 4.5 s. Player 0 walks the front row. Both keep their bids. | 2 players |
+| 6.5 to 7.5 | player 2 | Fully occluded: absent from every packet for 1.0 s. It returns at 7.5 s under a new bid, 5 cm from its old spot, and eases back home by 9.5 s. | 3 players |
+| 8.0 to 10.5 | player 3 | Leaves for 2.5 s, then rejoins at its home spot under a new bid. | 4 players |
+| 11.0 to 14.0 | players 0 and 1 | Walk back to their own places, passing at 12.5 s, bids kept. | 2 players |
+| 14.0 to 16.0 | everyone | Stand still. | |
+
+Players 4 and 5 only stand and move their hands. New bids come from one
+counter that starts at `N + 1`, so in the first cycle with 4 or more players
+player 2 returns as bid `N + 1` and player 3 as bid `N + 2`. Every later
+occlusion or exit takes the next number. `hello.bodies` announces `N`.
+
+`bridge/Tests/MultiBodyWire` checks the packet builder, and with `--capture`
+it runs SimBridge and checks this script on the real UDP stream:
+
+```
+dotnet run --project bridge/Tests/MultiBodyWire -c Release
+dotnet run --project bridge/Tests/MultiBodyWire -c Release -- --capture <path to SimBridge.exe> --players 4 --seconds 12
+```
+
+The capture binds a free loopback port, never 27015, so it can run beside the
+game.
 
 ## Build the two sensor bridges
 
@@ -191,6 +240,10 @@ through the SDK `CoordinateMapper`, with the same bounds as v2, and keeps the
 smoothed SDK joint whenever the depth data is sparse or disagrees. Body ids are
 small counters, as on v2, rather than raw SDK tracking ids.
 
+With `--multi` the v1 bridge sends an `mbody` packet for each fully tracked
+skeleton, at most two. SDK 1.8 reports other people only as position-only
+skeletons without joints, and those are not sent. `hello.bodies` is 2.
+
 Without the SDK installed you can still compile the project against a copy of
 the 1.8 `Microsoft.Kinect.dll`. Put it under `<dir>\Assemblies\` and pass
 `-p:KINECTSDK10_DIR=<dir>\`. Running the bridge still needs the SDK 1.8
@@ -214,6 +267,10 @@ that player's body slot to refine fully tracked hand joints. Sparse or
 inconsistent depth data leaves the SDK hand joint unchanged. Silhouette packets
 include their width and height and use the same timestamp as the paired body
 packet.
+
+With `--multi` the v2 bridge sends an `mbody` packet for each of up to six
+tracked bodies, with the same joint mapping and hand refinement as the body
+packet. `hello.bodies` is 6. Silhouettes stay on the locked body only.
 
 On either Kinect bridge, use `--mask-size 48x40` or `--mask-size 32x27` when
 lower mask bandwidth is preferable to silhouette detail. The default is `64x53`. Every choice fits the
@@ -272,6 +329,11 @@ by hand. `tests/smoke_bridge_supervisor.gd` repeats the first three. The
 supervisor flags were added to the two sensor bridges on a machine without the
 Kinect SDKs, so their builds with those flags still need confirming on a machine
 that has them.
+
+The `--multi` stream and the `--players` script are checked on the wire by
+`Tests/MultiBodyWire` with SimBridge. The v1 and v2 `--multi` code compiles but
+has not run against a sensor, so real multi-person tracking, including how
+often SDK tracking ids change during an occlusion, is unverified.
 
 Both sensor bridges compile in Release mode against the installed Kinect SDK
 assemblies on this development machine. The v2 project reads the SDK's

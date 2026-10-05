@@ -60,8 +60,8 @@ namespace KinectBridge.Sim
 
         private static int Main(string[] args)
         {
-            string[] valueFlags = { "dev", "motion", "noise", "reach", "rate", "hand", "duration" };
-            string[] boolFlags = { "intruder", "quiet" };
+            string[] valueFlags = { "dev", "motion", "noise", "reach", "rate", "hand", "duration", "players" };
+            string[] boolFlags = { "intruder", "quiet", "multi" };
 
             BridgeOptions opts;
             if (!BridgeOptions.TryParse(args, new List<string>(valueFlags), new List<string>(boolFlags), out opts))
@@ -167,6 +167,40 @@ namespace KinectBridge.Sim
 
             bool intruder = opts.Has("intruder");
             bool quiet = opts.Has("quiet");
+            bool multi = opts.Has("multi");
+
+            // --- players ----------------------------------------------------
+
+            // Absent means the original single-player simulation, unchanged.
+            // Present, even as 1, switches to the scripted roster in
+            // RunPlayersLoop, whose timings bridge/README.md documents.
+            int players = 0;
+            if (opts.Has("players"))
+            {
+                float playersF;
+                if (!opts.TryGetFloat("players", 1f, out playersF)) return 2;
+                players = (int)Math.Round(playersF);
+                if (players < 1 || players > MultiBodySet.MaxBodies || playersF != players)
+                {
+                    Console.Error.WriteLine("SimBridge: --players must be a whole number 1..6, got '" +
+                        opts.GetString("players", "") + "'.");
+                    return 2;
+                }
+                if (intruder)
+                {
+                    Console.Error.WriteLine("SimBridge: --intruder cannot be combined with --players; the roster script already has bystanders.");
+                    return 2;
+                }
+                if (motion == Motion.Lost)
+                {
+                    Console.Error.WriteLine("SimBridge: --motion lost cannot be combined with --players; the roster script controls who is visible.");
+                    return 2;
+                }
+            }
+
+            // hello.bodies: how many bodies mbody packets can carry. The
+            // legacy simulation shows the intruder as a second body.
+            hello.Bodies = players > 0 ? players : (intruder ? 2 : 1);
 
             // Scripted runs need a clean shutdown they can wait for. This goes
             // through the same ShutdownGuard path as Ctrl+C, so a test that
@@ -214,11 +248,16 @@ namespace KinectBridge.Sim
                         "  noise=" + noise.ToString("0.####", CultureInfo.InvariantCulture) + "m" +
                         "  hand=" + handName +
                         (intruder ? "  intruder=on" : "") +
+                        (players > 0 ? "  players=" + players : "") +
+                        (multi ? "  multi=on" : "") +
                         (duration > 0f ? "  duration=" + duration.ToString("0.##", CultureInfo.InvariantCulture) + "s" : ""));
                     Console.Error.WriteLine("SimBridge: Ctrl+C to stop (sends bye).");
                 }
 
-                RunLoop(sender, hello, shutdown, motion, noise, reach, rate, rightHand, intruder, quiet, duration);
+                if (players > 0)
+                    RunPlayersLoop(sender, hello, shutdown, motion, noise, reach, rate, rightHand, quiet, duration, players, multi);
+                else
+                    RunLoop(sender, hello, shutdown, motion, noise, reach, rate, rightHand, intruder, quiet, duration, multi);
             }
 
             return 0;
@@ -235,7 +274,8 @@ namespace KinectBridge.Sim
             bool rightHand,
             bool intruder,
             bool quiet,
-            float duration)
+            float duration,
+            bool multi)
         {
             MonotonicClock clock = new MonotonicClock();
             RateLimiter limiter = new RateLimiter(clock, rate);
@@ -255,6 +295,12 @@ namespace KinectBridge.Sim
 
             double lastHello = double.NegativeInfinity;
             int announcedBid = -1;
+
+            // --multi only. The extra bodies draw noise from their own
+            // generator so the body packet stream is the same with or
+            // without --multi.
+            MultiBodySet everyone = multi ? new MultiBodySet() : null;
+            Random extraRng = new Random(20260930);
 
             while (!shutdown.StopRequested)
             {
@@ -290,7 +336,7 @@ namespace KinectBridge.Sim
                 // --- build the packet -----------------------------------------
 
                 frame.Clear();
-                frame.Ts = clock.NowMs;
+                frame.Ts = clock.NextFrameMs();
                 frame.Tracked = lockedId >= 0;
                 frame.Bid = lockedId >= 0 ? lockedId : 0;
                 if (lockedId >= 0) announcedBid = lockedId;
@@ -305,6 +351,30 @@ namespace KinectBridge.Sim
                 }
 
                 sender.SendBody(frame);
+
+                if (everyone != null)
+                {
+                    // The locked body repeats the body packet exactly. Anyone
+                    // else visible gets an idle skeleton where they stand.
+                    everyone.Clear();
+                    for (int i = 0; i < candidates.Count; i++)
+                    {
+                        BodyLock.Candidate c = candidates[i];
+                        if (frame.Tracked && c.Id == frame.Bid)
+                        {
+                            everyone.AddCopy(frame);
+                            continue;
+                        }
+                        BodyFrame other = everyone.Add(c.Id);
+                        if (other == null) continue;
+                        float ox = c.Id == 1 ? 0f : IntruderX;
+                        float nx, ny;
+                        Drive(c.Id == 1 ? motion : Motion.Idle, now, out nx, out ny);
+                        BuildSkeletonAt(other, nx, ny, reach, rightHand, false, ox, c.Depth);
+                        ApplyNoise(other, extraRng, noise);
+                    }
+                    sender.SendMultiBodies(frame.Ts, everyone);
+                }
             }
 
             sender.SendBye();
@@ -316,6 +386,190 @@ namespace KinectBridge.Sim
                     " datagrams, largest " + sender.LargestDatagramBytes + " bytes (limit " +
                     BridgeSender.MaxDatagramBytes + ").");
             }
+        }
+
+        /// <summary>Where the legacy --intruder stands, beside the player.</summary>
+        private const float IntruderX = -0.60f;
+
+        // ------------------------------------------------------ roster script
+
+        // --players N. A fixed, repeating script so a game-side roster test
+        // can wait for known moments. bridge/README.md documents the same
+        // numbers; change both together. Phase is seconds since the bridge
+        // started, modulo ScriptCycle.
+        internal const double ScriptCycle = 16.0;
+        internal const double RaiseStart = 1.0, RaiseEnd = 2.5;          // every player's hand above head
+        internal const double CrossStart = 3.0, CrossEnd = 6.0;          // players 0 and 1 swap places
+        internal const double CrossBackStart = 11.0, CrossBackEnd = 14.0; // and swap back
+        internal const double OccludeStart = 6.5, OccludeEnd = 7.5;      // player 2 hidden, returns with a new bid
+        internal const double LeaveStart = 8.0, LeaveEnd = 10.5;         // player 3 gone, returns with a new bid
+        private const float OccludeReturnOffset = 0.05f;
+        private const double OccludeSettle = 2.0;
+
+        private sealed class SimPlayer
+        {
+            public float HomeX;
+            public float HomeZ;
+            public int Bid;
+            public bool Visible;
+            public float X;
+            public float Z;
+            public readonly int[] InferredFramesLeft = new int[JointNames.Count];
+        }
+
+        private static void RunPlayersLoop(
+            BridgeSender sender,
+            HelloInfo hello,
+            ShutdownGuard shutdown,
+            Motion motion,
+            float noise,
+            float reach,
+            int rate,
+            bool rightHand,
+            bool quiet,
+            float duration,
+            int count,
+            bool multi)
+        {
+            MonotonicClock clock = new MonotonicClock();
+            RateLimiter limiter = new RateLimiter(clock, rate);
+            Random rng = new Random(20260921);
+            double inferredChance = (hello.Dev == HelloInfo.DevV1) ? 0.020 : 0.006;
+
+            // Spread across the floor 0.45 m apart, alternate rows 0.3 m apart
+            // in depth, so the crossing pair passes one in front of the other.
+            SimPlayer[] players = new SimPlayer[count];
+            for (int k = 0; k < count; k++)
+            {
+                SimPlayer p = new SimPlayer();
+                p.HomeX = (k - (count - 1) * 0.5f) * 0.45f;
+                p.HomeZ = 2.1f + 0.3f * (k % 2);
+                p.Bid = k + 1;
+                p.Visible = true;
+                p.X = p.HomeX;
+                p.Z = p.HomeZ;
+                players[k] = p;
+            }
+            int nextBid = count + 1;
+
+            BodyFrame frame = new BodyFrame();
+            BodyLock bodyLock = new BodyLock();
+            List<BodyLock.Candidate> candidates = new List<BodyLock.Candidate>(count);
+            MultiBodySet everyone = new MultiBodySet();
+
+            double lastHello = double.NegativeInfinity;
+
+            while (!shutdown.StopRequested)
+            {
+                double now = limiter.WaitNext();
+                if (shutdown.StopRequested) break;
+                if (duration > 0f && now >= duration) break;
+
+                if (now - lastHello >= 1.0)
+                {
+                    sender.SendHello();
+                    lastHello = now;
+                }
+
+                double phase = now % ScriptCycle;
+
+                // --- script: who is where ------------------------------------
+
+                candidates.Clear();
+                everyone.Clear();
+                for (int k = 0; k < count; k++)
+                {
+                    SimPlayer p = players[k];
+                    bool visible = ScriptVisible(k, phase);
+
+                    // A real sensor hands a returning person a fresh tracking
+                    // id, so the bridge maps them to a fresh bid.
+                    if (visible && !p.Visible)
+                    {
+                        p.Bid = nextBid++;
+                        if (!quiet) Console.Error.WriteLine("SimBridge: player " + k + " returned as bid=" + p.Bid + ".");
+                    }
+                    p.Visible = visible;
+                    if (!visible) continue;
+
+                    ScriptPosition(players, k, phase, out p.X, out p.Z);
+                    candidates.Add(new BodyLock.Candidate(p.Bid, p.Z));
+
+                    float nx, ny;
+                    Drive(motion, now + k * 2.3, out nx, out ny);
+                    bool raise = phase >= RaiseStart && phase < RaiseEnd;
+
+                    BodyFrame f = everyone.Add(p.Bid);
+                    BuildSkeletonAt(f, nx, ny, reach, rightHand, raise, p.X, p.Z);
+                    ApplyNoise(f, rng, noise);
+                    ApplyInferred(f, rng, inferredChance, p.InferredFramesLeft);
+                }
+
+                bool lockChanged;
+                int lockedId = bodyLock.Update(candidates, now, out lockChanged);
+                if (lockChanged && lockedId >= 0 && !quiet)
+                    Console.Error.WriteLine("SimBridge: body lock moved to bid=" + lockedId + ".");
+
+                // --- body packet: the locked player, as always ---------------
+
+                frame.Clear();
+                for (int i = 0; i < everyone.Count; i++)
+                {
+                    if (everyone[i].Bid != lockedId) continue;
+                    frame.CopyFrom(everyone[i]);
+                    break;
+                }
+                frame.Ts = clock.NextFrameMs();
+                frame.Bid = lockedId >= 0 ? lockedId : 0;
+                sender.SendBody(frame);
+
+                if (multi) sender.SendMultiBodies(frame.Ts, everyone);
+            }
+
+            sender.SendBye();
+            shutdown.SignalStopped();
+
+            if (!quiet)
+            {
+                Console.Error.WriteLine("SimBridge: sent bye. " + sender.PacketsSent +
+                    " datagrams, largest " + sender.LargestDatagramBytes + " bytes (limit " +
+                    BridgeSender.MaxDatagramBytes + ").");
+            }
+        }
+
+        private static bool ScriptVisible(int k, double phase)
+        {
+            if (k == 2) return !(phase >= OccludeStart && phase < OccludeEnd);
+            if (k == 3) return !(phase >= LeaveStart && phase < LeaveEnd);
+            return true;
+        }
+
+        /// <summary>
+        /// Players 0 and 1 swap places and back, keeping their bids. Player 2
+        /// comes back 5 cm off its old spot and settles home over 2 s.
+        /// </summary>
+        private static void ScriptPosition(SimPlayer[] players, int k, double phase, out float x, out float z)
+        {
+            SimPlayer p = players[k];
+            x = p.HomeX;
+            z = p.HomeZ;
+
+            if (k <= 1 && players.Length >= 2)
+            {
+                float s;
+                if (phase < CrossStart) s = 0f;
+                else if (phase < CrossEnd) s = SmoothStep((float)((phase - CrossStart) / (CrossEnd - CrossStart)));
+                else if (phase < CrossBackStart) s = 1f;
+                else if (phase < CrossBackEnd) s = 1f - SmoothStep((float)((phase - CrossBackStart) / (CrossBackEnd - CrossBackStart)));
+                else s = 0f;
+
+                float other = players[1 - k].HomeX;
+                x = p.HomeX + (other - p.HomeX) * s;
+                return;
+            }
+
+            if (k == 2 && phase >= OccludeEnd && phase < OccludeEnd + OccludeSettle)
+                x += OccludeReturnOffset * (1f - SmoothStep((float)((phase - OccludeEnd) / OccludeSettle)));
         }
 
         // ------------------------------------------------------------ motion
@@ -441,6 +695,39 @@ namespace KinectBridge.Sim
         }
 
         // ---------------------------------------------------------- skeleton
+
+        /// <summary>
+        /// BuildSkeleton, optionally with the active hand raised above the
+        /// head (the join gesture), then moved so the hip stands at (x, z).
+        /// The legacy single-player path calls BuildSkeleton directly so its
+        /// output is unchanged.
+        /// </summary>
+        private static void BuildSkeletonAt(BodyFrame f, float nx, float ny, float reach, bool rightHand,
+            bool raiseHand, float hipX, float hipZ)
+        {
+            BuildSkeleton(f, nx, ny, reach, rightHand);
+
+            if (raiseHand)
+            {
+                // Straight up past the head, which is what a join gesture
+                // detector looks for: hand y well above head y.
+                if (rightHand)
+                    PlaceArm(f, ShoulderRX, ShoulderRY, ShoulderRZ, ShoulderRX + 0.05f, HeadY + 0.25f, ShoulderRZ - 0.05f,
+                        GenericJoint.ElbowRight, GenericJoint.WristRight, GenericJoint.HandRight);
+                else
+                    PlaceArm(f, ShoulderLX, ShoulderLY, ShoulderLZ, ShoulderLX - 0.05f, HeadY + 0.25f, ShoulderLZ - 0.05f,
+                        GenericJoint.ElbowLeft, GenericJoint.WristLeft, GenericJoint.HandLeft);
+            }
+
+            float dx = hipX - HipX;
+            float dz = hipZ - HipZ;
+            for (int i = 0; i < f.Joints.Length; i++)
+            {
+                if (!f.Joints[i].Present) continue;
+                f.Joints[i].X += dx;
+                f.Joints[i].Z += dz;
+            }
+        }
 
         private static void BuildSkeleton(BodyFrame f, float nx, float ny, float reach, bool rightHand)
         {
@@ -598,6 +885,12 @@ namespace KinectBridge.Sim
   --hand <side>     left | right, which hand the motion drives. default right
   --intruder        Add a passer-by closer to the sensor than the player,
                     for 6 s out of every 15, to prove the body lock holds.
+  --players <n>     Simulate n bodies (1..6) on a repeating 16 s script:
+                    crossing, occlusion, leaving, and a raised hand. Each
+                    body gets its own bid. See bridge/README.md for timings.
+                    Omit for the original single-player simulation.
+  --multi           Also send one mbody packet per visible body after each
+                    body packet.
   --duration <s>    Stop after this many seconds, the same clean shutdown
                     Ctrl+C performs (bye is sent). 0 means run until Ctrl+C.
   --quiet           No status lines on stderr.
@@ -609,7 +902,8 @@ namespace KinectBridge.Sim
 Examples
   dotnet run --project bridge/SimBridge
   dotnet run --project bridge/SimBridge -- --dev kinect_v1 --motion swipe
-  dotnet run --project bridge/SimBridge -- --reach 0.10 --motion dwell");
+  dotnet run --project bridge/SimBridge -- --reach 0.10 --motion dwell
+  dotnet run --project bridge/SimBridge -- --multi --players 3");
         }
     }
 }
