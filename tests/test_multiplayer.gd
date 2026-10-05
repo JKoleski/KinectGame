@@ -31,6 +31,9 @@ func _initialize() -> void:
 	_test_profile_fallback_and_normalize()
 	_test_per_slot_filters()
 	_test_reset()
+	_test_stand_still_join()
+	_test_stand_still_movement_and_play_area()
+	_test_join_modes()
 	print("")
 	print("=== %d passed, %d failed ===" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
@@ -70,6 +73,15 @@ func _count(kind: String) -> int:
 		if e[0] == kind:
 			n += 1
 	return n
+
+
+## Holds [param s]'s right hand out in front of the torso, above the hip: the
+## offered hand stand_still asks for. Returns [param s] for chaining.
+func _offer(s: PlayerInputState, tracking: int = GenericJoint.Tracking.TRACKED) -> PlayerInputState:
+	var hip := s.get_joint(GenericJoint.Id.HIP_CENTER).position
+	var torso := s.get_joint(GenericJoint.Id.TORSO).position
+	s.set_joint(GenericJoint.Id.HAND_RIGHT, JointData.create(Vector3(hip.x + 0.15, hip.y + 0.30, torso.z - 0.30), tracking))
+	return s
 
 
 ## Joins bodies instantly by turning the gesture off for one frame.
@@ -356,6 +368,138 @@ func _test_reset() -> void:
 	_seat(r, [_body(1, -0.5), _body(2, 0.5)], 0)
 	r.reset(10)
 	_expect(r.occupied_count() == 0 and _count("left") == 2, "both left")
+
+
+## A seated player: hips low, hands resting in the lap, never above the head.
+func _seated(id: int, x: float, z: float = 2.0, jitter: Vector3 = Vector3.ZERO) -> PlayerInputState:
+	var s := PlayerInputState.new()
+	s.player_tracked = true
+	s.body_id = id
+	var T := GenericJoint.Tracking.TRACKED
+	var o := Vector3(x, 0.0, z) + jitter
+	s.set_joint(GenericJoint.Id.HEAD, JointData.create(o + Vector3(0.0, 0.15, 0.0), T))
+	s.set_joint(GenericJoint.Id.TORSO, JointData.create(o + Vector3(0.0, -0.20, 0.0), T))
+	s.set_joint(GenericJoint.Id.HIP_CENTER, JointData.create(o + Vector3(0.0, -0.45, 0.05), T))
+	s.set_joint(GenericJoint.Id.SHOULDER_LEFT, JointData.create(o + Vector3(-0.18, 0.0, 0.0), T))
+	s.set_joint(GenericJoint.Id.SHOULDER_RIGHT, JointData.create(o + Vector3(0.18, 0.0, 0.0), T))
+	s.set_joint(GenericJoint.Id.HAND_LEFT, JointData.create(o + Vector3(-0.12, -0.40, -0.25), T))
+	s.set_joint(GenericJoint.Id.HAND_RIGHT, JointData.create(o + Vector3(0.12, -0.40, -0.25), T))
+	return s
+
+
+func _test_stand_still_join() -> void:
+	_begin("stand_still: a seated player joins by staying put")
+	var r := PlayerRoster.new(2)
+	_expect(r.join_mode == PlayerRoster.JOIN_RAISE_HAND, "the roster defaults to the raise-hand route")
+	_expect(r.set_join_mode(PlayerRoster.JOIN_STAND_STILL), "stand_still is accepted")
+	_watch(r)
+	var t := 0
+	var saw_progress := false
+	while t < r.still_hold_ms - FRAME_MS:
+		# Up to 3 cm of sensor wobble each frame must not restart the timer.
+		var wobble := Vector3(0.03 if (t / FRAME_MS) % 2 == 0 else -0.03, 0.0, 0.02)
+		r.update([_offer(_seated(4, 0.2, 2.0, wobble))], t)
+		var p: float = r.get_join_progress().get(4, -1.0)
+		if p > 0.4 and p < 1.0:
+			saw_progress = true
+		t += FRAME_MS
+	_expect(saw_progress, "join progress climbs while the player sits still")
+	_expect(r.occupied_count() == 0, "not joined before still_hold_ms")
+	r.update([_offer(_seated(4, 0.2))], r.still_hold_ms)
+	_expect(r.get_slot(0).body_id == 4 and r.get_slot(0).is_active(), "joins slot 0 after still_hold_ms holding a hand out, no overhead reach")
+	_expect(_count("joined") == 1, "player_joined fired once")
+	_expect(not r.get_join_progress().has(4), "a joined body shows no progress")
+
+	# Someone resting on a sofa in the play area: still, hands in the lap.
+	var sofa := PlayerRoster.new(2)
+	sofa.set_join_mode(PlayerRoster.JOIN_STAND_STILL)
+	for t2 in range(0, 6000, FRAME_MS):
+		sofa.update([_seated(1, 0.0)], t2)
+	_expect(sofa.occupied_count() == 0 and sofa.get_join_progress().is_empty(), "a still body with resting hands never joins")
+	var guess := PlayerRoster.new(2)
+	guess.set_join_mode(PlayerRoster.JOIN_STAND_STILL)
+	for t2 in range(0, 6000, FRAME_MS):
+		guess.update([_offer(_seated(1, 0.0), GenericJoint.Tracking.INFERRED)], t2)
+	_expect(guess.occupied_count() == 0, "an inferred hand held out does not count")
+
+	# Full roster: stillness earns nothing while no seat is free, and a seat
+	# that frees up must be earned from zero, never handed to a waiting body.
+	var full := PlayerRoster.new(1)
+	full.set_join_mode(PlayerRoster.JOIN_STAND_STILL)
+	full.update([_offer(_seated(1, -0.5))], 0)
+	full.update([_offer(_seated(1, -0.5))], 2000)
+	_expect(full.get_slot(0).body_id == 1, "first player seated")
+	for t2 in range(2100, 6000, 100):
+		full.update([_offer(_seated(1, -0.5)), _offer(_seated(2, 0.5))], t2)
+	_expect(full.get_slot(0).body_id == 1 and not full.get_join_progress().has(2), "a still body shows no progress while the roster is full")
+	full.update([_offer(_seated(2, 0.5))], 6000)
+	var freed := 6000 + full.leave_grace_ms
+	full.update([_offer(_seated(2, 0.5))], freed)
+	_expect(not full.get_slot(0).is_occupied(), "the seat frees after the grace period and nobody takes it that frame")
+	full.update([_offer(_seated(2, 0.5))], freed + full.still_hold_ms - 100)
+	_expect(not full.get_slot(0).is_occupied(), "the waiting body still has to hold still_hold_ms")
+	full.update([_offer(_seated(2, 0.5))], freed + full.still_hold_ms)
+	_expect(full.get_slot(0).body_id == 2, "and then takes the seat")
+
+	# A raised hand is deliberate: it may wait for a seat with a full ring.
+	var queue := PlayerRoster.new(1)
+	_seat(queue, [_body(1, -0.5)], 0)
+	queue.update([_body(1, -0.5), _body(2, 0.5, 2.2, true)], 100)
+	queue.update([_body(1, -0.5), _body(2, 0.5, 2.2, true)], 100 + queue.join_hold_ms)
+	_expect(float(queue.get_join_progress().get(2, 0.0)) == 1.0, "a raised hand waits with a full ring while the roster is full")
+
+
+func _test_stand_still_movement_and_play_area() -> void:
+	_begin("stand_still: moving restarts the timer; outside the play area never joins")
+	var r := PlayerRoster.new(2)
+	r.set_join_mode(PlayerRoster.JOIN_STAND_STILL)
+	r.update([_offer(_body(3, 0.0))], 0)
+	r.update([_offer(_body(3, 0.0))], 1500)
+	# A step of 30 cm, more than still_radius_m.
+	r.update([_offer(_body(3, 0.30))], 1600)
+	r.update([_offer(_body(3, 0.30))], 2100)
+	_expect(r.occupied_count() == 0, "a step restarts the timer")
+	var p: float = r.get_join_progress().get(3, 0.0)
+	_expect(p > 0.2 and p < 0.3, "progress counts from the step (%.2f)" % p)
+	r.update([_offer(_body(3, 0.30))], 1600 + r.still_hold_ms)
+	_expect(r.get_slot(0).body_id == 3, "joins still_hold_ms after settling again")
+
+	var outside := PlayerRoster.new(4)
+	outside.set_join_mode(PlayerRoster.JOIN_STAND_STILL)
+	for t in range(0, 6000, 100):
+		outside.update([_offer(_body(5, 0.0, 4.2)), _offer(_body(6, 1.6, 2.0)), _offer(_body(7, 0.0, 0.7))], t)
+	_expect(outside.occupied_count() == 0, "too far, too wide or too close never joins")
+	_expect(outside.get_join_progress().is_empty(), "and shows no join ring")
+	_expect(outside.is_in_play_area(Vector3(0.9, 0.0, 1.2)) and not outside.is_in_play_area(Vector3(0.0, 0.0, 3.6)), "play area bounds")
+
+
+func _test_join_modes() -> void:
+	_begin("join modes: raise_hand ignores stillness, either takes whichever finishes first")
+	var raise := PlayerRoster.new(2)
+	for t in range(0, 4000, FRAME_MS):
+		raise.update([_offer(_seated(1, 0.0))], t)
+	_expect(raise.occupied_count() == 0, "raise_hand: sitting still never joins")
+
+	var either := PlayerRoster.new(3)
+	_expect(either.set_join_mode(PlayerRoster.JOIN_EITHER), "either is accepted")
+	either.update([_body(1, -0.6, 2.2, true), _offer(_seated(2, 0.6))], 0)
+	either.update([_body(1, -0.6, 2.2, true), _offer(_seated(2, 0.6))], either.join_hold_ms)
+	_expect(either.get_slot_for_body(1) != null and either.get_slot_for_body(2) == null, "a raised hand joins first")
+	either.update([_body(1, -0.6), _offer(_seated(2, 0.6))], either.still_hold_ms)
+	_expect(either.get_slot_for_body(2) != null, "the seated player joins by staying put")
+
+	var r := PlayerRoster.new(2)
+	r.set_join_mode(PlayerRoster.JOIN_STAND_STILL)
+	r.update([_offer(_seated(1, 0.0))], 0)
+	r.update([_offer(_seated(1, 0.0))], 1500)
+	_expect(not r.set_join_mode(&"wave"), "an unknown mode is refused")
+	_expect(r.join_mode == PlayerRoster.JOIN_STAND_STILL, "and leaves the mode alone")
+	_expect(r.set_join_mode(PlayerRoster.JOIN_EITHER) and r.get_join_progress().is_empty(), "switching mode clears progress")
+	r.update([_offer(_seated(1, 0.0))], 1600)
+	r.update([_offer(_seated(1, 0.0))], 2100)
+	_expect(r.occupied_count() == 0, "and restarts the hold under the new mode")
+	_expect(PlayerRoster.next_join_mode(PlayerRoster.JOIN_EITHER) == PlayerRoster.JOIN_RAISE_HAND, "mode cycle wraps")
+	_expect(PlayerRoster.next_join_mode(PlayerRoster.JOIN_RAISE_HAND) == PlayerRoster.JOIN_STAND_STILL, "raise_hand -> stand_still")
 
 
 # --- harness -----------------------------------------------------------------

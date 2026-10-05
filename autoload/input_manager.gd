@@ -34,6 +34,16 @@ signal hand_dwell_completed(hand: StringName, target_id: StringName)
 signal hand_dwell_cancelled(hand: StringName, target_id: StringName)
 ## The legacy single cursor moved to the other hand.
 signal primary_hand_changed(hand: StringName)
+## Multiplayer roster signals, forwarded from [method get_roster]. Prefixed so
+## they never mix with the single-player player_detected / player_lost above.
+## They only fire while multiplayer is enabled.
+signal roster_player_joined(slot: PlayerSlot)
+signal roster_player_left(slot: PlayerSlot)
+signal roster_slot_changed(slot: PlayerSlot, old_body_id: int)
+signal roster_player_lost(slot: PlayerSlot)
+signal roster_player_restored(slot: PlayerSlot)
+signal multiplayer_changed(enabled: bool)
+signal join_mode_changed(mode: StringName)
 
 const HAND_LEFT: StringName = &"left"
 const HAND_RIGHT: StringName = &"right"
@@ -51,6 +61,13 @@ const HAND_GRACE_SECONDS: float = 0.6
 ## How long the primary hand must be unable to point before the legacy cursor
 ## moves to the other hand.
 const PRIMARY_HANDOFF_SECONDS: float = 0.4
+
+## Multiplayer settings live beside the bridge debug settings, in their own
+## section of the supervisor's config file.
+const MULTIPLAYER_SECTION := "multiplayer"
+## Raising a hand is the default because nobody does it by accident.
+## stand_still and either stay available as an explicit setting.
+const DEFAULT_JOIN_MODE: StringName = PlayerRoster.JOIN_RAISE_HAND
 
 
 ## One hand's cursor and hold. Never re-keyed: the left hand is always "left".
@@ -96,15 +113,28 @@ var _movement: MovementDetector
 var _lean: LeanDetector
 var _bridge_supervisor: Node = null
 
+## Multiplayer is opt-in. The roster always exists so callers can hold a
+## reference, but it is only fed while [member _multiplayer] is on. The single
+## _state pipeline above never reads it.
+var _roster: PlayerRoster = PlayerRoster.new(1)
+var _multiplayer: bool = false
+## Upper bound asked for; the roster is further capped by the device.
+var _max_players: int = PlayerRoster.HARD_MAX_PLAYERS
+
 
 func _ready() -> void:
 	process_priority = -100
 	_build_detectors()
+	_connect_roster()
+	_load_multiplayer_settings()
+	_apply_multiplayer_cmdline(OS.get_cmdline_args() + OS.get_cmdline_user_args())
 	_register_adapters()
 	_select_adapter()
 	# After the adapters, so the UDP receiver is bound before the supervisor
 	# listens for an already running bridge.
 	_bridge_supervisor = BridgeSupervisorScript.new()
+	# Before add_child: the supervisor's first launch must already carry --multi.
+	_bridge_supervisor.set("multi", _multiplayer)
 	add_child(_bridge_supervisor)
 
 
@@ -132,6 +162,7 @@ func _process(delta: float) -> void:
 	_update_hands(delta)
 	_update_primary(delta)
 	_feed_gestures(delta)
+	_update_roster()
 
 
 # --- Public surface ----------------------------------------------------------
@@ -403,6 +434,9 @@ func _select_adapter() -> void:
 	_joint_filters.clear()
 	_joint_tracking.clear()
 	_joint_body_id = -1
+	# Body ids from one source mean nothing to another, so seats start over.
+	if _multiplayer:
+		_roster.reset(Time.get_ticks_msec())
 	if _active != null:
 		AccessibilityManager.apply_device_defaults(_active.get_device_info())
 		adapter_changed.emit(_active.get_source_id())
@@ -638,6 +672,135 @@ func _on_dwell_cancelled(hand: StringName) -> void:
 
 func _on_lean_changed(direction: int) -> void:
 	lean_changed.emit(direction)
+
+
+# --- Multiplayer roster ------------------------------------------------------
+
+
+## The roster of player slots. Idle (no players, never updated) unless
+## multiplayer is enabled.
+func get_roster() -> PlayerRoster:
+	return _roster
+
+
+func is_multiplayer_enabled() -> bool:
+	return _multiplayer
+
+
+## Turns the roster on or off. Off frees every slot. The single-player state,
+## both hand cursors, dwell and gestures behave the same either way. With
+## [param persist] the choice is saved for the next session. The bridge
+## supervisor restarts a bridge it launched so --multi matches.
+func set_multiplayer_enabled(enabled: bool, persist: bool = false) -> void:
+	if persist:
+		_save_multiplayer_setting("enabled", enabled)
+	if enabled == _multiplayer:
+		return
+	_multiplayer = enabled
+	if not enabled:
+		_roster.reset(Time.get_ticks_msec())
+	if is_instance_valid(_bridge_supervisor) and _bridge_supervisor.has_method("set_multi"):
+		_bridge_supervisor.call("set_multi", enabled)
+	multiplayer_changed.emit(enabled)
+
+
+func get_join_mode() -> StringName:
+	return _roster.join_mode
+
+
+## One of [constant PlayerRoster.JOIN_MODES]. Returns false for anything else.
+func set_join_mode(mode: StringName, persist: bool = false) -> bool:
+	var before := _roster.join_mode
+	if not _roster.set_join_mode(mode):
+		return false
+	if persist:
+		_save_multiplayer_setting("join_mode", String(mode))
+	if mode != before:
+		join_mode_changed.emit(mode)
+	return true
+
+
+func cycle_join_mode(persist: bool = false) -> StringName:
+	set_join_mode(PlayerRoster.next_join_mode(_roster.join_mode), persist)
+	return _roster.join_mode
+
+
+## Most players wanted at once, 1..6. The live roster is also capped by how
+## many bodies the active device tracks.
+func set_max_players(count: int) -> void:
+	_max_players = clampi(count, 1, PlayerRoster.HARD_MAX_PLAYERS)
+	if _multiplayer:
+		_sync_roster_size()
+
+
+func get_max_players() -> int:
+	return _max_players
+
+
+## Bodies the active source can track at once.
+func get_device_max_bodies() -> int:
+	return _active.get_max_bodies() if _active != null else 1
+
+
+## Feeds the roster after the single-player work, from fresh states that the
+## single pipeline never touches.
+func _update_roster() -> void:
+	if not _multiplayer or _active == null:
+		return
+	_sync_roster_size()
+	_roster.update(_active.get_all_player_states(), Time.get_ticks_msec())
+
+
+func _sync_roster_size() -> void:
+	_roster.set_max_players(mini(_max_players, get_device_max_bodies()), Time.get_ticks_msec())
+
+
+func _connect_roster() -> void:
+	_roster.set_join_mode(DEFAULT_JOIN_MODE)
+	_roster.player_joined.connect(func(slot: PlayerSlot) -> void: roster_player_joined.emit(slot))
+	_roster.player_left.connect(func(slot: PlayerSlot) -> void: roster_player_left.emit(slot))
+	_roster.slot_changed.connect(func(slot: PlayerSlot, old_id: int) -> void: roster_slot_changed.emit(slot, old_id))
+	_roster.player_lost.connect(func(slot: PlayerSlot) -> void: roster_player_lost.emit(slot))
+	_roster.player_restored.connect(func(slot: PlayerSlot) -> void: roster_player_restored.emit(slot))
+
+
+func _multiplayer_config_path() -> String:
+	if is_instance_valid(_bridge_supervisor):
+		return str(_bridge_supervisor.get("config_path"))
+	return BridgeSupervisorScript.CONFIG_PATH
+
+
+func _load_multiplayer_settings() -> void:
+	var config := ConfigFile.new()
+	if config.load(_multiplayer_config_path()) != OK:
+		return
+	_multiplayer = bool(config.get_value(MULTIPLAYER_SECTION, "enabled", false))
+	_roster.set_join_mode(StringName(str(config.get_value(MULTIPLAYER_SECTION, "join_mode", DEFAULT_JOIN_MODE))))
+
+
+## Writes one key and leaves the others as saved. The live values may carry
+## command-line overrides that are meant for this run only, so saving the
+## whole section would make them stick.
+func _save_multiplayer_setting(key: String, value: Variant) -> void:
+	var path := _multiplayer_config_path()
+	var config := ConfigFile.new()
+	config.load(path)
+	config.set_value(MULTIPLAYER_SECTION, key, value)
+	config.save(path)
+
+
+## --multiplayer / --no-multiplayer and --join-mode=raise_hand|stand_still|either
+## override the saved settings for this run only.
+func _apply_multiplayer_cmdline(args: PackedStringArray) -> void:
+	for arg in args:
+		if arg == "--multiplayer":
+			_multiplayer = true
+		elif arg == "--no-multiplayer":
+			_multiplayer = false
+		elif arg.begins_with("--join-mode="):
+			_roster.set_join_mode(StringName(arg.get_slice("=", 1)))
+		elif arg.begins_with("--max-players="):
+			_max_players = clampi(int(arg.get_slice("=", 1)), 1, PlayerRoster.HARD_MAX_PLAYERS)
 
 
 ## The movement detector, for a component that wants raw aim deltas rather than

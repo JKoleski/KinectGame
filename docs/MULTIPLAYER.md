@@ -1,8 +1,9 @@
 # Multiplayer foundation
 
-Status: standalone and tested, not wired into the game. Nothing in the running
-game creates a roster yet, and the bridges still send one body. This page says
-what exists, what is missing, and the order to connect it.
+Status: the receiver and InputManager are wired behind an opt-in switch (F11,
+`--multiplayer`, or `set_multiplayer_enabled`). It is off by default, and with
+it off nothing changes for single-player play. No scene reads the roster yet.
+This page says what exists, what is missing, and the order to connect it.
 
 ## What exists
 
@@ -54,56 +55,94 @@ isolation. Run it with:
 
 ## What the bridges send today
 
-One body. All three bridges collect every tracked body as a candidate, pass
-them through `BodyLock` in `bridge/Shared/BridgeCore.cs`, and emit a single
-`body` packet for the locked id.
+By default, one body. All three bridges collect every tracked body as a
+candidate, pass them through `BodyLock` in `bridge/Shared/BridgeCore.cs`, and
+emit a single `body` packet for the locked id.
+
+With `--multi`, every body. After the locked body's `body` packet (and its
+silhouette), each bridge sends one `mbody` packet per tracked body, the locked
+one included, all with the body packet's `ts`. A frame with nobody tracked
+carries a single `{"t":"mbody","ts":...,"n":0}` marker. `BridgeCore.cs` builds
+these packets for all three bridges, and `docs/PROTOCOL.md` specifies them.
+Frame timestamps now strictly increase, so two frames never share a `ts`.
 
 - Kinect v2 (`KinectV2Bridge/Program.cs`) reads all 6 bodies from
   `GetAndRefreshBodyData` and maps each 64-bit `TrackingId` to a small `bid`.
-  The data for six players is already in the process.
+  With `--multi` it sends up to 6 `mbody` packets per frame. `hello.bodies`
+  is 6.
 - Kinect v1 (`KinectV1Bridge/Program.cs`) copies all skeletons. The SDK tracks
-  joints for 2 of them and only positions for the rest. Two players is the
-  real v1 limit.
-- SimBridge simulates one player and an optional intruder with `bid` 2.
+  joints for 2 of them and only positions for the rest, so `--multi` sends at
+  most 2 `mbody` packets. Two players is the real v1 limit. `hello.bodies` is 2.
+- SimBridge simulates one player and an optional intruder with `bid` 2 by
+  default. `--players N` (1 to 6) runs a scripted roster instead: a raised
+  hand, two players crossing with their ids kept, an occlusion and an exit
+  that both return under new bids. `bridge/README.md` lists the timings.
+  `hello.bodies` is N.
+- Silhouettes stay single-body. The mask still describes the locked body.
 
-The game side follows one body too. `KinectBridgeAdapter.SharedReceiver`
-stores one `body_id` and one joint dictionary. It drops any `body` packet whose
-`ts` is not newer than the last one, so extra bodies sent as plain `body`
-packets in the same frame would be discarded.
+Every `hello` now carries `bodies`, with or without `--multi`.
+
+The sensor bridges' `--multi` path compiles but has not run against a sensor.
+SimBridge's stream is checked on the wire by `bridge/Tests/MultiBodyWire`.
+
+On the game side, `body` packets still drive the single-player path, and the
+`mbody` receiver is in `input/adapters/kinect_bridge_adapter.gd`. A receiver
+without it ignores `mbody` like any unknown packet kind.
 
 ## Bridge and protocol changes needed
 
 These stay compatible with the v1 wire format because the game already ignores
 packet kinds it does not know.
 
-1. Add a `--multi` flag to each bridge. The locked body keeps going out as
-   today's `body` packet, so single-player builds see no change.
-2. After it, send one `mbody` packet per tracked body, including the locked
-   one, with the same `ts`:
+1. Done. Add a `--multi` flag to each bridge. The locked body keeps going out
+   as today's `body` packet, so single-player builds see no change.
+2. Done. After it, send one `mbody` packet per tracked body, including the
+   locked one, with the same `ts`:
    `{"t":"mbody","ts":...,"bid":3,"i":0,"n":2,"j":{...}}`. `i` and `n` let the
    game know when a frame is complete. One packet per body keeps each datagram
-   under the 1200 byte limit, which six bodies in one packet would break.
-3. Add `"bodies": 6` (v2) or `"bodies": 2` (v1) to `hello` so the game can
-   cap `max_players` from the device.
-4. Silhouettes are per player. Kinect v2 body-index pixels and Kinect v1 depth
-   player index already say which body each pixel belongs to. A multi mask
-   would send a `bid` per mask, or 3 bits per pixel for one combined mask.
-5. SimBridge needs a `--players N` option with scripted crossing and
+   under the 1200 byte limit, which six bodies in one packet would break. The
+   largest `mbody` measures about 520 bytes.
+3. Done. Add `"bodies": 6` (v2) or `"bodies": 2` (v1) to `hello` so the game
+   can cap `max_players` from the device. SimBridge sends its `--players`
+   count.
+4. Not done. Silhouettes are per player. Kinect v2 body-index pixels and
+   Kinect v1 depth player index already say which body each pixel belongs to.
+   A multi mask would send a `bid` per mask, or 3 bits per pixel for one
+   combined mask.
+5. Done. SimBridge needs a `--players N` option with scripted crossing and
    occlusion, so the roster can be tested end to end without a sensor.
-6. Document the packet in `docs/PROTOCOL.md` when the bridges ship it.
+6. Done. Document the packet in `docs/PROTOCOL.md` when the bridges ship it.
 
 ## Game integration points
 
-- **Receiver.** Give `SharedReceiver` a per-frame table of `mbody` states
-  keyed by `ts`, and a `get_all_player_states() -> Array[PlayerInputState]` on
-  `KinectBridgeAdapter`. The mouse adapter can return its one state so the
-  roster works on a desk. Interpolation and inferred-joint blending keep one
-  set of previous joints today. They need a per-body record, or one player's
-  history will blend into another's.
-- **InputManager.** Own one `PlayerRoster`. Feed it each frame after polling.
-  Keep the current single `_state` as "slot 0, or the locked body when no
-  roster is active", so menus and the existing Energy Slice keep working
-  untouched. Expose `get_roster()` and forward the roster signals.
+- **Receiver. Done.** `SharedReceiver` assembles `mbody` packets per `ts` and
+  commits a frame only when all `n` arrive. An incomplete frame is dropped when
+  a newer `ts` starts, and packets at or below the last committed `ts` count
+  as stale. Each body id has its own `BodyTrack` with its own previous joints,
+  interpolation and inferred-joint blending, so histories never mix. A track
+  is dropped when its body leaves a frame. `get_all_player_states()` returns
+  the latest multi frame while it is under 250 ms old, and falls back to the
+  locked `body` otherwise, so a bridge without `--multi` still gives one
+  player. `get_max_bodies()` reads `hello.bodies`, clamped to 1..8, and is 1
+  when absent. The mouse adapter returns its one state. The `body` path is
+  untouched. Tests: `tests/test_multiplayer_receiver.gd`.
+- **InputManager. Done.** It owns one `PlayerRoster`, fed at the end of each
+  `_process` only while multiplayer is on. `_state` and every existing call
+  still follow the locked body, and the roster gets separate state objects.
+  API: `get_roster()`, `set_multiplayer_enabled()`, `set_join_mode()`,
+  `cycle_join_mode()`, `set_max_players()` (capped by `get_device_max_bodies()`),
+  and the `roster_*`, `multiplayer_changed` and `join_mode_changed` signals.
+  The flag and join mode persist in `[multiplayer]` of `user://bridge.cfg`.
+  F11 and Shift+F11 each write only their own key, so a `--join-mode=` or
+  `--multiplayer` override on the command line stays a one-run override.
+  The supervisor relaunches an owned bridge with `--multi`, plus
+  `--players N` for SimBridge (`--bridge-players=N`). A bridge built before
+  multiplayer exits with code 2 on `--multi`. When a bridge launched with
+  `--multi` exits before streaming, the supervisor logs it and retries that
+  variant once without the flag. If the retry streams, that bridge stays
+  single-body for the session and the overlay says so. If it fails too, the
+  flag was not the cause and the next launch tries `--multi` again. The debug
+  overlay shows every slot and each waiting body's join progress.
 - **Calibration.** `AccessibilityManager` holds one profile and records
   calibration from its last seen state. For per-player calibration it needs a
   `normalize_joint_with(state, id, profile)` that takes the profile as an
@@ -118,9 +157,20 @@ packet kinds it does not know.
   `get_join_progress()` over each waiting body. A "step back in" prompt on
   `player_lost`. Dwell targets must record which slot is dwelling, so two
   players cannot finish one hold together.
-- **Accessibility.** Raising a hand above the head is hard for some players.
-  Before shipping, add a second join route: a seated "hold both hands out" pose,
-  or a join button the first player or a helper can press for someone else.
+- **Accessibility. Second route done.** Raising a hand above the head is hard
+  for some players. `stand_still` joins a body that stays inside the play area
+  (1.0 to 3.5 m from the sensor, within 1 m of centre) without its root moving
+  more than 12 cm for 2 s, which works seated or in a wheelchair. Stillness
+  alone would also seat someone resting on the sofa, so the body must hold a
+  sensor-tracked hand out at least 15 cm in front of the torso and 15 cm above
+  the hip for the whole hold. The timer only runs while a seat is free. A
+  still body never queues for a full roster, and when a seat frees it earns
+  the full 2 s from zero. A raised hand still queues, because nobody raises a
+  hand by accident.
+  InputManager defaults to `raise_hand`. `stand_still` and `either` (first
+  route to finish wins) are explicit choices: Shift+F11 in the debug overlay,
+  `--join-mode=`, or `join_mode` in `[multiplayer]`. Still open: a join button
+  a helper can press for someone else.
 
 ## Energy Slice ideas
 

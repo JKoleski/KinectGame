@@ -103,6 +103,10 @@ Put these game arguments after `--`:
 | `--bridge-variant=<auto, v2, v1, sim>` | Use this bridge for this run. |
 | `--bridge-path=<file>` | Use this executable for this run. |
 | `--bridge-verbose` | Pass `--verbose` to the bridge for this run. |
+| `--bridge-players=<1..6>` | Players SimBridge simulates in multiplayer (`--players N`). Saved as `sim_players`. Left out when the extra args hold `--intruder` or `--motion lost`, which SimBridge will not combine with it. |
+| `--multiplayer`, `--no-multiplayer` | Turn the player roster on or off for this run. On, bridges also get `--multi`. |
+| `--join-mode=<raise_hand, stand_still, either>` | How a new player joins, for this run. |
+| `--max-players=<1..6>` | Most players at once, for this run. The device count caps it too. |
 
 For example, to run the four corners example with SimBridge:
 
@@ -112,7 +116,10 @@ godot --path . res://examples/four_corners/four_corners.tscn -- --bridge-variant
 
 The debug overlay saves its settings to `user://bridge.cfg` in the `[bridge]`
 section: `autostart`, `auto_restart`, `variant`, `mask_size`, `verbose`,
-`exe_path`, and `extra_args`. The supervisor appends `extra_args` to the bridge
+`exe_path`, `extra_args`, and `sim_players`. The `[multiplayer]` section holds
+`enabled` and `join_mode`, written by F11 and Shift+F11. Each key writes only
+its own setting, so a command-line override is never saved by accident. The
+supervisor appends `extra_args` to the bridge
 command line, for example `--hand left --motion sweep` for SimBridge. Set
 `autostart` to false on a machine that only uses the mouse.
 
@@ -351,6 +358,45 @@ the bridge. Rebuild your texture when `width` or `height` changes.
 to turn the bits into a texture. `bridge/README.md` describes how each bridge
 builds its mask and which sizes it supports.
 
+### Several players
+
+Multiplayer is off by default. Turn it on with F11 in the debug overlay,
+`-- --multiplayer`, or `InputManager.set_multiplayer_enabled(true)`. The
+supervisor then relaunches a bridge it started with `--multi`, and SimBridge
+also gets `--players N`. Everything above stays single-player: the calls in
+this guide still follow the one locked body.
+
+The players live in `InputManager.get_roster()`, a `PlayerRoster` of
+`PlayerSlot` seats. Each slot has an `index`, a `label` (`P1`..`P6`), a
+`color`, a `status` and the bound `body_id`, and `state` holds that body's
+latest `PlayerInputState` in raw metres. The roster is capped by
+`get_device_max_bodies()` (6 for Kinect v2, 2 for v1, N for SimBridge), which
+the bridge announces in `hello`. With the mouse the one synthetic body joins.
+
+```gdscript
+func _ready() -> void:
+    InputManager.roster_player_joined.connect(_on_joined)
+
+func _on_joined(slot: PlayerSlot) -> void:
+    print("%s joined on body %d" % [slot.label, slot.body_id])
+
+func _process(_delta: float) -> void:
+    for slot in InputManager.get_roster().get_active_slots():
+        var cursor := InputManager.get_roster().normalize_joint(slot.index, GenericJoint.Id.HAND_RIGHT)
+```
+
+A new player joins by the route `get_join_mode()` names, cycled with Shift+F11:
+
+| Mode | Join by |
+| --- | --- |
+| `raise_hand` | Holding a tracked hand above the head for 0.6 s. The default. |
+| `stand_still` | Staying inside the play area (1.0 to 3.5 m away, within 1 m of centre) without moving more than 12 cm for 2 s, while holding a tracked hand out in front of the torso and above the hip. Works seated or in a wheelchair. Only counts while a seat is free. |
+| `either` | Whichever finishes first. |
+
+`get_roster().get_join_progress()` maps each waiting body id to 0..1 for a join
+ring. Per-slot cursors, per-slot dwell and multiplayer Energy Slice modes are
+not built yet; see `docs/MULTIPLAYER.md`.
+
 ## Calibration
 
 A calibration profile (`AccessibilityProfile`, `data/accessibility_profile.gd`)
@@ -407,6 +453,16 @@ While the overlay is open:
 | F8 | Cycle the mask size: 64x53, 48x40, 32x27 |
 | F9 | Toggle the bridge's `--verbose` output |
 | F10 | Toggle launching at startup |
+| F11 | Toggle multiplayer. Saved. |
+| Shift+F11 | Cycle the join mode: raise_hand, stand_still, either. Saved. |
+
+Each key fires only with exactly its modifiers, so Shift+F11 never also
+toggles multiplayer and Ctrl or Alt with any of them does nothing. F12 is left
+free because Windows reserves it for debuggers.
+
+With multiplayer on, the left panel lists every slot with its label, colour,
+status and body id, plus a join bar for each waiting body. The adapter list
+shows a `multi_body` line with frames completed, dropped and stale.
 
 `ui/boot.gd` installs the overlay. A scene you run directly must install it:
 

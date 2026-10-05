@@ -96,6 +96,8 @@ func _process(_delta: float) -> bool:
 	_test_auto_variant_falls_back_to_v1()
 	_test_missing_exe_is_a_failure()
 	_test_stop_restart_and_quit()
+	_test_multi_flag_restarts_owned_bridge()
+	_test_old_bridge_rejecting_multi_retries_once()
 	_test_orphan_from_previous_session_is_killed()
 	_test_settings_persist()
 	_test_debug_overlay_controls()
@@ -216,6 +218,23 @@ func _test_build_args() -> void:
 	_expect(not sim.has("--stdin-control"), "plain launch has no stdin control")
 	_expect(sim.has("sweep") and sim.has("--motion"), "extra args split on spaces")
 	_expect(Supervisor.next_in(Supervisor.VARIANTS, "sim") == "auto", "variant cycle wraps")
+	_expect(not v2.has("--multi") and not sim.has("--players"), "single-player launches never get --multi or --players")
+	var v2_multi := Supervisor.build_args("v2", "64x53", false, 42, true, "", true, 3)
+	_expect(v2_multi == PackedStringArray(["--port", "27015", "--mask-size", "64x53", "--multi", "--parent-pid", "42", "--stdin-control"]), "v2 multi gets --multi and no --players")
+	var v1_multi := Supervisor.build_args("v1", "32x27", false, 0, false, "", true, 4)
+	_expect(v1_multi.has("--multi") and not v1_multi.has("--players"), "v1 multi gets --multi only")
+	var sim_multi := Supervisor.build_args("sim", "64x53", false, 42, false, "", true, 3)
+	_expect(sim_multi == PackedStringArray(["--port", "27015", "--multi", "--players", "3", "--parent-pid", "42"]), "sim multi gets --multi --players 3")
+	var sim_capped := Supervisor.build_args("sim", "64x53", false, 0, false, "", true, 40)
+	_expect(sim_capped.has("--players") and sim_capped[sim_capped.find("--players") + 1] == "6", "sim players capped at 6")
+	var sim_single := Supervisor.build_args("sim", "64x53", false, 0, false, "", false, 3)
+	_expect(not sim_single.has("--players"), "sim player count is ignored while multiplayer is off")
+	for extra: String in ["--intruder", "--motion lost", "--motion=lost"]:
+		var fixed := Supervisor.build_args("sim", "64x53", false, 0, false, extra, true, 3)
+		_expect(fixed.has("--multi") and not fixed.has("--players"),
+			"sim skips --players next to '%s', which SimBridge rejects" % extra)
+	var wave := Supervisor.build_args("sim", "64x53", false, 0, false, "--motion wave", true, 3)
+	_expect(wave.has("--players"), "other motions keep --players")
 
 
 # --- state machine -----------------------------------------------------------------
@@ -476,6 +495,119 @@ func _test_stop_restart_and_quit() -> void:
 	sup.free()
 
 
+func _test_multi_flag_restarts_owned_bridge() -> void:
+	_section("multiplayer flag")
+	var parts := _make(_sim_paths())
+	var sup = parts[0]
+	var backend: FakeBackend = parts[1]
+	sup.sim_players = 3
+	_running(parts)
+	_expect(not PackedStringArray(backend.launches[-1]["args"]).has("--multi"), "starts single-player")
+	var pid := backend.last_pid()
+	sup.set_multi(false)
+	_expect(sup.get_state() == &"running", "setting the same value changes nothing")
+	sup.set_multi(true)
+	_expect(sup.get_state() == &"stopping", "turning multiplayer on restarts the owned bridge")
+	backend.running[pid] = false
+	sup.step(50000)
+	var args := PackedStringArray(backend.launches[-1]["args"])
+	_expect(args.has("--multi") and args.has("--players") and args[args.find("--players") + 1] == "3", "relaunch carries --multi --players 3")
+	_expect(bool(sup.get_status()["multi"]) and int(sup.get_status()["sim_players"]) == 3, "status reports multi and players")
+	pid = backend.last_pid()
+	sup.set_sim_players(4)
+	_expect(sup.get_state() == &"stopping", "a new sim player count restarts a multi sim bridge")
+	backend.running[pid] = false
+	sup.step(51000)
+	args = PackedStringArray(backend.launches[-1]["args"])
+	_expect(args[args.find("--players") + 1] == "4", "relaunch carries the new count")
+	pid = backend.last_pid()
+	sup.set_multi(false)
+	backend.running[pid] = false
+	sup.step(52000)
+	_expect(not PackedStringArray(backend.launches[-1]["args"]).has("--multi"), "turning it off relaunches without --multi")
+	sup.shutdown_now()
+	sup.free()
+
+	var stopped := _make(_sim_paths())
+	var idle = stopped[0]
+	var idle_backend: FakeBackend = stopped[1]
+	idle.set_multi(true)
+	_expect(idle_backend.launches.is_empty(), "no bridge of ours running means nothing to restart")
+	idle._apply_cmdline(PackedStringArray(["--bridge-players=5"]))
+	_expect(idle.sim_players == 5, "--bridge-players sets the sim player count")
+	idle._apply_cmdline(PackedStringArray(["--bridge-players=lots"]))
+	_expect(idle.sim_players == 5, "a non-number is ignored")
+	idle.set_sim_players(2)
+	idle.free()
+	var again = Supervisor.new()
+	again.config_path = CONFIG_PATH
+	again.load_settings()
+	_expect(again.sim_players == 2, "sim player count persists")
+	again.free()
+
+
+func _test_old_bridge_rejecting_multi_retries_once() -> void:
+	_section("old bridge that rejects --multi")
+	var parts := _make(_sim_paths())
+	var sup = parts[0]
+	var backend: FakeBackend = parts[1]
+	var probe: FakeProbe = parts[2]
+	sup.variant = "sim"
+	sup.auto_restart = false
+	sup.multi = true
+	sup.begin(1000)
+	sup.step(1000 + Supervisor.PROBE_MS)
+	_expect(PackedStringArray(backend.launches[-1]["args"]).has("--multi"), "first launch carries --multi")
+	# Exits at once with the usage error code, before any packet.
+	var pid := backend.last_pid()
+	backend.running[pid] = false
+	backend.exit_codes[pid] = 2
+	sup.step(2000 + Supervisor.PROBE_MS)
+	sup.step(2001 + Supervisor.PROBE_MS)
+	_expect(backend.launches.size() == 2, "retries straight away, even with auto-restart off")
+	var retry := PackedStringArray(backend.launches[-1]["args"])
+	_expect(not retry.has("--multi") and not retry.has("--players"), "the retry drops --multi and --players")
+	var logged := false
+	for line: String in sup.get_log_lines(20):
+		if line.contains("retrying once without --multi"):
+			logged = true
+	_expect(logged, "the log says why")
+	probe.packets += 5
+	sup.step(2500 + Supervisor.PROBE_MS)
+	_expect(sup.get_state() == &"running", "the old bridge runs single-body")
+	_expect(bool(sup.get_status()["multi_refused"]), "status reports the refusal")
+	# A later crash of the same bridge does not bring --multi back.
+	pid = backend.last_pid()
+	backend.running[pid] = false
+	sup.start()
+	_expect(not PackedStringArray(backend.launches[-1]["args"]).has("--multi"), "relaunches stay without --multi this session")
+	sup.shutdown_now()
+	sup.free()
+
+	# Fails without --multi as well: the flag was not the cause, so after the
+	# one retry the normal failure path takes over and --multi comes back.
+	var both := _make(_sim_paths())
+	var sup2 = both[0]
+	var backend2: FakeBackend = both[1]
+	sup2.variant = "sim"
+	sup2.auto_restart = false
+	sup2.multi = true
+	sup2.begin(1000)
+	sup2.step(1000 + Supervisor.PROBE_MS)
+	backend2.running[backend2.last_pid()] = false
+	sup2.step(2000 + Supervisor.PROBE_MS)
+	sup2.step(2001 + Supervisor.PROBE_MS)
+	backend2.running[backend2.last_pid()] = false
+	sup2.step(3000 + Supervisor.PROBE_MS)
+	sup2.step(60000)
+	_expect(backend2.launches.size() == 2 and sup2.get_state() == &"crashed", "only one retry, then auto-restart off is respected")
+	_expect(not bool(sup2.get_status()["multi_refused"]), "the refusal is dropped once --multi is ruled out")
+	sup2.start()
+	_expect(PackedStringArray(backend2.launches[-1]["args"]).has("--multi"), "the next launch tries --multi again")
+	sup2.shutdown_now()
+	sup2.free()
+
+
 func _test_orphan_from_previous_session_is_killed() -> void:
 	_section("orphan cleanup")
 	var parts := _make(_sim_paths())
@@ -560,5 +692,61 @@ func _test_debug_overlay_controls() -> void:
 	var keys: Array = []
 	for entry: Array in overlay.BRIDGE_KEYS:
 		keys.append(int(entry[0]))
-	_expect(keys.size() == 8 and not keys.has(KEY_F1) and not keys.has(KEY_F2), "eight bridge hotkeys, none on F1 or F2")
+	_expect(keys.size() == 10 and not keys.has(KEY_F1) and not keys.has(KEY_F2), "ten debug hotkeys, none on F1 or F2")
+	_expect(not keys.has(KEY_F12), "nothing on F12, which Windows reserves for debuggers")
+	_expect(overlay.command_for_key(_key(KEY_F11)) == &"toggle_multiplayer", "F11 toggles multiplayer")
+	_expect(overlay.command_for_key(_key(KEY_F11, true)) == &"cycle_join_mode", "Shift+F11 cycles the join mode")
+	_expect(overlay.command_for_key(_key(KEY_F3)) == &"start", "F3 starts the bridge")
+	_expect(overlay.command_for_key(_key(KEY_F3, true)).is_empty(), "Shift+F3 does nothing")
+	_expect(overlay.command_for_key(_key(KEY_F11, false, true)).is_empty()
+		and overlay.command_for_key(_key(KEY_F11, true, true)).is_empty(), "Ctrl+F11 and Ctrl+Shift+F11 do nothing")
+	var alt := _key(KEY_F11)
+	alt.alt_pressed = true
+	_expect(overlay.command_for_key(alt).is_empty(), "Alt+F11 does nothing")
+	_expect(overlay.command_for_key(_key(KEY_F12)).is_empty(), "F12 does nothing")
+	_expect(input.DEFAULT_JOIN_MODE == PlayerRoster.JOIN_RAISE_HAND, "players join by raising a hand unless a setting says otherwise")
+	var mp_before: bool = input.is_multiplayer_enabled()
+	var mode_before: StringName = input.get_join_mode()
+	_expect(overlay.run_bridge_command(&"toggle_multiplayer"), "multiplayer command runs")
+	_expect(input.is_multiplayer_enabled() != mp_before and sup.multi == input.is_multiplayer_enabled(), "multiplayer toggled and passed to the supervisor")
+	_expect(overlay.compose_multiplayer().contains("MULTIPLAYER"), "overlay has a multiplayer section")
+	_expect(overlay.run_bridge_command(&"cycle_join_mode"), "join mode command runs")
+	_expect(input.get_join_mode() == PlayerRoster.next_join_mode(mode_before), "join mode cycles")
+	var saved := ConfigFile.new()
+	saved.load(CONFIG_PATH)
+	_expect(bool(saved.get_value("multiplayer", "enabled", mp_before)) == input.is_multiplayer_enabled()
+		and str(saved.get_value("multiplayer", "join_mode", "")) == String(input.get_join_mode()),
+		"multiplayer and join mode saved beside the bridge settings")
+
+	# A command-line override must not be written back by the other key.
+	var seeded := ConfigFile.new()
+	seeded.set_value("multiplayer", "enabled", false)
+	seeded.set_value("multiplayer", "join_mode", "raise_hand")
+	seeded.save(CONFIG_PATH)
+	input._apply_multiplayer_cmdline(PackedStringArray(["--join-mode=stand_still", "--multiplayer"]))
+	_expect(input.get_join_mode() == PlayerRoster.JOIN_STAND_STILL, "--join-mode overrides the live mode")
+	overlay.run_bridge_command(&"toggle_multiplayer")
+	saved = ConfigFile.new()
+	saved.load(CONFIG_PATH)
+	_expect(str(saved.get_value("multiplayer", "join_mode", "")) == "raise_hand", "F11 leaves the saved join mode alone under --join-mode")
+	_expect(bool(saved.get_value("multiplayer", "enabled", true)) == input.is_multiplayer_enabled(), "F11 saves the multiplayer switch")
+	seeded.save(CONFIG_PATH)
+	input._apply_multiplayer_cmdline(PackedStringArray(["--multiplayer"]))
+	overlay.run_bridge_command(&"cycle_join_mode")
+	saved = ConfigFile.new()
+	saved.load(CONFIG_PATH)
+	_expect(not bool(saved.get_value("multiplayer", "enabled", true)), "Shift+F11 leaves the saved switch alone under --multiplayer")
+	_expect(str(saved.get_value("multiplayer", "join_mode", "")) == String(input.get_join_mode()), "Shift+F11 saves the join mode")
+
+	input.set_multiplayer_enabled(mp_before)
+	input.set_join_mode(mode_before)
 	overlay.queue_free()
+
+
+func _key(keycode: Key, shift: bool = false, ctrl: bool = false) -> InputEventKey:
+	var event := InputEventKey.new()
+	event.keycode = keycode
+	event.pressed = true
+	event.shift_pressed = shift
+	event.ctrl_pressed = ctrl
+	return event

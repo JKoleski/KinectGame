@@ -135,6 +135,9 @@ func _run() -> void:
 	game._update_labels()
 	_check(game._tracked and not game.get_node("Lost").visible, "player_detected hides it")
 
+	# The scene loads the saved profile, and a real calibration rescales the
+	# mouse. Use default limits so the corner checks match on any machine.
+	root.get_node(^"AccessibilityManager").set_profile(AccessibilityProfile.new())
 	# --- Real InputManager path with the mouse fallback -----------------------
 	_check(_input.get_active_source() == &"mouse_keyboard", "headless run uses the mouse adapter")
 	var mouse = _input.get("_active")
@@ -144,7 +147,7 @@ func _run() -> void:
 	var hands: Dictionary = game._read_hands()
 	_check(hands.has(&"right") and not hands.has(&"left"), "mouse drives the right hand")
 	_check(hands.has(&"right") and Vector2(hands[&"right"]).distance_to(top_right) < game.corner_radius(),
-		"mouse at (0.9, 0.9) lands inside the top-right corner (the saved profile may scale it)")
+		"mouse at (0.9, 0.9) lands inside the top-right corner")
 	var tab := InputEventKey.new()
 	tab.keycode = KEY_TAB
 	tab.pressed = true

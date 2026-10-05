@@ -1,6 +1,9 @@
 ## The developer's window into the input layer. F1 toggles, F2 recalibrates.
-## While it is open, F3..F10 drive the Kinect bridge supervisor (see
-## [constant BRIDGE_KEYS]) and the right-hand panel has the same buttons.
+## While it is open, F3..F10 drive the Kinect bridge supervisor, F11 toggles
+## multiplayer and Shift+F11 cycles the join mode (see [constant BRIDGE_KEYS]).
+## F12 stays free because Windows reserves it for debuggers. The right-hand
+## panel has the same buttons. Both multiplayer keys save their one setting to
+## user://bridge.cfg with the other bridge settings.
 ##
 ## This is the one place that shows the whole chain at once: which source won
 ## arbitration, what that source says about itself, the raw metres coming in,
@@ -22,17 +25,21 @@ const COLOUR_KEY := Color(1.0, 0.824, 0.290)
 const COLOUR_GOOD := Color(0.42, 0.87, 0.52)
 const COLOUR_BAD := Color(0.95, 0.45, 0.42)
 
-## Hotkey, supervisor command, button caption. Only live while the overlay is
-## visible, so they never collide with gameplay keys.
+## Hotkey, needs Shift, supervisor command, button caption. Only live while
+## the overlay is visible, so they never collide with gameplay keys. A key
+## fires only with exactly its modifiers: Ctrl, Alt and Meta never match, and
+## Shift must match the second field.
 const BRIDGE_KEYS: Array = [
-	[KEY_F3, &"start", "F3 start"],
-	[KEY_F4, &"stop", "F4 stop"],
-	[KEY_F5, &"restart", "F5 restart"],
-	[KEY_F6, &"toggle_auto_restart", "F6 auto-restart"],
-	[KEY_F7, &"cycle_variant", "F7 variant"],
-	[KEY_F8, &"cycle_mask_size", "F8 mask size"],
-	[KEY_F9, &"toggle_verbose", "F9 verbose"],
-	[KEY_F10, &"toggle_autostart", "F10 launch at startup"],
+	[KEY_F3, false, &"start", "F3 start"],
+	[KEY_F4, false, &"stop", "F4 stop"],
+	[KEY_F5, false, &"restart", "F5 restart"],
+	[KEY_F6, false, &"toggle_auto_restart", "F6 auto-restart"],
+	[KEY_F7, false, &"cycle_variant", "F7 variant"],
+	[KEY_F8, false, &"cycle_mask_size", "F8 mask size"],
+	[KEY_F9, false, &"toggle_verbose", "F9 verbose"],
+	[KEY_F10, false, &"toggle_autostart", "F10 launch at startup"],
+	[KEY_F11, false, &"toggle_multiplayer", "F11 multiplayer"],
+	[KEY_F11, true, &"cycle_join_mode", "Shift+F11 join mode"],
 ]
 const BRIDGE_LOG_LINES: int = 10
 
@@ -136,10 +143,10 @@ func _build_bridge_panel(style: StyleBoxFlat) -> void:
 	column.add_child(grid)
 	for entry: Array in BRIDGE_KEYS:
 		var button := Button.new()
-		button.text = String(entry[2])
+		button.text = String(entry[3])
 		button.focus_mode = Control.FOCUS_NONE
 		button.add_theme_font_size_override("font_size", 14)
-		button.pressed.connect(run_bridge_command.bind(entry[1]))
+		button.pressed.connect(run_bridge_command.bind(entry[2]))
 		grid.add_child(button)
 
 
@@ -149,9 +156,29 @@ func _supervisor() -> Node:
 	return InputManager.get_bridge_supervisor()
 
 
+## The [constant BRIDGE_KEYS] command a key press maps to, or an empty name.
+static func command_for_key(event: InputEventKey) -> StringName:
+	if event.ctrl_pressed or event.alt_pressed or event.meta_pressed:
+		return &""
+	for entry: Array in BRIDGE_KEYS:
+		if event.keycode == int(entry[0]) and event.shift_pressed == bool(entry[1]):
+			return entry[2]
+	return &""
+
+
 ## Runs one debug command against the bridge supervisor. Returns false when
 ## there is no supervisor or the command is unknown.
 func run_bridge_command(command: StringName) -> bool:
+	# Multiplayer commands belong to InputManager and work without a supervisor.
+	match command:
+		&"toggle_multiplayer":
+			InputManager.set_multiplayer_enabled(not InputManager.is_multiplayer_enabled(), true)
+			_refresh_left = 0.0
+			return true
+		&"cycle_join_mode":
+			InputManager.cycle_join_mode(true)
+			_refresh_left = 0.0
+			return true
 	var supervisor: Variant = _supervisor()
 	if supervisor == null:
 		return false
@@ -191,12 +218,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if visible and event is InputEventKey:
-		var key := (event as InputEventKey).keycode
-		for entry: Array in BRIDGE_KEYS:
-			if key == int(entry[0]):
-				run_bridge_command(entry[1])
-				get_viewport().set_input_as_handled()
-				return
+		var command := command_for_key(event as InputEventKey)
+		if not command.is_empty():
+			run_bridge_command(command)
+			get_viewport().set_input_as_handled()
 
 
 func _process(delta: float) -> void:
@@ -214,7 +239,7 @@ func _process(delta: float) -> void:
 func compose_bridge() -> String:
 	var supervisor: Variant = _supervisor()
 	var lines: PackedStringArray = []
-	lines.append("[b]BRIDGE[/b]   [color=#%s]F3..F10 or buttons[/color]" % COLOUR_KEY.to_html(false))
+	lines.append("[b]BRIDGE[/b]   [color=#%s]F3..F11 or buttons[/color]" % COLOUR_KEY.to_html(false))
 	lines.append("")
 	if supervisor == null:
 		lines.append(_row("status", "no supervisor"))
@@ -249,6 +274,10 @@ func compose_bridge() -> String:
 	lines.append(_row("settings", "auto-restart %s   startup %s   mask %s   verbose %s" % [
 		_on_off(bool(status["auto_restart"])), _on_off(bool(status["autostart"])),
 		String(status["mask_size"]), _on_off(bool(status["verbose"]))]))
+	var multi := _on_off(bool(status.get("multi", false)))
+	if bool(status.get("multi_refused", false)):
+		multi += " (bridge refused it, running single-body)"
+	lines.append(_row("multi", "--multi %s   sim players %d" % [multi, int(status.get("sim_players", 0))]))
 	if not String(status["exe"]).is_empty():
 		lines.append(_row("exe", String(status["exe"]).get_file()))
 	lines.append("")
@@ -256,6 +285,37 @@ func compose_bridge() -> String:
 	lines.append("[b]LOG[/b]%s" % ("" if captured else "   [color=#7c8a99]bridge output not captured[/color]"))
 	for line: String in supervisor.get_log_lines(BRIDGE_LOG_LINES):
 		lines.append("[color=#7c8a99]%s[/color]" % line.left(96).replace("[", "[lb]"))
+	return "\n".join(lines)
+
+
+## Roster section of the input panel. Public so tests can read it.
+func compose_multiplayer() -> String:
+	var lines: PackedStringArray = []
+	var enabled := InputManager.is_multiplayer_enabled()
+	lines.append("[b]MULTIPLAYER[/b]   [color=#%s]F11 turn %s   Shift+F11 join mode[/color]" % [
+		COLOUR_KEY.to_html(false), "off" if enabled else "on"])
+	lines.append(_row("roster", "[color=#%s]%s[/color]   join %s" % [
+		(COLOUR_GOOD if enabled else COLOUR_BAD).to_html(false),
+		"on" if enabled else "off", String(InputManager.get_join_mode())]))
+	if not enabled:
+		return "\n".join(lines)
+	var roster: PlayerRoster = InputManager.get_roster()
+	lines.append(_row("seats", "%d of %d in use   device tracks %d, asked for %d" % [
+		roster.occupied_count(), roster.get_max_players(),
+		InputManager.get_device_max_bodies(), InputManager.get_max_players()]))
+	for slot: PlayerSlot in roster.get_slots():
+		var status := "empty"
+		if slot.is_active():
+			status = "active"
+		elif slot.is_lost():
+			status = "lost"
+		var body := "body %d" % slot.body_id if slot.is_occupied() else "-"
+		lines.append("  [color=#%s]##[/color] %-3s %-7s %-8s rebinds %d" % [
+			slot.color.to_html(false), slot.label, status, body, slot.rebind_count])
+	var progress := roster.get_join_progress()
+	for id: Variant in progress:
+		var value := float(progress[id])
+		lines.append(_row("joining body %d" % int(id), "%s %3.0f%%" % [_bar(value), value * 100.0]))
 	return "\n".join(lines)
 
 
@@ -293,6 +353,9 @@ func _compose() -> String:
 			lines.append(_row("depth mask", str(diagnostics["depth_mask"])))
 			if diagnostics.has("mask_reject"):
 				lines.append(_row("mask reject", str(diagnostics["mask_reject"])))
+	lines.append("")
+
+	lines.append(compose_multiplayer())
 	lines.append("")
 
 	lines.append("[b]POSITION[/b]")

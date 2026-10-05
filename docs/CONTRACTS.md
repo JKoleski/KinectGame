@@ -78,6 +78,8 @@ func shutdown() -> void
 func is_available() -> bool
 func poll(delta: float) -> void             # called once per frame by InputManager
 func get_player_state() -> PlayerInputState
+func get_all_player_states() -> Array[PlayerInputState]  # every tracked body, fresh objects; base returns the one tracked state
+func get_max_bodies() -> int                # bodies tracked at once; base 1, bridges read hello "bodies"
 func get_priority() -> int                  # kinect 100, mouse_keyboard 0
 func get_source_id() -> StringName
 func get_device_info() -> Dictionary        # {} until a hello arrives
@@ -153,7 +155,31 @@ func get_normalized_hand_position() -> Vector2    # primary hand cursor
 func set_cursor_owner(target_id: StringName) -> void   # claims for the primary hand
 func get_cursor_owner() -> StringName
 func get_dwell_progress() -> float
+
+# Multiplayer roster (opt-in, off by default). See docs/MULTIPLAYER.md.
+signal roster_player_joined(slot: PlayerSlot)
+signal roster_player_left(slot: PlayerSlot)
+signal roster_slot_changed(slot: PlayerSlot, old_body_id: int)
+signal roster_player_lost(slot: PlayerSlot)
+signal roster_player_restored(slot: PlayerSlot)
+signal multiplayer_changed(enabled: bool)
+signal join_mode_changed(mode: StringName)
+
+func get_roster() -> PlayerRoster                 # always exists; idle while multiplayer is off
+func is_multiplayer_enabled() -> bool
+func set_multiplayer_enabled(enabled: bool, persist := false) -> void
+func get_join_mode() -> StringName                # &"raise_hand", &"stand_still" or &"either"
+func set_join_mode(mode: StringName, persist := false) -> bool
+func cycle_join_mode(persist := false) -> StringName
+func set_max_players(count: int) -> void          # 1..6, further capped by the device
+func get_max_players() -> int
+func get_device_max_bodies() -> int
 ```
+
+Multiplayer never changes the single-player path. `get_player_state()`, both
+hand cursors, dwell, gestures and Energy Slice read the locked body exactly as
+before. When multiplayer is on, InputManager feeds the roster after that work
+each frame from `get_all_player_states()`, which builds separate state objects.
 
 Both hands are always tracked as two separate cursors. Each hand has a fixed
 identity, its own filter, its own dwell, and its own owner. An INFERRED or

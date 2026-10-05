@@ -38,6 +38,7 @@ const MASK_SIZES: PackedStringArray = ["64x53", "48x40", "32x27"]
 const MASK_VARIANTS: PackedStringArray = ["v2", "v1"]
 ## The order "auto" tries sensor bridges in when one exits without streaming.
 const AUTO_ORDER: PackedStringArray = ["v2", "v1"]
+const MAX_SIM_PLAYERS := 6
 
 const BRIDGE_NAMES := {
 	"v2": "KinectV2Bridge",
@@ -143,6 +144,19 @@ var mask_size: String = "64x53"
 var verbose: bool = false
 var exe_override: String = ""
 var extra_args: String = ""
+## How many simulated players SimBridge runs in multiplayer (--players N).
+## Saved, and settable with --bridge-players=N.
+var sim_players: int = 2
+
+## Launch bridges with --multi so they stream every tracked body. Not saved
+## here: InputManager owns the multiplayer switch and sets this.
+var multi: bool = false
+## Variants whose bridge died before streaming when launched with --multi.
+## They relaunch without it, because a bridge built before multiplayer exits
+## with code 2 on the unknown flag. Cleared when multiplayer is toggled.
+var _multi_refused: Dictionary = {}
+## Whether the current or last child got --multi.
+var _launched_multi: bool = false
 
 var _state: State = State.DISABLED
 var _disabled_reason: String = ""
@@ -237,12 +251,17 @@ static func resolve_exe(bridge_variant: String, override: String, is_editor: boo
 
 
 ## Command line for one launch. Both Kinect bridges understand --mask-size;
-## SimBridge rejects it.
+## SimBridge rejects it. With [param want_multi] every bridge gets --multi and
+## SimBridge also gets --players [param players] (1..6).
 static func build_args(bridge_variant: String, mask: String, want_verbose: bool, parent_pid: int,
-		stdin_control: bool, extra: String) -> PackedStringArray:
+		stdin_control: bool, extra: String, want_multi: bool = false, players: int = 0) -> PackedStringArray:
 	var args: PackedStringArray = ["--port", str(KinectBridgeAdapter.LISTEN_PORT)]
 	if MASK_VARIANTS.has(bridge_variant) and MASK_SIZES.has(mask):
 		args.append_array(["--mask-size", mask])
+	if want_multi:
+		args.append("--multi")
+		if bridge_variant == "sim" and players > 0 and not _sim_scenario_fixed(extra):
+			args.append_array(["--players", str(clampi(players, 1, MAX_SIM_PLAYERS))])
 	if want_verbose:
 		args.append("--verbose")
 	if parent_pid > 0:
@@ -252,6 +271,20 @@ static func build_args(bridge_variant: String, mask: String, want_verbose: bool,
 	for token in extra.split(" ", false):
 		args.append(token)
 	return args
+
+
+## SimBridge refuses --players next to --intruder or --motion lost, which set
+## their own body count, so extra args naming either win over sim_players.
+static func _sim_scenario_fixed(extra: String) -> bool:
+	var tokens := extra.split(" ", false)
+	for i in tokens.size():
+		if tokens[i] == "--intruder":
+			return true
+		if tokens[i] == "--motion" and i + 1 < tokens.size() and tokens[i + 1] == "lost":
+			return true
+		if tokens[i] == "--motion=lost":
+			return true
+	return false
 
 
 static func next_in(list: PackedStringArray, current: String) -> String:
@@ -327,6 +360,8 @@ func step(now_ms: int) -> void:
 			elif fresh:
 				_running_since_ms = now_ms
 				_reached_running = true
+				if multi and not _launched_multi:
+					_add_log("supervisor: %s bridge streams without --multi; only one body arrives. Rebuild the bridge for multiplayer" % _launched_variant)
 				_set_state(State.RUNNING)
 			elif is_stalled(now_ms - _launched_at_ms, -1):
 				_on_stall(now_ms, "no packets within %.0f s of launch" % (STARTUP_TIMEOUT_MS / 1000.0))
@@ -430,6 +465,30 @@ func set_verbose(enabled: bool) -> void:
 	_restart_if_owned()
 
 
+## Multi-body streaming on or off. A bridge this supervisor launched restarts
+## so its command line matches; an adopted external bridge cannot be changed.
+func set_multi(enabled: bool) -> void:
+	if enabled == multi:
+		return
+	multi = enabled
+	# A new choice gets a fresh try, in case the bridge was updated meanwhile.
+	_multi_refused.clear()
+	_add_log("supervisor: multiplayer %s" % ("on, bridges get --multi" if enabled else "off"))
+	if _state == State.EXTERNAL:
+		_add_log("supervisor: the adopted bridge keeps its own flags; restart it by hand")
+	_restart_if_owned()
+
+
+func set_sim_players(count: int) -> void:
+	count = clampi(count, 1, MAX_SIM_PLAYERS)
+	if count == sim_players:
+		return
+	sim_players = count
+	save_settings()
+	if multi and _launched_variant == "sim":
+		_restart_if_owned()
+
+
 func cycle_variant() -> void:
 	set_variant(next_in(VARIANTS, variant))
 
@@ -467,6 +526,9 @@ func get_status() -> Dictionary:
 		"auto_restart": auto_restart,
 		"mask_size": mask_size,
 		"verbose": verbose,
+		"multi": multi,
+		"multi_refused": multi and _multi_refused.has(_launched_variant),
+		"sim_players": sim_players,
 		"exe_override": exe_override,
 		"log_captured": _stderr != null or _stdio != null,
 	}
@@ -493,6 +555,7 @@ func load_settings() -> void:
 	verbose = bool(config.get_value(CONFIG_SECTION, "verbose", verbose))
 	exe_override = str(config.get_value(CONFIG_SECTION, "exe_path", exe_override))
 	extra_args = str(config.get_value(CONFIG_SECTION, "extra_args", extra_args))
+	sim_players = clampi(int(config.get_value(CONFIG_SECTION, "sim_players", sim_players)), 1, MAX_SIM_PLAYERS)
 
 
 func save_settings() -> void:
@@ -505,6 +568,7 @@ func save_settings() -> void:
 	config.set_value(CONFIG_SECTION, "verbose", verbose)
 	config.set_value(CONFIG_SECTION, "exe_path", exe_override)
 	config.set_value(CONFIG_SECTION, "extra_args", extra_args)
+	config.set_value(CONFIG_SECTION, "sim_players", sim_players)
 	config.save(config_path)
 
 
@@ -533,6 +597,10 @@ func _apply_cmdline(args: PackedStringArray) -> void:
 				variant = value
 		elif arg.begins_with("--bridge-path="):
 			exe_override = arg.substr(arg.find("=") + 1)
+		elif arg.begins_with("--bridge-players="):
+			var count := arg.get_slice("=", 1)
+			if count.is_valid_int():
+				sim_players = clampi(int(count), 1, MAX_SIM_PLAYERS)
 	if _forced_by_cmdline:
 		autostart = true
 
@@ -557,8 +625,9 @@ func _launch(now_ms: int) -> void:
 	_exe_path = path
 	# Without a pipe there is no stdin to watch, so the plain fallback relies on
 	# --parent-pid alone to avoid outliving the game.
-	var piped_args := build_args(chosen, mask_size, verbose, backend.own_pid(), true, extra_args)
-	var plain_args := build_args(chosen, mask_size, verbose, backend.own_pid(), false, extra_args)
+	_launched_multi = multi and not _multi_refused.has(chosen)
+	var piped_args := build_args(chosen, mask_size, verbose, backend.own_pid(), true, extra_args, _launched_multi, sim_players)
+	var plain_args := build_args(chosen, mask_size, verbose, backend.own_pid(), false, extra_args, _launched_multi, sim_players)
 	var launched := backend.launch(path, piped_args, plain_args)
 	if launched.is_empty() or int(launched.get("pid", -1)) <= 0:
 		_fail(now_ms, "could not start %s" % path)
@@ -586,6 +655,19 @@ func _on_child_exit(now_ms: int) -> void:
 	var never_streamed := not _reached_running
 	_release_child()
 	KinectBridgeAdapter.notify_bridge_stopped()
+	if never_streamed and _launched_multi:
+		# Maybe an old bridge that rejects --multi. Try the same variant once
+		# without it, straight away and whatever auto_restart says.
+		_multi_refused[_launched_variant] = true
+		_failures += 1
+		_last_error = "bridge exited with code %d before sending packets with --multi" % code
+		_add_log("supervisor: %s bridge exited with code %d before streaming with --multi; it may predate multiplayer, retrying once without --multi" % [_launched_variant, code])
+		_set_state(State.CRASHED)
+		_restart_at_ms = now_ms
+		return
+	if never_streamed and multi and _multi_refused.has(_launched_variant):
+		# Failed without --multi too, so the flag was not the cause.
+		_multi_refused.erase(_launched_variant)
 	if variant == "auto" and never_streamed:
 		_auto_index += 1
 	_fail(now_ms, "bridge exited with code %d%s" % [code, " before sending packets" if never_streamed else ""])

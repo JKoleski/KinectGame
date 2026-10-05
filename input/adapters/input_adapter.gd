@@ -68,6 +68,22 @@ func get_player_state() -> PlayerInputState:
 	return state
 
 
+## Every body this source tracks right now, one fresh state each, for the
+## multiplayer roster. Single-body sources return their one tracked state, so
+## the roster also runs on a desk with the mouse.
+func get_all_player_states() -> Array[PlayerInputState]:
+	var out: Array[PlayerInputState] = []
+	var state := get_player_state()
+	if state != null and state.player_tracked:
+		out.append(state)
+	return out
+
+
+## How many bodies this source can track at once. Caps the roster size.
+func get_max_bodies() -> int:
+	return 1
+
+
 ## Higher wins arbitration. Sensors 100, the always-there fallback 0.
 func get_priority() -> int:
 	return 0
