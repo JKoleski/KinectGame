@@ -1,0 +1,14 @@
+# Godot editor cache and import data (export credentials live here too)
+.godot/
+
+# Machine-specific editor settings
+.vscode/
+
+# .NET build output for the bridges and their tests
+bin/
+obj/
+
+# Exported game builds (export_presets.cfg writes them to the project root)
+/*.exe
+/*.pck
+/*.console.exe
