@@ -52,7 +52,6 @@ const FRAMES: Array = [
 ## Read once, when the ring enters the tree.
 @export var only_hand: StringName = &""
 
-var _target: StringName = &""
 var _progress: float = 0.0
 var _hold_left: float = 0.0
 
@@ -130,7 +129,6 @@ func _on_hand_cancelled(hand: StringName, target_id: StringName) -> void:
 func _on_started(target_id: StringName) -> void:
 	if not _accepts(target_id):
 		return
-	_target = target_id
 	_hold_left = 0.0
 	visible = true
 	set_progress(0.0)
@@ -139,7 +137,6 @@ func _on_started(target_id: StringName) -> void:
 func _on_progress(target_id: StringName, progress: float) -> void:
 	if not _accepts(target_id):
 		return
-	_target = target_id
 	_hold_left = 0.0
 	visible = true
 	set_progress(progress)
@@ -162,7 +159,6 @@ func _on_cancelled(target_id: StringName) -> void:
 ## Cancellation is not a failure and gets no announcement. The ring simply is
 ## not there any more, and the player can start the hold again whenever.
 func _clear() -> void:
-	_target = &""
 	_hold_left = 0.0
 	set_progress(0.0)
 	visible = false

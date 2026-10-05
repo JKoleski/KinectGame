@@ -63,12 +63,6 @@ func best_hand(preferred: int, auto: bool) -> JointData:
 	return fallback if fallback != null and fallback.is_usable() else null
 
 
-## True when [method best_hand] returns a TRACKED hand.
-func cursor_hand_tracked(preferred: int, auto: bool) -> bool:
-	var hand := best_hand(preferred, auto)
-	return hand != null and hand.tracking == GenericJoint.Tracking.TRACKED
-
-
 func duplicate_state() -> PlayerInputState:
 	var copy := PlayerInputState.new()
 	copy.player_tracked = player_tracked

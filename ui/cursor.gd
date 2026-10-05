@@ -21,10 +21,6 @@
 class_name HandCursor
 extends CanvasLayer
 
-## Aim point in the 128x128 hand. The Kenney paths keep their original
-## coordinates through an SVG viewBox. The aim mark sits at its centre.
-const HOTSPOT: Vector2 = Vector2(64.0, 64.0)
-
 ## How long the hint waits before appearing. Tracking flickers for a frame or
 ## two at the edge of the sensor's view, and a hint that blinks on and off is
 ## worse than no hint at all.

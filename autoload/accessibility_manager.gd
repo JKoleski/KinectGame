@@ -35,10 +35,6 @@ const CALIBRATION_SWITCH_METRES: float = 0.025
 const MINIMUM_SPAN: float = 0.06
 
 var _profile: AccessibilityProfile = AccessibilityProfile.new()
-## The most recent state seen by [method normalize_hand]. Calibration samples
-## from here, which is how this manager captures extremes without ever reaching
-## back down to the adapter layer.
-var _last_state: PlayerInputState = null
 var _last_offset: Vector3 = Vector3.ZERO
 var _last_normalized: Vector2 = Vector2(0.5, 0.5)
 ## Per hand (&"left", &"right"): last TRACKED offset from the shoulder centre,
@@ -95,7 +91,6 @@ func normalize_hand(state: PlayerInputState, hand_id: int = -1) -> Vector2:
 
 ## Remember where each hand is, TRACKED samples only.
 func _observe(state: PlayerInputState) -> void:
-	_last_state = state
 	var now := Time.get_ticks_msec()
 	for entry in [[&"left", GenericJoint.Id.HAND_LEFT], [&"right", GenericJoint.Id.HAND_RIGHT]]:
 		var key: StringName = entry[0]

@@ -82,6 +82,10 @@ work, and the panel has a button for each:
 | F8 | Cycle the Kinect mask size: 64x53, 48x40, 32x27. Restarts a running v1 or v2 bridge. |
 | F9 | Toggle the bridge's `--verbose` stats lines |
 | F10 | Toggle launching at startup |
+| F11 | Toggle multiplayer. A bridge the game launched restarts with or without `--multi`. |
+| Shift+F11 | Cycle the join mode: raise_hand, stand_still, either |
+
+`docs/MULTIPLAYER.md` covers the multiplayer settings.
 
 ### Running a bridge yourself
 

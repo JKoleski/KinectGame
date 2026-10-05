@@ -275,6 +275,8 @@ class_name AccessibilityProfile extends Resource
 @export var reduced_motion: bool = false
 @export var voice_instructions: bool = true
 @export var timers_enabled: bool = false
+@export var trail_style: int = 0            # hand trail colour: 0 blue, 1 orange, 2 green, 3 purple
+@export var background_style: int = 0       # playfield tile: 0 dark, 1 mid, 2 light green
 ```
 
 ## input/gestures
@@ -392,11 +394,6 @@ func get_rounds_played() -> int
 func get_last_score() -> int
 func get_best_score() -> int
 ```
-
-Five more methods (`get_current_minigame`, `get_completed`,
-`get_session_script`, `get_city_energy`, `get_stars`) exist only so
-`ui/debug_overlay.gd` keeps compiling. They return neutral values. Remove them
-once the overlay reads round stats instead.
 
 GameManager holds no Kinect code, no tween, no UI node, and no game mechanic.
 

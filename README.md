@@ -62,13 +62,14 @@ down from 3 before targets move.
 The start and game-over panels have a Settings button. The first settings
 page covers hold time, movement distance, seated or standing, and hand
 steadying, plus a tile that reruns calibration. The second page covers
-language, spoken instructions, calmer screen, timers and reset. A setting with
-more than two values opens a picker with every choice on screen; a two-value
-setting flips with one hold. "Voltar ao jogo" returns to Energy Slice.
+language, spoken instructions, calmer screen, timers and reset, plus a Game
+look tile. That opens a third page with the hand trail colour and the
+background. A setting with more than two values opens a picker with every
+choice on screen; a two-value setting flips with one hold. "Voltar ao jogo"
+returns to Energy Slice.
 
-Choosing the left or right hand starts a 10-second trial. Hold Confirm with the
-new hand to keep it. If nothing confirms it, the previous hand comes back, so a
-hand the sensor cannot see never strands the cursor.
+There is no setting for which hand plays. Both hands always have their own
+cursor.
 
 To test with a simulated sensor, start the simulator bridge first:
 
@@ -100,6 +101,8 @@ bridge process -> input adapter -> InputManager -> AccessibilityManager
 - `docs/PROTOCOL.md` is the Kinect bridge wire format.
 - `docs/KINECT_INTEGRATION.md` shows how to build a new Kinect-driven scene,
   with a worked example in `examples/four_corners/`.
+- `docs/MULTIPLAYER.md` covers the opt-in player roster and what is still
+  missing for several players.
 - `docs/ASSETS.md` says where each asset came from and its licence.
 
 ## Tests
@@ -114,9 +117,15 @@ godot --headless --path . --script tests/test_audio.gd
 godot --headless --path . --script tests/test_localization.gd
 godot --headless --path . --script tests/test_input.gd
 godot --headless --path . --script tests/test_hand_motion_filter.gd
+godot --headless --path . --script tests/test_four_corners.gd
+godot --headless --path . --script tests/test_bridge_supervisor.gd
+godot --headless --path . --script tests/test_multiplayer.gd
+godot --headless --path . --script tests/test_multiplayer_receiver.gd
 ```
 
 `tests/test_bridge_integration.gd` needs SimBridge running first.
+`tests/smoke_bridge_supervisor.gd` launches a Release build of SimBridge and
+runs on Windows only; its header gives the command line.
 
 ## Calibration
 

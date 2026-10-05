@@ -2,7 +2,8 @@
 
 Status: the receiver and InputManager are wired behind an opt-in switch (F11,
 `--multiplayer`, or `set_multiplayer_enabled`). It is off by default, and with
-it off nothing changes for single-player play. No scene reads the roster yet.
+it off nothing changes for single-player play. Only the debug overlay reads the
+roster so far; no game scene does.
 This page says what exists, what is missing, and the order to connect it.
 
 ## What exists
@@ -144,7 +145,7 @@ packet kinds it does not know.
   flag was not the cause and the next launch tries `--multi` again. The debug
   overlay shows every slot and each waiting body's join progress.
 - **Calibration.** `AccessibilityManager` holds one profile and records
-  calibration from its last seen state. For per-player calibration it needs a
+  calibration from the per-hand offsets it observes on the locked body. For per-player calibration it needs a
   `normalize_joint_with(state, id, profile)` that takes the profile as an
   argument, and calibration capture that reads a chosen slot's state. Saving
   profiles per player needs an identity that survives a session, which the

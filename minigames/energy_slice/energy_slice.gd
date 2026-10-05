@@ -101,7 +101,6 @@ var _next_lane := -1
 var _running := false
 var _paused := false
 var _mouse_dragging := false
-var _cut_anchor := Vector2.ZERO
 var _hand := Vector2.ZERO
 var _hands: Dictionary = {}
 var _anchors: Dictionary = {}
@@ -120,7 +119,6 @@ var _life_label: Label
 var _pause_button: Button
 var _overlay: Control
 var _overlay_orb: Control
-var _orb_progress := 0.0
 ## Overlay and pause holds: either hand can charge a button, one hold at a
 ## time, so two hands on one button cannot fire it twice.
 var _dwell_button: Button
@@ -344,7 +342,6 @@ func _read_hands(delta: float) -> void:
 
 func _reset_anchors() -> void:
 	_anchors = _hands.duplicate()
-	_cut_anchor = _hand
 
 
 func _screen_to_world(point: Vector2, depth: float = 0.0) -> Vector3:

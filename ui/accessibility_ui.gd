@@ -7,7 +7,7 @@
 ##
 ## The screen has three parts: a header (what this is and how to use it), a
 ## grid of settings grouped by purpose, and a column on the right with the
-## way to the other page and the one filled action that leaves.
+## way to the next or previous page and the one filled action that leaves.
 ##
 ## Two-value settings flip with one hold and show both values, the current one
 ## filled and checked. Settings with more values open a full-screen picker of
@@ -94,7 +94,7 @@ const NOTE_KEYS: Dictionary = {
 ## is findable whichever language is active. Its title is "Idioma".
 ##
 ## role: setting (opens a picker), toggle (flips on one hold), action (does
-## one thing), nav (the other page), primary (leaves the screen).
+## one thing), nav (the next or previous page), primary (leaves the screen).
 const SETTING_TILES: Array = [
 	{"id": &"acc_dwell", "role": &"setting", "icon": "bgi_hourglass.png"},
 	{"id": &"acc_swipe", "role": &"setting", "icon": "bgi_arrow_horizontal.png"},

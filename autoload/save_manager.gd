@@ -148,7 +148,8 @@ func save_locale(code: String) -> void:
 		push_warning("SaveManager: could not record locale \"%s\" (error %d)." % [code, err])
 
 
-## Deletes the saved profile. Used by the recalibrate shortcut.
+## Deletes the saved profile. Nothing calls it today: F2 opens calibration
+## without clearing the profile.
 func clear_profile() -> void:
 	if FileAccess.file_exists(PROFILE_PATH):
 		DirAccess.remove_absolute(PROFILE_PATH)

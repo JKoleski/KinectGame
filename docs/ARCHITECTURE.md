@@ -45,8 +45,11 @@ a Kinect, that is a bug.
                kinect_v1_adapter.gd kinect_v2_adapter.gd mouse_keyboard_adapter.gd
   /models      generic_joint.gd joint_data.gd player_input_state.gd
   /gestures    swipe_detector.gd dwell_detector.gd movement_detector.gd lean_detector.gd
+  /multiplayer player_roster.gd player_slot.gd   (opt-in, see MULTIPLAYER.md)
 /minigames
   /energy_slice energy_slice.gd energy_slice_rules.gd energy_slice_visuals.gd
+               hand_trail.gd shaders/
+/examples      four_corners/ (worked example for KINECT_INTEGRATION.md)
 /ui            boot calibration_ui settings_host accessibility_ui cursor
                dwell_progress dwell_tile debug_overlay
 /data          accessibility_profile.gd narration_texts.gd
@@ -56,12 +59,15 @@ a Kinect, that is a bug.
 /assets
   /models      Kenney GLBs (industrial, nature), each with Textures/colormap.png
   /kenney      raw downloaded packs, carries .gdignore so Godot skips them
-  /ui          vector interface art built by tools/build_ui_vectors.py
+  /ui          Kenney cursor and UI copies, the game theme, backgrounds, and
+               the aim mark and dwell ring built by tools/build_ui_vectors.py
   /audio       sfx/ and narration/
-/tools         build_audio.py build_ui_vectors.py
+/tools         build_audio.py build_ui_vectors.py build_ui_theme.gd
 /tests         headless SceneTree suites plus fixtures/
-/bridge        KinectV1Bridge/ KinectV2Bridge/ SimBridge/   (C#, outside the game)
-/docs          this file, CONTRACTS.md, PROTOCOL.md, ASSETS.md
+/bridge        KinectV1Bridge/ KinectV2Bridge/ SimBridge/ Shared/ Tests/
+               (C#, outside the game)
+/docs          this file, CONTRACTS.md, PROTOCOL.md, KINECT_INTEGRATION.md,
+               MULTIPLAYER.md, ASSETS.md
 ```
 
 ## Scene flow
@@ -149,8 +155,8 @@ active locale, then English, then the key itself, per key, so a half-finished
 translation still shows real words.
 
 The locale is chosen at boot. The value saved in `profile.cfg` wins, and
-Brazilian Portuguese is the default. The settings panel's language tile cycles
-the shipped locales and saves the choice. It names each language in its own
+Brazilian Portuguese is the default. The settings panel's language tile opens
+a picker of the shipped locales and saves the choice. It names each language in its own
 words, so it is findable whichever language is active. Narration follows the
 same tables, and the TTS voice is picked per line to match the locale that
 served the words.
@@ -167,7 +173,7 @@ The mouse/keyboard adapter is registered at priority 0 and always reports
 available, so the project runs from the editor with no sensor and no bridge.
 Mouse position maps to normalized 0..1 across the viewport, holding the left
 button draws a blade, and holding the cursor still performs dwell like a hand.
-`F1` cycles a debug overlay with the active adapter, the normalized cursor and
+`F1` toggles a debug overlay with the active adapter, the normalized cursor and
 the live calibration span.
 
 `bridge/SimBridge` replays synthetic skeletons over the real UDP protocol and
