@@ -24,6 +24,23 @@ const KEYS: Dictionary = {
 	&"calibrate_right": "calibration.right.prompt",
 	&"calibrate_up": "calibration.up.prompt",
 	&"calibrate_down": "calibration.down.prompt",
+	# The Play together lobby, mirroring ui/lobby.gd. One prompt per seat,
+	# because "Player 2" is a different sentence in every language.
+	&"lobby_intro": "ui.lobby.instruction",
+	&"lobby_raise_p1": "ui.lobby.raise_hand.p1",
+	&"lobby_raise_p2": "ui.lobby.raise_hand.p2",
+	&"lobby_raise_p3": "ui.lobby.raise_hand.p3",
+	&"lobby_raise_p4": "ui.lobby.raise_hand.p4",
+	&"lobby_raise_p5": "ui.lobby.raise_hand.p5",
+	&"lobby_raise_p6": "ui.lobby.raise_hand.p6",
+	&"lobby_joined_p1": "ui.lobby.joined.p1",
+	&"lobby_joined_p2": "ui.lobby.joined.p2",
+	&"lobby_joined_p3": "ui.lobby.joined.p3",
+	&"lobby_joined_p4": "ui.lobby.joined.p4",
+	&"lobby_joined_p5": "ui.lobby.joined.p5",
+	&"lobby_joined_p6": "ui.lobby.joined.p6",
+	&"lobby_ready": "ui.lobby.ready",
+	&"lobby_full": "ui.lobby.full",
 }
 
 

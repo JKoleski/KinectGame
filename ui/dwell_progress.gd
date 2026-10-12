@@ -47,9 +47,9 @@ const FRAMES: Array = [
 ## Leave empty to follow whichever target the cursor is dwelling on. Set it to
 ## show progress for one target only.
 @export var only_target: StringName = &""
-## Leave empty to follow holds from either hand. Set to &"left" or &"right" to
-## show only that hand's hold, which is how each hand cursor gets its own ring.
-## Read once, when the ring enters the tree.
+## Leave empty to follow holds from any pointer. Set to a pointer id (&"left",
+## &"right", &"p1", &"p2_left", ...) to show only that pointer's hold, which is
+## how each cursor gets its own ring. Set it before the ring enters the tree.
 @export var only_hand: StringName = &""
 
 var _progress: float = 0.0

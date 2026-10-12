@@ -86,6 +86,7 @@ const EXPLAIN_KEYS: Dictionary = {
 const NOTE_KEYS: Dictionary = {
 	&"acc_motion": &"ui.accessibility.note.acc_motion",
 	&"acc_narration": &"ui.accessibility.note.acc_narration",
+	&"acc_cursors": &"ui.accessibility.note.acc_cursors",
 }
 
 ## Tile ids double as their label keys: the words for a tile are at
@@ -101,6 +102,9 @@ const SETTING_TILES: Array = [
 	{"id": &"acc_seated", "role": &"toggle", "icon": "seat.svg"},
 	{"id": &"acc_smoothing", "role": &"setting", "icon": "wave.svg"},
 	{"id": &"acc_calibrate", "role": &"action", "icon": "gi_target.png"},
+	# Group play: one cursor per player or both hands each. Only on screen
+	# while multiplayer is on; saved beside the other multiplayer settings.
+	{"id": &"acc_cursors", "role": &"toggle", "icon": "res://assets/ui/kenney/hand_open.svg"},
 	{"id": &"acc_more", "role": &"nav", "icon": "gi_arrowRight.png"},
 	{"id": &"acc_done", "role": &"primary", "icon": "gi_right.png"},
 ]
@@ -192,6 +196,9 @@ func _ready() -> void:
 	# Every label on this panel comes from the locale tables, so a language
 	# switch re-renders whatever is on screen.
 	LocalizationManager.locale_changed.connect(_on_locale_changed)
+	# The cursor tile comes and goes with multiplayer.
+	InputManager.multiplayer_changed.connect(_on_group_play_changed)
+	InputManager.cursor_mode_changed.connect(_on_group_play_changed)
 	_show_page(PAGE_SETTINGS)
 
 
@@ -251,6 +258,8 @@ func _page_entries() -> Array:
 		source = LOOK_TILES
 	for entry: Dictionary in source:
 		if (entry["id"] as StringName) == &"acc_calibrate" and not allow_calibration:
+			continue
+		if (entry["id"] as StringName) == &"acc_cursors" and not InputManager.is_multiplayer_enabled():
 			continue
 		entries.append(entry)
 	return entries
@@ -330,7 +339,8 @@ func _make_tile(entry: Dictionary) -> DwellTile:
 	var column := tile.get_node(^"Column") as VBoxContainer
 
 	var dark := role == &"primary"
-	column.add_child(_icon_rect(ICONS + String(entry["icon"]), 76.0, dark))
+	var icon := String(entry["icon"])
+	column.add_child(_icon_rect(icon if icon.begins_with("res://") else ICONS + icon, 76.0, dark))
 
 	var title := _label("Title", _tile_title(id), &"TileTitleLabel")
 	if role == &"action" or role == &"nav":
@@ -506,6 +516,8 @@ func _state_for(id: StringName) -> Dictionary:
 			return _toggle_state(id, profile.voice_instructions)
 		&"acc_timers":
 			return _toggle_state(id, profile.timers_enabled)
+		&"acc_cursors":
+			return _toggle_state(id, InputManager.get_cursor_mode() == InputManager.CURSOR_MODE_FOLLOW)
 		&"acc_trail":
 			var index := clampi(profile.trail_style, 0, TRAIL_KEYS.size() - 1)
 			return {"label": LocalizationManager.text(TRAIL_KEYS[index]), "index": index, "count": TRAIL_KEYS.size()}
@@ -527,6 +539,8 @@ func _state_for(id: StringName) -> Dictionary:
 func _toggle_keys(id: StringName) -> Array:
 	if id == &"acc_seated":
 		return [&"ui.accessibility.sitting_down", &"ui.accessibility.standing_up"]
+	if id == &"acc_cursors":
+		return [&"ui.accessibility.cursors.follow", &"ui.accessibility.cursors.both"]
 	return [&"ui.accessibility.on", &"ui.accessibility.off"]
 
 
@@ -760,6 +774,13 @@ func _on_tile_activated(id: StringName) -> void:
 			_close()
 		&"acc_reset":
 			_reset_to_defaults()
+		&"acc_cursors":
+			# A group-play setting, saved in the bridge config next to the join
+			# mode, not in the comfort profile. Reset leaves it alone.
+			var follow := InputManager.get_cursor_mode() == InputManager.CURSOR_MODE_FOLLOW
+			InputManager.set_cursor_mode(
+				InputManager.CURSOR_MODE_BOTH_HANDS if follow else InputManager.CURSOR_MODE_FOLLOW, true)
+			_refresh_values()
 		_:
 			_toggle_setting(id)
 			_persist()
@@ -815,6 +836,15 @@ func _persist() -> void:
 
 func _on_profile_changed(_profile_value: AccessibilityProfile) -> void:
 	_refresh_values()
+
+
+func _on_group_play_changed(_value: Variant) -> void:
+	if _view != View.PAGE:
+		return
+	if _page == PAGE_SETTINGS and _tiles.has(&"acc_cursors") != InputManager.is_multiplayer_enabled():
+		_render()
+	else:
+		_refresh_values()
 
 
 ## The panel's one locale_changed consumer. set_locale does the persisting;

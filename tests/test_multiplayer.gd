@@ -34,6 +34,7 @@ func _initialize() -> void:
 	_test_stand_still_join()
 	_test_stand_still_movement_and_play_area()
 	_test_join_modes()
+	_test_join_gate()
 	print("")
 	print("=== %d passed, %d failed ===" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
@@ -501,6 +502,42 @@ func _test_join_modes() -> void:
 	_expect(PlayerRoster.next_join_mode(PlayerRoster.JOIN_EITHER) == PlayerRoster.JOIN_RAISE_HAND, "mode cycle wraps")
 	_expect(PlayerRoster.next_join_mode(PlayerRoster.JOIN_RAISE_HAND) == PlayerRoster.JOIN_STAND_STILL, "raise_hand -> stand_still")
 
+
+
+func _test_join_gate() -> void:
+	_begin("the join gate blocks new players, not returning ones")
+	var r := PlayerRoster.new(2)
+	_watch(r)
+	_expect(r.accepting_joins, "a bare roster accepts joins")
+	_seat(r, [_body(1, -0.5)], 0)
+	r.set_accepting_joins(false)
+	var t := 100
+	for i in 30:
+		r.update([_body(1, -0.5), _body(2, 0.5, 2.2, true)], t)
+		t += FRAME_MS
+	_expect(r.get_slot_for_body(2) == null, "a held raised hand does not join with the gate closed")
+	_expect(r.get_join_progress().is_empty(), "and shows no join progress")
+	r.update([_body(2, 0.5, 2.2, true)], t)
+	_expect(r.get_slot(0).is_lost(), "the seated player drops out")
+	r.update([_body(1, -0.5), _body(2, 0.5, 2.2, true)], t + 200)
+	_expect(r.get_slot(0).is_active() and r.get_slot(0).body_id == 1, "a lost seat still restores with the gate closed")
+
+	var r2 := PlayerRoster.new(2)
+	r2.update([_body(3, 0.0, 2.2, true)], 0)
+	r2.update([_body(3, 0.0, 2.2, true)], 400)
+	_expect(r2.get_join_progress().get(3, 0.0) > 0.0, "a hold is under way with the gate open")
+	r2.set_accepting_joins(false)
+	_expect(r2.get_join_progress().is_empty(), "closing the gate clears join progress")
+	r2.set_accepting_joins(true)
+	r2.update([_body(3, 0.0, 2.2, true)], 433)
+	r2.update([_body(3, 0.0, 2.2, true)], 433 + r2.join_hold_ms - 100)
+	_expect(r2.occupied_count() == 0, "reopening restarts the hold from zero")
+
+	var r3 := PlayerRoster.new(2)
+	r3.require_join_gesture = false
+	r3.set_accepting_joins(false)
+	r3.update([_body(4, 0.0)], 0)
+	_expect(r3.occupied_count() == 1, "with no join gesture the gate does not apply")
 
 # --- harness -----------------------------------------------------------------
 

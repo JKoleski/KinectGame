@@ -12,6 +12,12 @@
 ## lights the focus ring, so two hands can never fire it twice. If the charging
 ## hand leaves, the other hand takes over and starts its own hold.
 ##
+## The same rules cover several players. Tiles read InputManager's pointers:
+## the two hands in single-player, or one pointer per seated player (two in
+## both-hands mode) once a seat is taken. The first pointer to charge owns the
+## tile, every other pointer over it only lights the focus ring, and when the
+## owner leaves another pointer takes over. Spectators have no pointer.
+##
 ## A hand at the player's side is "resting" (InputManager.REST_ENTER_Y) and is
 ## ignored entirely, so an arm hanging down cannot charge tiles near the bottom
 ## edge. A hand frozen for a moment (not TRACKED) still counts as over the tile
@@ -115,7 +121,7 @@ func _process(delta: float) -> void:
 	var live := enabled and is_visible_in_tree()
 	var inside: Dictionary = {}
 	var pointing: Dictionary = {}
-	for hand: StringName in InputManager.get_hand_ids():
+	for hand: StringName in InputManager.get_pointer_ids():
 		inside[hand] = live and contains_hand(hand)
 		pointing[hand] = bool(inside[hand]) and InputManager.is_hand_pointing(hand)
 	_step_hands(inside, delta, pointing)
@@ -128,7 +134,7 @@ func _step(inside: bool, delta: float) -> void:
 
 
 ## One frame of the tile's state machine, split out so tests can drive it
-## without real hands. [param inside] maps hand id to "over this tile" (a
+## without real hands. [param inside] maps pointer id to "over this tile" (a
 ## present hand, possibly frozen). [param pointing] maps hand id to "over this
 ## tile and TRACKED": only those hands may make a new claim, so a frozen hand
 ## can never take the tile from a hand that is really there. Null treats every
@@ -171,9 +177,13 @@ func _step_hands(inside: Dictionary, delta: float, pointing = null) -> void:
 
 	if not String(InputManager.get_target_hand(target_id)).is_empty():
 		return
-	# Primary hand first, so a tie between two fresh hands is stable.
-	var order: Array[StringName] = [InputManager.get_primary_hand()]
-	for hand: StringName in InputManager.get_hand_ids():
+	# Primary hand first when it is one of the pointers, so a tie between two
+	# fresh hands is stable; then the pointers in the order given.
+	var order: Array[StringName] = []
+	var primary := InputManager.get_primary_hand()
+	if inside.has(primary):
+		order.append(primary)
+	for hand: StringName in inside:
 		if not hand in order:
 			order.append(hand)
 	for hand in order:
@@ -205,9 +215,9 @@ func contains_hand(hand: StringName) -> bool:
 	return get_global_rect().grow(EDGE_FORGIVENESS).has_point(point)
 
 
-## True when any hand is over the tile.
+## True when any pointer is over the tile.
 func contains_cursor() -> bool:
-	for hand: StringName in InputManager.get_hand_ids():
+	for hand: StringName in InputManager.get_pointer_ids():
 		if contains_hand(hand):
 			return true
 	return false

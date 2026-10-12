@@ -47,7 +47,8 @@
       },
       "note": {
         "acc_motion": "Keine Schnittspuren und Funken",
-        "acc_narration": "Liest die Einrichtungsschritte vor"
+        "acc_narration": "Liest die Einrichtungsschritte vor",
+        "acc_cursors": "Mit wie vielen Händen jeder zeigt"
       },
       "tiles": {
         "acc_dwell": "Auswahlzeit",
@@ -65,13 +66,18 @@
         "acc_back": "Bewegung und Auswahl",
         "acc_look": "Aussehen",
         "acc_trail": "Handspur",
-        "acc_background": "Hintergrund"
+        "acc_background": "Hintergrund",
+        "acc_cursors": "Zeiger in der Gruppe"
       },
       "trail": {
         "blue": "Blau",
         "orange": "Orange",
         "green": "Grün",
         "purple": "Lila"
+      },
+      "cursors": {
+        "follow": "Einer pro Spieler",
+        "both": "Beide Hände"
       },
       "background": {
         "dark": "Dunkelgrün",
@@ -109,7 +115,38 @@
       "mouse_ready": "Maus bereit",
       "gesture": "Streiche mit der Hand durch ÖL, GAS und KOHLE, um sie zu schneiden",
       "starts_when_seen": "Startet, sobald deine Hand zu sehen ist",
-      "go": "Los!"
+      "go": "Los!",
+      "together": "Zusammen spielen"
+    },
+    "lobby": {
+      "title": "Zusammen spielen",
+      "instruction": "Lass uns zusammen spielen! Einer nach dem anderen hebt die Hand.",
+      "raise_hand": {
+        "p1": "Spieler 1, heb deine Hand!",
+        "p2": "Spieler 2, heb deine Hand!",
+        "p3": "Spieler 3, heb deine Hand!",
+        "p4": "Spieler 4, heb deine Hand!",
+        "p5": "Spieler 5, heb deine Hand!",
+        "p6": "Spieler 6, heb deine Hand!"
+      },
+      "joined": {
+        "p1": "Hallo, Spieler 1!",
+        "p2": "Hallo, Spieler 2!",
+        "p3": "Hallo, Spieler 3!",
+        "p4": "Hallo, Spieler 4!",
+        "p5": "Hallo, Spieler 5!",
+        "p6": "Hallo, Spieler 6!"
+      },
+      "player_name": "Spieler %d",
+      "seat_free": "Frei",
+      "seat_joined": "Dabei",
+      "seat_lost": "Komm zurück",
+      "ready": "Wenn alle da sind, halte deine Hand auf Start.",
+      "full": "Alle sind da! Halte deine Hand auf Start zum Spielen.",
+      "mouse_hint": "Mit der Maus: linke Maustaste gedrückt halten hebt die Hand. Nur ein Spieler.",
+      "waiting_sensor": "Die Kamera macht sich bereit. Einen Moment.",
+      "start": "Start",
+      "back": "Zurück"
     }
   },
   "calibration": {

@@ -47,7 +47,8 @@
       },
       "note": {
         "acc_motion": "No slash trails or sparks",
-        "acc_narration": "Reads the setup steps aloud"
+        "acc_narration": "Reads the setup steps aloud",
+        "acc_cursors": "How many hands each player points with"
       },
       "tiles": {
         "acc_dwell": "Selection time",
@@ -65,13 +66,18 @@
         "acc_back": "Movement and selection",
         "acc_look": "Game look",
         "acc_trail": "Hand trail",
-        "acc_background": "Background"
+        "acc_background": "Background",
+        "acc_cursors": "Pointers in a group"
       },
       "trail": {
         "blue": "Blue",
         "orange": "Orange",
         "green": "Green",
         "purple": "Purple"
+      },
+      "cursors": {
+        "follow": "One per player",
+        "both": "Both hands"
       },
       "background": {
         "dark": "Dark green",
@@ -109,7 +115,38 @@
       "mouse_ready": "Mouse ready",
       "gesture": "Sweep your hand through OIL, GAS and COAL to cut them",
       "starts_when_seen": "Starts once your hand is in view",
-      "go": "Go!"
+      "go": "Go!",
+      "together": "Play together"
+    },
+    "lobby": {
+      "title": "Play together",
+      "instruction": "Let's play together! One at a time, raise your hand to join.",
+      "raise_hand": {
+        "p1": "Player 1, raise your hand!",
+        "p2": "Player 2, raise your hand!",
+        "p3": "Player 3, raise your hand!",
+        "p4": "Player 4, raise your hand!",
+        "p5": "Player 5, raise your hand!",
+        "p6": "Player 6, raise your hand!"
+      },
+      "joined": {
+        "p1": "Hello, Player 1!",
+        "p2": "Hello, Player 2!",
+        "p3": "Hello, Player 3!",
+        "p4": "Hello, Player 4!",
+        "p5": "Hello, Player 5!",
+        "p6": "Hello, Player 6!"
+      },
+      "player_name": "Player %d",
+      "seat_free": "Free",
+      "seat_joined": "Joined",
+      "seat_lost": "Come back",
+      "ready": "When everyone is here, hold your hand on Start.",
+      "full": "Everyone is here! Hold your hand on Start to play.",
+      "mouse_hint": "With the mouse, hold the left mouse button to raise your hand. One player only.",
+      "waiting_sensor": "The camera is getting ready. One moment.",
+      "start": "Start",
+      "back": "Back"
     }
   },
   "calibration": {

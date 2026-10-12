@@ -44,6 +44,7 @@ const TEXT_KEYS := {
 	"pause_hint": "ui.energy_slice.pause_hint",
 	"continue": "ui.energy_slice.continue",
 	"settings": "ui.energy_slice.settings",
+	"together": "ui.energy_slice.together",
 	"game_over": "ui.energy_slice.game_over",
 	"game_over_hint": "ui.energy_slice.game_over_hint",
 	"retry": "ui.energy_slice.retry",
@@ -87,6 +88,7 @@ const ICONS := "res://assets/ui/theme/icons/"
 const HAND_ART := preload("res://assets/ui/kenney/hand_open.svg")
 const STAR := preload("res://assets/ui/kenney/star.svg")
 const STAR_EMPTY := preload("res://assets/ui/kenney/star_outline.svg")
+const PLAYER_CURSORS := preload("res://scenes/ui/cursor.tscn")
 
 var rules = Rules.new()
 var _rng := RandomNumberGenerator.new()
@@ -119,6 +121,8 @@ var _life_label: Label
 var _pause_button: Button
 var _overlay: Control
 var _overlay_orb: Control
+## Seated players' cursors, only while a menu is open and players are seated.
+var _player_cursors: CanvasLayer
 ## Overlay and pause holds: either hand can charge a button, one hold at a
 ## time, so two hands on one button cannot fire it twice.
 var _dwell_button: Button
@@ -171,8 +175,9 @@ func _ready() -> void:
 	AccessibilityManager.profile_changed.connect(_apply_look)
 	_on_resized()
 	LocalizationManager.locale_changed.connect(_on_locale_changed)
+	InputManager.pointers_changed.connect(_on_pointers_changed)
 	resized.connect(_on_resized)
-	_show_overlay(_t("title"), _t("instructions"), _t("start"), _start_game)
+	_show_title()
 	_update_hud()
 
 
@@ -253,7 +258,11 @@ func _track_hand_speed(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+	# Scene _input runs before InputManager's, so check here that the mouse is
+	# not being ignored while Kinect hands have control. A release always ends
+	# a drag, so no drag outlives a hand-off.
+	var ignored := event.is_pressed() and InputManager.is_mouse_ignored()
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not ignored:
 		_mouse_dragging = event.pressed
 		_anchors[&"right"] = event.position
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
@@ -324,7 +333,9 @@ func _read_hands(delta: float) -> void:
 	var point := InputManager.get_normalized_hand_position()
 	_hand = Vector2(point.x * size.x, (1.0 - point.y) * size.y)
 	var pointers: Dictionary = {}
-	for hand: StringName in InputManager.get_hand_ids():
+	# Menu pointers: both hands alone, or every seated player's pointer while
+	# playing together. Slicing reads _hands below and stays the lead player's.
+	for hand: StringName in InputManager.get_pointer_ids():
 		var cursor := InputManager.get_hand_cursor(hand)
 		pointers[hand] = Vector2(cursor.x * size.x, (1.0 - cursor.y) * size.y)
 	_pointers = pointers
@@ -1134,7 +1145,14 @@ func _update_hud() -> void:
 	_pause_button.visible = _running
 
 
-func _show_overlay(title: String, explanation: String, primary_text: String, action: Callable) -> void:
+## The title screen, which is also the game's main menu: Start, Play together
+## and Settings.
+func _show_title() -> void:
+	_show_overlay(_t("title"), _t("instructions"), _t("start"), _start_game, true)
+
+
+func _show_overlay(title: String, explanation: String, primary_text: String, action: Callable,
+		together: bool = false) -> void:
 	_close_overlay()
 	_overlay = Control.new()
 	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1200,9 +1218,31 @@ func _show_overlay(title: String, explanation: String, primary_text: String, act
 	var main_button := _button(primary_text, &"PrimaryButton", "gi_right.png", large, compact)
 	main_button.pressed.connect(action)
 	actions.add_child(main_button)
+	# Secondary buttons stack beside the primary on a wide card, and share a row
+	# under it on a narrow one so the card still fits a small window.
+	var secondary: BoxContainer = actions
+	if together and not wide:
+		secondary = HBoxContainer.new()
+		secondary.add_theme_constant_override("separation", 10 if compact else 16)
+		actions.add_child(secondary)
+	if together:
+		var together_button := _button(_t("together"), &"NavButton", "gi_target.png", large, compact)
+		together_button.name = "TogetherButton"
+		together_button.icon = HAND_ART
+		together_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		together_button.pressed.connect(func() -> void: SceneManager.open_lobby())
+		secondary.add_child(together_button)
 	var settings_button := _button(_t("settings"), &"NavButton", "gi_gear.png", large, compact)
+	settings_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	settings_button.pressed.connect(func() -> void: SceneManager.open_settings())
-	actions.add_child(settings_button)
+	secondary.add_child(settings_button)
+	if secondary != actions and compact:
+		# Two long labels side by side ("Zusammen spielen", "Einstellungen")
+		# only fit a very small window in a smaller size and without icons.
+		for button: Button in [secondary.get_child(0), settings_button]:
+			button.icon = null
+			button.add_theme_font_size_override("font_size", 18)
+	_sync_player_cursors()
 
 	var orb := OverlayOrb.new()
 	orb.name = "OverlayOrb"
@@ -1224,6 +1264,27 @@ func _close_overlay() -> void:
 	if _overlay != null:
 		_overlay.queue_free()
 		_overlay = null
+	# Deferred, so an overlay that is only being replaced keeps its cursors.
+	_sync_player_cursors.call_deferred()
+
+
+## While players are seated, every seated player's cursor (colour and "P1"
+## badge) is drawn over a menu, so each can see where they point. Only over a
+## menu: during play the hand trails show the lead player, and other players'
+## cursors must never cover the targets.
+func _sync_player_cursors() -> void:
+	var wanted := _overlay != null and InputManager.is_together_active()
+	if wanted and _player_cursors == null:
+		_player_cursors = PLAYER_CURSORS.instantiate()
+		_player_cursors.name = "PlayerCursors"
+		add_child(_player_cursors)
+	elif not wanted and _player_cursors != null:
+		_player_cursors.queue_free()
+		_player_cursors = null
+
+
+func _on_pointers_changed(_ids: Array[StringName]) -> void:
+	_sync_player_cursors()
 
 
 func _update_dwell(delta: float) -> void:
@@ -1232,7 +1293,7 @@ func _update_dwell(delta: float) -> void:
 	# flickering frame cannot unblock a button that just fired.
 	var pointing: Dictionary = {}
 	var present: Dictionary = {}
-	for hand: StringName in _hand_order():
+	for hand: StringName in _dwell_hands():
 		if not _pointers.has(hand):
 			continue
 		if InputManager.is_hand_present(hand):
@@ -1314,10 +1375,31 @@ func _update_dwell(delta: float) -> void:
 			hovered.pressed.emit()
 
 
-## The primary hand first, so a tie between two free hands is stable.
+## The primary hand first, so a tie between two free hands is stable. While
+## players are seated the pointers are theirs, in seat order.
+## The pointers that can press a button now. Over a menu that is every
+## pointer. During play only the lead player can pause: the others have no
+## cursor on screen, so their press would come from nowhere. Alone, left/right
+## and the lead slot are both -1, so both hands still count.
+func _dwell_hands() -> Array[StringName]:
+	var order := _hand_order()
+	if _overlay != null:
+		return order
+	var lead := InputManager.get_lead_slot()
+	var hands: Array[StringName] = []
+	for hand: StringName in order:
+		if InputManager.get_pointer_slot(hand) == lead:
+			hands.append(hand)
+	return hands
+
+
 func _hand_order() -> Array[StringName]:
-	var order: Array[StringName] = [InputManager.get_primary_hand()]
-	for hand: StringName in InputManager.get_hand_ids():
+	var pointers := InputManager.get_pointer_ids()
+	var order: Array[StringName] = []
+	var primary := InputManager.get_primary_hand()
+	if primary in pointers:
+		order.append(primary)
+	for hand: StringName in pointers:
 		if not hand in order:
 			order.append(hand)
 	return order
@@ -1396,7 +1478,7 @@ func _on_locale_changed(_code: String) -> void:
 	elif _paused:
 		_show_overlay(_t("paused"), _t("pause_hint"), _t("continue"), _toggle_pause)
 	elif not _running:
-		_show_overlay(_t("title"), _t("instructions"), _t("start"), _start_game)
+		_show_title()
 
 
 func _on_resized() -> void:

@@ -1,7 +1,8 @@
 ## Every scene change goes through here, so nothing else has to know a path.
 ##
-## The game has three screens: calibration, Energy Slice and settings. The boot
-## scene (scenes/main.tscn) picks the first one and never comes back.
+## The game has four screens: calibration, Energy Slice, settings and the Play
+## together lobby. The boot scene (scenes/main.tscn) picks the first one and
+## never comes back.
 ##
 ## A requested scene that is missing from disk is reported on screen in plain
 ## words while the current scene keeps running, instead of failing into a black
@@ -16,6 +17,7 @@ signal scene_unavailable(id: StringName, path: String)
 const CALIBRATION_SCENE: String = "res://scenes/calibration.tscn"
 const SETTINGS_SCENE: String = "res://scenes/settings.tscn"
 const ENERGY_SLICE_SCENE: String = "res://scenes/minigames/energy_slice.tscn"
+const LOBBY_SCENE: String = "res://scenes/lobby.tscn"
 
 ## Explicit id to path overrides, for tests or a scene that moves.
 var _registered: Dictionary = {}
@@ -41,6 +43,12 @@ func open_settings() -> void:
 ## The game itself. Calibration and settings both come back here.
 func open_energy_slice() -> void:
 	_go(&"energy_slice", _registered.get(&"energy_slice", ENERGY_SLICE_SCENE))
+
+
+## The Play together lobby, reached from Energy Slice's title screen. Start and
+## Back both return to Energy Slice.
+func open_lobby() -> void:
+	_go(&"lobby", _registered.get(&"lobby", LOBBY_SCENE))
 
 
 func get_current_scene_id() -> StringName:

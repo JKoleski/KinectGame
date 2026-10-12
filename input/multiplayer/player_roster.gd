@@ -11,7 +11,8 @@
 ##    [member reacquire_radius_m] of where it was last seen. Kinect hands out a
 ##    new id after a full loss, and this is how the player keeps their seat.
 ## 3. A slot missing for longer than [member leave_grace_ms] is freed.
-## 4. Any body still unclaimed is a join candidate. With
+## 4. Any body still unclaimed is a join candidate, while
+##    [member accepting_joins] is on. With
 ##    [member require_join_gesture] it must complete the join route picked by
 ##    [member join_mode]; otherwise it joins at once. It takes the lowest free
 ##    slot, or waits when the roster is full.
@@ -87,6 +88,12 @@ var still_hand_above_hip_m: float = 0.15
 var still_hand_forward_m: float = 0.15
 ## Used by [method normalize_joint] for slots without their own profile.
 var shared_profile: AccessibilityProfile = null
+## The join gate. While false, step 4 seats nobody new; steps 1 to 3 still
+## keep, re-find and drop seats, so a lost player can come back. True by
+## default so the roster works on its own; the game opens it only in the
+## lobby. A roster with [member require_join_gesture] off seats at once and
+## ignores the gate, because nothing it does could be an accidental gesture.
+var accepting_joins: bool = true
 
 var _slots: Array[PlayerSlot] = []
 ## body id -> ms the join gesture started
@@ -119,6 +126,16 @@ func set_join_mode(mode: StringName) -> bool:
 	_still.clear()
 	_progress.clear()
 	return true
+
+
+## Opens or closes the join gate. Closing drops every join in progress, so a
+## half-held hand cannot finish the moment the gate opens again.
+func set_accepting_joins(accepting: bool) -> void:
+	accepting_joins = accepting
+	if not accepting:
+		_pending.clear()
+		_still.clear()
+		_progress.clear()
 
 
 ## The mode after [param mode] in [constant JOIN_MODES], wrapping.
@@ -287,6 +304,11 @@ func update(bodies: Array, now_ms: int) -> void:
 
 	# 4. Joins.
 	_progress.clear()
+	if require_join_gesture and not accepting_joins:
+		_pending.clear()
+		_still.clear()
+		_flush_events()
+		return
 	for timers: Dictionary in [_pending, _still]:
 		for id: Variant in timers.keys():
 			if not by_id.has(id) or claimed.has(id):

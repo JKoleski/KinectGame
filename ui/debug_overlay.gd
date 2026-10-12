@@ -299,6 +299,12 @@ func compose_multiplayer() -> String:
 		"on" if enabled else "off", String(InputManager.get_join_mode())]))
 	if not enabled:
 		return "\n".join(lines)
+	var pointers: PackedStringArray = []
+	for id: StringName in InputManager.get_pointer_ids():
+		pointers.append(String(id))
+	lines.append(_row("cursors", "%s   joins %s   lobby %s   pointers %s" % [
+		String(InputManager.get_cursor_mode()), _on_off(InputManager.is_accepting_joins()),
+		_on_off(InputManager.is_lobby_open()), ", ".join(pointers)]))
 	var roster: PlayerRoster = InputManager.get_roster()
 	lines.append(_row("seats", "%d of %d in use   device tracks %d, asked for %d" % [
 		roster.occupied_count(), roster.get_max_players(),
@@ -336,6 +342,8 @@ func _compose() -> String:
 	lines.append("")
 
 	lines.append(_row("source", String(InputManager.get_active_source())))
+	lines.append(_row("control", "%s (roster: %s)" % [
+		String(InputManager.get_control_state()), String(InputManager.get_roster_source())]))
 	lines.append(_row(
 		"player",
 		"[color=#%s]%s[/color]" % [

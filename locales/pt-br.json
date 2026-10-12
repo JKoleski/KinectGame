@@ -47,7 +47,8 @@
       },
       "note": {
         "acc_motion": "Sem rastros nem faíscas",
-        "acc_narration": "Lê em voz alta os passos da calibração"
+        "acc_narration": "Lê em voz alta os passos da calibração",
+        "acc_cursors": "Com quantas mãos cada um aponta"
       },
       "tiles": {
         "acc_dwell": "Tempo para selecionar",
@@ -65,13 +66,18 @@
         "acc_back": "Movimento e seleção",
         "acc_look": "Visual do jogo",
         "acc_trail": "Rastro da mão",
-        "acc_background": "Fundo"
+        "acc_background": "Fundo",
+        "acc_cursors": "Ponteiros em grupo"
       },
       "trail": {
         "blue": "Azul",
         "orange": "Laranja",
         "green": "Verde",
         "purple": "Roxo"
+      },
+      "cursors": {
+        "follow": "Um por jogador",
+        "both": "Duas mãos"
       },
       "background": {
         "dark": "Verde-escuro",
@@ -109,7 +115,38 @@
       "mouse_ready": "Mouse pronto",
       "gesture": "Passe a mão através de PETRÓLEO, GÁS e CARVÃO para cortar",
       "starts_when_seen": "Começa quando sua mão ficar à vista",
-      "go": "Já!"
+      "go": "Já!",
+      "together": "Jogar juntos"
+    },
+    "lobby": {
+      "title": "Jogar juntos",
+      "instruction": "Vamos jogar juntos! Um de cada vez, levante a mão para entrar.",
+      "raise_hand": {
+        "p1": "Jogador 1, levante a mão!",
+        "p2": "Jogador 2, levante a mão!",
+        "p3": "Jogador 3, levante a mão!",
+        "p4": "Jogador 4, levante a mão!",
+        "p5": "Jogador 5, levante a mão!",
+        "p6": "Jogador 6, levante a mão!"
+      },
+      "joined": {
+        "p1": "Oi, Jogador 1!",
+        "p2": "Oi, Jogador 2!",
+        "p3": "Oi, Jogador 3!",
+        "p4": "Oi, Jogador 4!",
+        "p5": "Oi, Jogador 5!",
+        "p6": "Oi, Jogador 6!"
+      },
+      "player_name": "Jogador %d",
+      "seat_free": "Livre",
+      "seat_joined": "Entrou",
+      "seat_lost": "Volte aqui",
+      "ready": "Quando todos estiverem aqui, segure a mão em Começar.",
+      "full": "Todos estão aqui! Segure a mão em Começar para jogar.",
+      "mouse_hint": "Com o mouse, segure o botão esquerdo para levantar a mão. Só um jogador.",
+      "waiting_sensor": "A câmera está se preparando. Um momento.",
+      "start": "Começar",
+      "back": "Voltar"
     }
   },
   "calibration": {

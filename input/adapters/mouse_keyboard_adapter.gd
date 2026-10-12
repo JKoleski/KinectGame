@@ -22,7 +22,19 @@ const REACH_UP: float = 0.25
 ## Synthetic skeleton, metres, sensor camera space.
 const SHOULDER_HALF_WIDTH: float = 0.19
 const SHOULDER_HEIGHT: float = 0.45
-const HEAD_HEIGHT: float = 0.61
+## How far the head sits above the highest point the pointing hand can reach.
+## The roster counts a hand as raised at head + join_raise_margin_m, so with
+## the head above the whole reach the pointing hand never joins anyone, even
+## with the margin at 0. The top strip of the window stays reachable: the
+## reach, not the head, sets the cursor span.
+const HEAD_CLEARANCE: float = 0.06
+const HEAD_HEIGHT: float = SHOULDER_HEIGHT + REACH_UP + HEAD_CLEARANCE
+## Holding the join button lifts the idle left hand this far above the head,
+## well past the roster's raise margin, so a mouse player joins through the
+## same raise_hand rule and hold time as anyone at a sensor.
+const RAISED_HAND_ABOVE_HEAD: float = 0.15
+## The mouse button that raises the left hand while held.
+const RAISE_BUTTON: MouseButton = MOUSE_BUTTON_LEFT
 const TORSO_HEIGHT: float = 0.18
 const STAND_DISTANCE: float = 2.10
 ## How far in front of the body the acting hand sits.
@@ -44,6 +56,9 @@ var _last_viewport_size: Vector2 = Vector2(1920, 1080)
 ## Set by the test hooks, so a headless run can drive the pointer without a
 ## window underneath it.
 var _pointer_is_overridden: bool = false
+## True while RAISE_BUTTON is held: the idle left arm is up above the head.
+var _raise_held: bool = false
+var _raise_is_overridden: bool = false
 
 
 func initialize() -> bool:
@@ -104,11 +119,14 @@ func get_diagnostics() -> Dictionary:
 		"viewport": _last_viewport_size,
 		"swipe_impulse_active": _impulse_direction != 0,
 		"swipes_fired": _swipes_fired,
+		"raise_held": _raise_held,
 		"synthetic_reach_metres": Vector2(REACH_RIGHT - REACH_LEFT, REACH_UP - REACH_DOWN),
 	}
 
 
 func _read_pointer() -> void:
+	if not _raise_is_overridden:
+		_raise_held = Input.is_mouse_button_pressed(RAISE_BUTTON)
 	if _pointer_is_overridden:
 		return
 	var tree := Engine.get_main_loop() as SceneTree
@@ -162,6 +180,17 @@ func set_normalized_for_test(value: Vector2) -> void:
 	_normalized = Vector2(clampf(value.x, 0.0, 1.0), clampf(value.y, 0.0, 1.0))
 
 
+## Test hook: hold or release the raise button without a mouse.
+func set_raise_held_for_test(held: bool) -> void:
+	_raise_is_overridden = true
+	_raise_held = held
+
+
+## True while the raise button is held and the left hand is up.
+func is_raise_held() -> bool:
+	return _raise_held
+
+
 ## Test hook: fire a keyboard swipe without an input event.
 func trigger_swipe_for_test(direction: int) -> void:
 	_start_impulse(signi(direction))
@@ -179,6 +208,11 @@ func _build_body(state: PlayerInputState) -> void:
 	)
 	var hand := centre + relative
 	var idle_hand := centre + Vector3(-SHOULDER_HALF_WIDTH * 0.8, REACH_DOWN, -0.05)
+	if _raise_held:
+		# Straight up over the left shoulder. InputManager reads only the right
+		# hand of a mouse body, so this arm never gets a cursor or a press; only
+		# the roster's join rule, which reads both hands, sees it.
+		idle_hand = Vector3(shoulder_left.x, HEAD_HEIGHT + RAISED_HAND_ABOVE_HEAD, STAND_DISTANCE - 0.05)
 
 	var tracked := GenericJoint.Tracking.TRACKED
 	state.set_joint(GenericJoint.Id.HEAD, JointData.create(
@@ -190,8 +224,9 @@ func _build_body(state: PlayerInputState) -> void:
 	state.set_joint(GenericJoint.Id.SHOULDER_LEFT, JointData.create(shoulder_left, tracked))
 	state.set_joint(GenericJoint.Id.SHOULDER_RIGHT, JointData.create(shoulder_right, tracked))
 
-	# The acting arm follows the pointer, the resting arm hangs. Which side acts
-	# does not matter to anything downstream: the profile decides that.
+	# The acting arm follows the pointer, the resting arm hangs (or is raised
+	# while the join button is held). Which side acts does not matter to
+	# anything downstream: the profile decides that.
 	_build_arm(state, shoulder_right, hand,
 		GenericJoint.Id.ELBOW_RIGHT, GenericJoint.Id.WRIST_RIGHT, GenericJoint.Id.HAND_RIGHT)
 	_build_arm(state, shoulder_left, idle_hand,
