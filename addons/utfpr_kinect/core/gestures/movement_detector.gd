@@ -2,9 +2,9 @@
 ## applied and their sensitivity multiplied in.
 ##
 ## For aiming that reads movement rather than position, so the player never
-## has to hold an absolute pose. InputManager feeds it the primary hand's
+## has to hold an absolute pose. UTFKctInputManager feeds it the primary hand's
 ## cursor every tracked frame; nothing in the game listens to it today.
-class_name MovementDetector
+class_name UTFKctMovementDetector
 extends Node
 
 signal moved(normalized_delta: Vector2)
@@ -21,16 +21,16 @@ var _has_last: bool = false
 
 func _ready() -> void:
 	_refresh_settings()
-	AccessibilityManager.profile_changed.connect(_on_profile_changed)
+	UTFKctAccessibilityManager.profile_changed.connect(_on_profile_changed)
 
 
-func _on_profile_changed(_profile: AccessibilityProfile) -> void:
+func _on_profile_changed(_profile: UTFKctAccessibilityProfile) -> void:
 	_refresh_settings()
 
 
 func _refresh_settings() -> void:
-	_dead_zone = maxf(0.0, AccessibilityManager.get_dead_zone())
-	_sensitivity = maxf(0.01, AccessibilityManager.get_movement_sensitivity())
+	_dead_zone = maxf(0.0, UTFKctAccessibilityManager.get_dead_zone())
+	_sensitivity = maxf(0.01, UTFKctAccessibilityManager.get_movement_sensitivity())
 
 
 @warning_ignore("unused_parameter")

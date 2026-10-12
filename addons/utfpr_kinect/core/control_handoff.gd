@@ -6,7 +6,7 @@
 ## exactly as before; with one connected, MOUSE means the mouse adapter drives
 ## the single pipeline while the roster keeps reading Kinect.
 ##
-## This object only keeps the timing rules. InputManager feeds it the facts
+## This object only keeps the timing rules. UTFKctInputManager feeds it the facts
 ## (is a Kinect connected, are its hands on screen, did the mouse move) and
 ## reacts to [signal state_changed]; it never reads an adapter itself.
 extends RefCounted

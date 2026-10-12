@@ -1,15 +1,15 @@
 ## Headless checks for the multi-body receive path and its wiring into
-## InputManager's roster.
+## UTFKctInputManager's roster.
 ##
 ##     godot --headless --path . -s tests/test_multiplayer_receiver.gd
 ##
-## Feeds synthetic "mbody" datagrams (docs/MULTIPLAYER.md) through ingest(),
+## Feeds synthetic "mbody" datagrams (addons/utfpr_kinect/docs/MULTIPLAYER.md) through ingest(),
 ## with no bridge process and no socket traffic. Exits 0 when everything
 ## passes, 1 otherwise. Runs on the first process frame so the autoloads exist.
 extends SceneTree
 
-const T := GenericJoint.Tracking.TRACKED
-const I := GenericJoint.Tracking.INFERRED
+const T := UTFKctGenericJoint.Tracking.TRACKED
+const I := UTFKctGenericJoint.Tracking.INFERRED
 
 var _passed: int = 0
 var _failed: int = 0
@@ -78,39 +78,39 @@ func _body(ts: int, bid: int, joints: Dictionary) -> PackedByteArray:
 
 
 ## One whole multi frame: [[bid, x, hand_x], ...] in index order.
-func _frame(receiver: KinectBridgeAdapter.SharedReceiver, ts: int, bodies: Array) -> void:
+func _frame(receiver: UTFKctKinectBridgeAdapter.SharedReceiver, ts: int, bodies: Array) -> void:
 	for i in bodies.size():
 		var b: Array = bodies[i]
 		receiver.ingest(_mbody(ts, int(b[0]), i, bodies.size(), _joints(float(b[1]), float(b[2]))))
 
 
-func _fresh() -> KinectBridgeAdapter.SharedReceiver:
-	var receiver := KinectBridgeAdapter.SharedReceiver.new()
+func _fresh() -> UTFKctKinectBridgeAdapter.SharedReceiver:
+	var receiver := UTFKctKinectBridgeAdapter.SharedReceiver.new()
 	receiver.ingest(_hello("kinect_v2", 6))
 	return receiver
 
 
 func _ids(states: Array) -> Array:
 	var out: Array = []
-	for s: PlayerInputState in states:
+	for s: UTFKctPlayerInputState in states:
 		out.append(s.body_id)
 	return out
 
 
 func _hand_x(states: Array, bid: int) -> float:
-	for s: PlayerInputState in states:
+	for s: UTFKctPlayerInputState in states:
 		if s.body_id == bid:
-			var j := s.get_joint(GenericJoint.Id.HAND_RIGHT)
+			var j := s.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT)
 			return j.position.x if j != null else NAN
 	return NAN
 
 
 ## The newest received hand x for one body, before any interpolation.
-func _raw_x(r: KinectBridgeAdapter.SharedReceiver, bid: int) -> float:
-	var track := r.mb_tracks.get(bid, null) as KinectBridgeAdapter.BodyTrack
-	if track == null or not track.joints.has(GenericJoint.Id.HAND_RIGHT):
+func _raw_x(r: UTFKctKinectBridgeAdapter.SharedReceiver, bid: int) -> float:
+	var track := r.mb_tracks.get(bid, null) as UTFKctKinectBridgeAdapter.BodyTrack
+	if track == null or not track.joints.has(UTFKctGenericJoint.Id.HAND_RIGHT):
 		return NAN
-	return (track.joints[GenericJoint.Id.HAND_RIGHT] as JointData).position.x
+	return (track.joints[UTFKctGenericJoint.Id.HAND_RIGHT] as UTFKctJointData).position.x
 
 
 # --- tests -------------------------------------------------------------------
@@ -164,10 +164,10 @@ func _test_stale_timestamps_and_age() -> void:
 	_expect(r.mb_stale == 4 and r.mb_last_ts == 2000, "older or repeated ts is dropped")
 	_expect(is_equal_approx(_hand_x(r.collect_states(&"kinect_v2"), 3), -0.4), "and cannot rewind a body")
 	r.ingest(_body(2000, 3, _joints(-0.6, -0.4)))
-	r.mb_frame_ms -= KinectBridgeAdapter.MULTI_MAX_AGE_MS + 1
+	r.mb_frame_ms -= UTFKctKinectBridgeAdapter.MULTI_MAX_AGE_MS + 1
 	var fallback := r.collect_states(&"kinect_v2")
 	_expect(not r.has_fresh_multi() and _ids(fallback) == [3], "an old multi frame falls back to the locked body")
-	var never := KinectBridgeAdapter.SharedReceiver.new()
+	var never := UTFKctKinectBridgeAdapter.SharedReceiver.new()
 	never.ingest(_hello("kinect_v2", 6))
 	never.ingest(_body(10, 1, _joints(0.0, 0.2)))
 	_expect(_ids(never.collect_states(&"kinect_v2")) == [1], "a bridge without --multi still gives one state")
@@ -181,31 +181,31 @@ func _test_per_body_history_is_isolated() -> void:
 	# hand turns INFERRED and body 5's hand moves.
 	r.ingest(_mbody(3033, 5, 0, 2, _joints(0.6, 0.6)))
 	r.ingest(_mbody(3033, 3, 1, 2, _joints(-0.6, 1.2, I)))
-	var t3 := r.mb_tracks[3] as KinectBridgeAdapter.BodyTrack
-	var t5 := r.mb_tracks[5] as KinectBridgeAdapter.BodyTrack
-	var inferred := (t3.joints[GenericJoint.Id.HAND_RIGHT] as JointData)
+	var t3 := r.mb_tracks[3] as UTFKctKinectBridgeAdapter.BodyTrack
+	var t5 := r.mb_tracks[5] as UTFKctKinectBridgeAdapter.BodyTrack
+	var inferred := (t3.joints[UTFKctGenericJoint.Id.HAND_RIGHT] as UTFKctJointData)
 	_expect(absf(inferred.position.x - 0.4) < 0.001, "inferred hand blends with its own last sample, 0.2 -> 0.4 (got %.3f)" % inferred.position.x)
 	_expect(inferred.tracking == I, "and stays marked inferred")
-	var mid := PlayerInputState.new()
+	var mid := UTFKctPlayerInputState.new()
 	t5.fill_state(mid, t5.body_ms + 16)
-	var x := mid.get_joint(GenericJoint.Id.HAND_RIGHT).position.x
+	var x := mid.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT).position.x
 	_expect(x < 0.8 and x > 0.6, "body 5 interpolates between its own samples (%.3f)" % x)
-	var start := PlayerInputState.new()
+	var start := UTFKctPlayerInputState.new()
 	t5.fill_state(start, t5.body_ms)
-	_expect(absf(start.get_joint(GenericJoint.Id.HAND_RIGHT).position.x - 0.8) < 0.001, "body 5 starts from its own previous hand, not body 3's")
+	_expect(absf(start.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT).position.x - 0.8) < 0.001, "body 5 starts from its own previous hand, not body 3's")
 	# Body 3 leaves for a frame, then its id returns: its history is gone.
 	_frame(r, 3066, [[5, 0.6, 0.6]])
 	_expect(not r.mb_tracks.has(3), "a body missing from a frame loses its history")
 	r.ingest(_mbody(3100, 5, 0, 2, _joints(0.6, 0.6)))
 	r.ingest(_mbody(3100, 3, 1, 2, _joints(-0.6, 1.2, I)))
-	var back := (r.mb_tracks[3] as KinectBridgeAdapter.BodyTrack).joints[GenericJoint.Id.HAND_RIGHT] as JointData
+	var back := (r.mb_tracks[3] as UTFKctKinectBridgeAdapter.BodyTrack).joints[UTFKctGenericJoint.Id.HAND_RIGHT] as UTFKctJointData
 	_expect(is_equal_approx(back.position.x, 1.2), "a returning id starts clean, no blend with old data")
 	# Gaps longer than the interpolation window do not interpolate.
 	_frame(r, 3300, [[5, 0.6, 0.1], [3, -0.6, 1.2]])
-	var gap := PlayerInputState.new()
-	var t5b := r.mb_tracks[5] as KinectBridgeAdapter.BodyTrack
+	var gap := UTFKctPlayerInputState.new()
+	var t5b := r.mb_tracks[5] as UTFKctKinectBridgeAdapter.BodyTrack
 	t5b.fill_state(gap, t5b.body_ms)
-	_expect(is_equal_approx(gap.get_joint(GenericJoint.Id.HAND_RIGHT).position.x, 0.1), "a long gap snaps to the newest sample")
+	_expect(is_equal_approx(gap.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT).position.x, 0.1), "a long gap snaps to the newest sample")
 
 
 func _test_empty_frame_clears() -> void:
@@ -236,7 +236,7 @@ func _test_malformed_mbody_is_ignored() -> void:
 		r.ingest(JSON.stringify(msg).to_utf8_buffer())
 	_expect(r.malformed_seen >= 4, "bad n, i and ts are counted as malformed")
 	_expect(r.mb_last_ts == 5100 and r.collect_states(&"kinect_v2").is_empty(), "bodies with unusable joints read as untracked")
-	var no_source := KinectBridgeAdapter.SharedReceiver.new()
+	var no_source := UTFKctKinectBridgeAdapter.SharedReceiver.new()
 	no_source.ingest(_mbody(10, 1, 0, 1, _joints(0.0, 0.0)))
 	_expect(no_source.mb_frames == 0, "mbody before any hello is ignored")
 
@@ -255,8 +255,8 @@ func _test_single_body_path_is_untouched() -> void:
 		mixed.ingest(_mbody(ts, 2, 1, 2, _joints(0.8, 0.9)))
 	var now := plain.body_ms + 10
 	mixed.body_ms = plain.body_ms
-	var a := PlayerInputState.new()
-	var b := PlayerInputState.new()
+	var a := UTFKctPlayerInputState.new()
+	var b := UTFKctPlayerInputState.new()
 	plain.fill_state(a, now)
 	mixed.fill_state(b, now)
 	_expect(plain.last_ts == mixed.last_ts and plain.body_id == mixed.body_id and plain.tracked == mixed.tracked, "same ts, body id and tracking")
@@ -268,7 +268,7 @@ func _test_single_body_path_is_untouched() -> void:
 
 func _test_max_bodies_from_hello() -> void:
 	_begin("hello announces how many bodies the device tracks")
-	var r := KinectBridgeAdapter.SharedReceiver.new()
+	var r := UTFKctKinectBridgeAdapter.SharedReceiver.new()
 	r.ingest(_hello("kinect_v2", 6))
 	_expect(r.max_bodies() == 6, "v2 announces 6")
 	r.ingest(_hello("kinect_v1", 2))
@@ -278,30 +278,30 @@ func _test_max_bodies_from_hello() -> void:
 	r.ingest(_hello("kinect_v2"))
 	_expect(r.max_bodies() == 1, "an older bridge without the field means one")
 	r.ingest(_hello("kinect_v2", 500))
-	_expect(r.max_bodies() == KinectBridgeAdapter.MULTI_MAX_BODIES, "a silly count is clamped")
+	_expect(r.max_bodies() == UTFKctKinectBridgeAdapter.MULTI_MAX_BODIES, "a silly count is clamped")
 
 
 func _test_adapter_api() -> void:
 	_begin("adapters expose every body and the device body count")
-	KinectBridgeAdapter.notify_bridge_stopped()
-	var v2 := KinectV2Adapter.new()
+	UTFKctKinectBridgeAdapter.notify_bridge_stopped()
+	var v2 := UTFKctKinectV2Adapter.new()
 	v2.initialize()
 	_expect(v2.get_all_player_states().is_empty() and v2.get_max_bodies() == 1, "nothing before the bridge speaks")
-	KinectBridgeAdapter.debug_ingest(_hello("kinect_v2", 6))
-	var r := KinectBridgeAdapter._receiver()
+	UTFKctKinectBridgeAdapter.debug_ingest(_hello("kinect_v2", 6))
+	var r := UTFKctKinectBridgeAdapter._receiver()
 	_frame(r, 100, [[1, -0.6, -0.4], [2, 0.6, 0.8]])
 	var all := v2.get_all_player_states()
 	_expect(_ids(all) == [1, 2] and all[0].source_id == &"kinect_v2", "v2 adapter returns both bodies")
 	_expect(v2.get_max_bodies() == 6, "and the announced count")
 	_expect(String(v2.get_diagnostics().get("multi_body", "")).begins_with("2 bodies"), "diagnostics report the multi stream")
-	var v1 := KinectV1Adapter.new()
+	var v1 := UTFKctKinectV1Adapter.new()
 	v1.initialize()
 	_expect(v1.get_all_player_states().is_empty(), "the other generation sees nothing")
-	KinectBridgeAdapter.debug_ingest("{\"t\":\"bye\",\"dev\":\"kinect_v2\"}".to_utf8_buffer())
+	UTFKctKinectBridgeAdapter.debug_ingest("{\"t\":\"bye\",\"dev\":\"kinect_v2\"}".to_utf8_buffer())
 	_expect(v2.get_all_player_states().is_empty() and r.mb_tracks.is_empty(), "bye clears the multi stream")
 	v1.shutdown()
 	v2.shutdown()
-	var mouse := MouseKeyboardAdapter.new()
+	var mouse := UTFKctMouseKeyboardAdapter.new()
 	mouse.initialize()
 	var desk := mouse.get_all_player_states()
 	_expect(desk.size() == 1 and desk[0].body_id == 1 and desk[0].player_tracked, "the mouse adapter returns its one body")
@@ -310,15 +310,15 @@ func _test_adapter_api() -> void:
 
 func _test_roster_end_to_end() -> void:
 	_begin("roster fed from mbody: crossing keeps seats, a new id rebinds")
-	KinectBridgeAdapter.notify_bridge_stopped()
-	var v2 := KinectV2Adapter.new()
+	UTFKctKinectBridgeAdapter.notify_bridge_stopped()
+	var v2 := UTFKctKinectV2Adapter.new()
 	v2.initialize()
-	KinectBridgeAdapter.debug_ingest(_hello("kinect_v2", 6))
-	var r := KinectBridgeAdapter._receiver()
-	var roster := PlayerRoster.new(v2.get_max_bodies())
+	UTFKctKinectBridgeAdapter.debug_ingest(_hello("kinect_v2", 6))
+	var r := UTFKctKinectBridgeAdapter._receiver()
+	var roster := UTFKctPlayerRoster.new(v2.get_max_bodies())
 	roster.require_join_gesture = false
 	var changed: Array = []
-	roster.slot_changed.connect(func(slot: PlayerSlot, old: int) -> void: changed.append([slot.index, old, slot.body_id]))
+	roster.slot_changed.connect(func(slot: UTFKctPlayerSlot, old: int) -> void: changed.append([slot.index, old, slot.body_id]))
 	# Frames 150 ms apart: every packet here arrives in the same wall-clock
 	# millisecond, so 33 ms frames would render at interpolation alpha 0.
 	var ts := 1000
@@ -348,17 +348,17 @@ func _test_roster_end_to_end() -> void:
 	r.ingest(_empty(ts))
 	roster.update(v2.get_all_player_states(), ts)
 	_expect(roster.active_count() == 0 and s0.is_lost() and s1.is_lost(), "an empty frame marks both lost")
-	KinectBridgeAdapter.debug_ingest("{\"t\":\"bye\",\"dev\":\"kinect_v2\"}".to_utf8_buffer())
+	UTFKctKinectBridgeAdapter.debug_ingest("{\"t\":\"bye\",\"dev\":\"kinect_v2\"}".to_utf8_buffer())
 	v2.shutdown()
 
 
 ## The guarantee this slice rests on: turning multiplayer on changes nothing
 ## about the single-player state, cursors or primary hand.
 func _test_input_manager_single_player_is_identical() -> void:
-	_begin("InputManager single-player output is identical with multiplayer on and off")
-	var im := root.get_node(^"InputManager")
+	_begin("UTFKctInputManager single-player output is identical with multiplayer on and off")
+	var im := root.get_node(^"UTFKctInputManager")
 	var was_enabled: bool = im.is_multiplayer_enabled()
-	var roster: PlayerRoster = im.get_roster()
+	var roster: UTFKctPlayerRoster = im.get_roster()
 	var gesture := roster.require_join_gesture
 	roster.require_join_gesture = false
 	var off := _drive_session(im, false)
@@ -383,33 +383,33 @@ func _test_input_manager_single_player_is_identical() -> void:
 
 
 func _drive_session(im: Node, mp_on: bool) -> Array:
-	KinectBridgeAdapter.notify_bridge_stopped()
+	UTFKctKinectBridgeAdapter.notify_bridge_stopped()
 	im.call("_process", 0.033)
 	im.set_multiplayer_enabled(mp_on)
-	KinectBridgeAdapter.debug_ingest(_hello("kinect_v2", 6))
-	var r := KinectBridgeAdapter._receiver()
+	UTFKctKinectBridgeAdapter.debug_ingest(_hello("kinect_v2", 6))
+	var r := UTFKctKinectBridgeAdapter._receiver()
 	var log: Array = []
 	for f in 24:
 		# 150 ms apart so no sample interpolates against the wall clock.
 		var ts := 10000 + f * 150
 		var hand := -0.1 + 0.02 * f
 		var locked := _joints(0.0, hand, I if f % 5 == 4 else T)
-		KinectBridgeAdapter.debug_ingest(_body(ts, 1, locked))
+		UTFKctKinectBridgeAdapter.debug_ingest(_body(ts, 1, locked))
 		r.ingest(_mbody(ts, 1, 0, 2, locked))
 		r.ingest(_mbody(ts, 2, 1, 2, _joints(0.9, 1.1 - 0.03 * f)))
 		im.call("_process", 0.033)
-		var s: PlayerInputState = im.get_player_state()
+		var s: UTFKctPlayerInputState = im.get_player_state()
 		log.append("%s %s %s L%s R%s %s%s" % [
 			String(im.get_active_source()), str(im.is_player_tracked()), _state_text(s),
 			str(im.get_hand_cursor(&"left")), str(im.get_hand_cursor(&"right")),
 			str(im.is_hand_pointing(&"left")), str(im.is_hand_pointing(&"right"))])
-	var roster: PlayerRoster = im.get_roster()
+	var roster: UTFKctPlayerRoster = im.get_roster()
 	if mp_on:
 		var ids: Array = []
 		for slot in roster.get_active_slots():
 			ids.append(slot.body_id)
 		_roster_seen = {"max": roster.get_max_players(), "ids": ids}
-	KinectBridgeAdapter.debug_ingest("{\"t\":\"bye\",\"dev\":\"kinect_v2\"}".to_utf8_buffer())
+	UTFKctKinectBridgeAdapter.debug_ingest("{\"t\":\"bye\",\"dev\":\"kinect_v2\"}".to_utf8_buffer())
 	im.call("_process", 0.033)
 	if mp_on:
 		_roster_seen["reset_on_source_change"] = roster.get_slot_for_body(2) == null
@@ -422,7 +422,7 @@ func _drive_mouse(im: Node) -> Array:
 	for f in 3:
 		im.call("_process", 0.033)
 	var ids: Array = []
-	var roster: PlayerRoster = im.get_roster()
+	var roster: UTFKctPlayerRoster = im.get_roster()
 	for slot in roster.get_active_slots():
 		ids.append(slot.body_id)
 	if roster.get_max_players() != 1:
@@ -430,7 +430,7 @@ func _drive_mouse(im: Node) -> Array:
 	return ids
 
 
-func _state_text(s: PlayerInputState) -> String:
+func _state_text(s: UTFKctPlayerInputState) -> String:
 	var ids := s.joints.keys()
 	ids.sort()
 	var parts: PackedStringArray = ["b%d t%s" % [s.body_id, str(s.player_tracked)]]

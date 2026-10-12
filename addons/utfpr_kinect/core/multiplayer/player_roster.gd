@@ -2,7 +2,7 @@
 ##
 ## Feed [method update] every body the sensor reports this frame plus a clock
 ## value. The roster never reads the bridge, the scene tree or wall time, so the
-## same input always gives the same slots. See docs/MULTIPLAYER.md.
+## same input always gives the same slots. See addons/utfpr_kinect/docs/MULTIPLAYER.md.
 ##
 ## Assignment order each frame:
 ## 1. A slot whose body id is present keeps it. Crossing bodies keep their
@@ -32,20 +32,20 @@
 ##
 ## Signals fire after the whole frame is resolved, so a listener always sees
 ## a consistent roster.
-class_name PlayerRoster
+class_name UTFKctPlayerRoster
 extends RefCounted
 
 ## A new player took [param slot].
-signal player_joined(slot: PlayerSlot)
+signal player_joined(slot: UTFKctPlayerSlot)
 ## [param slot] was freed. Its fields still describe the player that left
 ## except for body_id and state, which are cleared.
-signal player_left(slot: PlayerSlot)
+signal player_left(slot: UTFKctPlayerSlot)
 ## [param slot] kept its player but now follows a different body id.
-signal slot_changed(slot: PlayerSlot, old_body_id: int)
+signal slot_changed(slot: UTFKctPlayerSlot, old_body_id: int)
 ## [param slot]'s body went missing. The seat is held for the grace period.
-signal player_lost(slot: PlayerSlot)
+signal player_lost(slot: UTFKctPlayerSlot)
 ## [param slot]'s player came back inside the grace period.
-signal player_restored(slot: PlayerSlot)
+signal player_restored(slot: UTFKctPlayerSlot)
 
 ## Kinect v2 tracks six bodies. Kinect v1 fully tracks two.
 const HARD_MAX_PLAYERS: int = 6
@@ -93,7 +93,7 @@ var still_hand_forward_m: float = 0.15
 ## ignores the gate, because nothing it does could be an accidental gesture.
 var accepting_joins: bool = true
 
-var _slots: Array[PlayerSlot] = []
+var _slots: Array[UTFKctPlayerSlot] = []
 ## body id -> ms the join gesture started
 var _pending: Dictionary = {}
 ## body id -> [settled root Vector3, ms it settled there], for stand_still
@@ -152,18 +152,18 @@ func set_max_players(count: int, now_ms: int = 0) -> void:
 	_flush_events()
 
 
-func get_slot(index: int) -> PlayerSlot:
+func get_slot(index: int) -> UTFKctPlayerSlot:
 	if index < 0 or index >= _slots.size():
 		return null
 	return _slots[index]
 
 
-func get_slots() -> Array[PlayerSlot]:
+func get_slots() -> Array[UTFKctPlayerSlot]:
 	return _slots.duplicate()
 
 
-func get_active_slots() -> Array[PlayerSlot]:
-	var out: Array[PlayerSlot] = []
+func get_active_slots() -> Array[UTFKctPlayerSlot]:
+	var out: Array[UTFKctPlayerSlot] = []
 	for slot in _slots:
 		if slot.is_active():
 			out.append(slot)
@@ -171,7 +171,7 @@ func get_active_slots() -> Array[PlayerSlot]:
 
 
 ## Returns null when no slot follows [param body_id].
-func get_slot_for_body(body_id: int) -> PlayerSlot:
+func get_slot_for_body(body_id: int) -> UTFKctPlayerSlot:
 	if body_id <= 0:
 		return null
 	for slot in _slots:
@@ -215,7 +215,7 @@ func reset(now_ms: int = 0) -> void:
 
 
 ## Feed every body the sensor reported this frame. [param bodies] holds
-## PlayerInputState values; untracked ones, ones without a positive body id
+## UTFKctPlayerInputState values; untracked ones, ones without a positive body id
 ## or without a usable root joint are ignored. [param now_ms] is any
 ## monotonic clock in milliseconds.
 func update(bodies: Array, now_ms: int) -> void:
@@ -223,7 +223,7 @@ func update(bodies: Array, now_ms: int) -> void:
 	var by_id: Dictionary = {}
 	var order: Array[int] = []
 	for item: Variant in bodies:
-		var body := item as PlayerInputState
+		var body := item as UTFKctPlayerInputState
 		if body == null or not body.player_tracked or body.body_id <= 0:
 			continue
 		if by_id.has(body.body_id) or not _has_root(body):
@@ -239,7 +239,7 @@ func update(bodies: Array, now_ms: int) -> void:
 	for slot in _slots:
 		if slot.is_occupied() and by_id.has(slot.body_id):
 			var was_lost := slot.is_lost()
-			var body := by_id[slot.body_id] as PlayerInputState
+			var body := by_id[slot.body_id] as UTFKctPlayerInputState
 			slot._refresh(slot.body_id, body, _root_of(body), now_ms)
 			claimed[slot.body_id] = true
 			matched[slot.index] = true
@@ -272,7 +272,7 @@ func update(bodies: Array, now_ms: int) -> void:
 		var slot := _slots[slot_index]
 		var was_lost := slot.is_lost()
 		var old_id := slot.body_id
-		var body := by_id[id] as PlayerInputState
+		var body := by_id[id] as UTFKctPlayerInputState
 		slot._refresh(id, body, _root_of(body), now_ms)
 		claimed[id] = true
 		matched[slot_index] = true
@@ -305,7 +305,7 @@ func update(bodies: Array, now_ms: int) -> void:
 	for id in order:
 		if claimed.has(id):
 			continue
-		var body := by_id[id] as PlayerInputState
+		var body := by_id[id] as UTFKctPlayerInputState
 		if require_join_gesture:
 			var progress := _join_progress(id, body, now_ms)
 			if progress < 0.0:
@@ -335,7 +335,7 @@ func update(bodies: Array, now_ms: int) -> void:
 
 ## Advances the join timers of [param body] under [member join_mode]. Returns
 ## -1 when no join route is under way, else 0..1 where 1 means ready.
-func _join_progress(id: int, body: PlayerInputState, now_ms: int) -> float:
+func _join_progress(id: int, body: UTFKctPlayerInputState, now_ms: int) -> float:
 	var best := -1.0
 	if join_mode == JOIN_RAISE_HAND or join_mode == JOIN_EITHER:
 		best = maxf(best, _raise_progress(id, body, now_ms))
@@ -348,7 +348,7 @@ func _join_progress(id: int, body: PlayerInputState, now_ms: int) -> float:
 	return best
 
 
-func _raise_progress(id: int, body: PlayerInputState, now_ms: int) -> float:
+func _raise_progress(id: int, body: UTFKctPlayerInputState, now_ms: int) -> float:
 	if not _is_join_gesture(body):
 		_pending.erase(id)
 		return -1.0
@@ -357,7 +357,7 @@ func _raise_progress(id: int, body: PlayerInputState, now_ms: int) -> float:
 	return _held_fraction(now_ms - int(_pending[id]), join_hold_ms)
 
 
-func _still_progress(id: int, body: PlayerInputState, now_ms: int) -> float:
+func _still_progress(id: int, body: UTFKctPlayerInputState, now_ms: int) -> float:
 	var root := _root_of(body)
 	# No seat to take, outside the play area, or no hand held out: no timer.
 	if _first_free_slot() == null or not is_in_play_area(root) or not _is_offering_hand(body):
@@ -384,14 +384,14 @@ func is_in_play_area(root: Vector3) -> bool:
 		and absf(root.x) <= play_area_half_width_m
 
 
-func _is_join_gesture(body: PlayerInputState) -> bool:
-	var head := body.get_joint(GenericJoint.Id.HEAD)
+func _is_join_gesture(body: UTFKctPlayerInputState) -> bool:
+	var head := body.get_joint(UTFKctGenericJoint.Id.HEAD)
 	if head == null or not head.is_usable():
 		return false
-	for hand_id: int in [GenericJoint.Id.HAND_LEFT, GenericJoint.Id.HAND_RIGHT]:
+	for hand_id: int in [UTFKctGenericJoint.Id.HAND_LEFT, UTFKctGenericJoint.Id.HAND_RIGHT]:
 		var hand := body.get_joint(hand_id)
 		# Inferred hands are guesses. Joining needs a hand the sensor saw.
-		if hand == null or hand.tracking != GenericJoint.Tracking.TRACKED:
+		if hand == null or hand.tracking != UTFKctGenericJoint.Tracking.TRACKED:
 			continue
 		if hand.position.y >= head.position.y + join_raise_margin_m:
 			return true
@@ -400,16 +400,16 @@ func _is_join_gesture(body: PlayerInputState) -> bool:
 
 ## stand_still needs a sensor-tracked hand held out in front of the torso and
 ## above the hip, a pose that works seated but that a resting body does not make.
-func _is_offering_hand(body: PlayerInputState) -> bool:
-	if not _usable(body, GenericJoint.Id.HIP_CENTER):
+func _is_offering_hand(body: UTFKctPlayerInputState) -> bool:
+	if not _usable(body, UTFKctGenericJoint.Id.HIP_CENTER):
 		return false
-	var hip := body.get_joint(GenericJoint.Id.HIP_CENTER).position
+	var hip := body.get_joint(UTFKctGenericJoint.Id.HIP_CENTER).position
 	var torso_z := hip.z
-	if _usable(body, GenericJoint.Id.TORSO):
-		torso_z = body.get_joint(GenericJoint.Id.TORSO).position.z
-	for hand_id: int in [GenericJoint.Id.HAND_LEFT, GenericJoint.Id.HAND_RIGHT]:
+	if _usable(body, UTFKctGenericJoint.Id.TORSO):
+		torso_z = body.get_joint(UTFKctGenericJoint.Id.TORSO).position.z
+	for hand_id: int in [UTFKctGenericJoint.Id.HAND_LEFT, UTFKctGenericJoint.Id.HAND_RIGHT]:
 		var hand := body.get_joint(hand_id)
-		if hand == null or hand.tracking != GenericJoint.Tracking.TRACKED:
+		if hand == null or hand.tracking != UTFKctGenericJoint.Tracking.TRACKED:
 			continue
 		if hand.position.y >= hip.y + still_hand_above_hip_m \
 				and hand.position.z <= torso_z - still_hand_forward_m:
@@ -417,7 +417,7 @@ func _is_offering_hand(body: PlayerInputState) -> bool:
 	return false
 
 
-func _first_free_slot() -> PlayerSlot:
+func _first_free_slot() -> UTFKctPlayerSlot:
 	for slot in _slots:
 		if not slot.is_occupied():
 			return slot
@@ -426,12 +426,12 @@ func _first_free_slot() -> PlayerSlot:
 
 func _resize(count: int, now_ms: int) -> void:
 	while _slots.size() > count:
-		var slot: PlayerSlot = _slots.pop_back()
+		var slot: UTFKctPlayerSlot = _slots.pop_back()
 		if slot.is_occupied():
 			slot._clear(now_ms)
 			_events.append([&"player_left", slot])
 	while _slots.size() < count:
-		_slots.append(PlayerSlot.new(_slots.size()))
+		_slots.append(UTFKctPlayerSlot.new(_slots.size()))
 
 
 func _flush_events() -> void:
@@ -451,23 +451,23 @@ func _flush_events() -> void:
 				player_restored.emit(event[1])
 
 
-static func _usable(body: PlayerInputState, id: int) -> bool:
+static func _usable(body: UTFKctPlayerInputState, id: int) -> bool:
 	var j := body.get_joint(id)
 	return j != null and j.is_usable()
 
 
-static func _has_root(body: PlayerInputState) -> bool:
-	return _usable(body, GenericJoint.Id.HIP_CENTER) \
-		or _usable(body, GenericJoint.Id.TORSO) \
-		or _usable(body, GenericJoint.Id.SHOULDER_LEFT) \
-		or _usable(body, GenericJoint.Id.SHOULDER_RIGHT)
+static func _has_root(body: UTFKctPlayerInputState) -> bool:
+	return _usable(body, UTFKctGenericJoint.Id.HIP_CENTER) \
+		or _usable(body, UTFKctGenericJoint.Id.TORSO) \
+		or _usable(body, UTFKctGenericJoint.Id.SHOULDER_LEFT) \
+		or _usable(body, UTFKctGenericJoint.Id.SHOULDER_RIGHT)
 
 
-static func _root_of(body: PlayerInputState) -> Vector3:
-	if _usable(body, GenericJoint.Id.HIP_CENTER):
-		return body.get_joint(GenericJoint.Id.HIP_CENTER).position
-	if _usable(body, GenericJoint.Id.TORSO):
-		return body.get_joint(GenericJoint.Id.TORSO).position
+static func _root_of(body: UTFKctPlayerInputState) -> Vector3:
+	if _usable(body, UTFKctGenericJoint.Id.HIP_CENTER):
+		return body.get_joint(UTFKctGenericJoint.Id.HIP_CENTER).position
+	if _usable(body, UTFKctGenericJoint.Id.TORSO):
+		return body.get_joint(UTFKctGenericJoint.Id.TORSO).position
 	return body.shoulder_center()
 
 

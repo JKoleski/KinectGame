@@ -18,7 +18,7 @@ extends SceneTree
 var _state: String = ""
 var _output: String = ""
 var _size := Vector2i(1920, 1080)
-var _body: PlayerInputState = null
+var _body: UTFKctPlayerInputState = null
 
 
 func _initialize() -> void:
@@ -30,7 +30,7 @@ func _initialize() -> void:
 	_state = args[0]
 	# "countdown@2" captures a state on background 2 (dark 0, mid 1, light 2).
 	if _state.contains("@"):
-		var profile: AccessibilityProfile = root.get_node(^"AccessibilityManager").call("get_profile")
+		var profile: UTFKctAccessibilityProfile = root.get_node(^"UTFKctAccessibilityManager").call("get_profile")
 		profile.background_style = int(_state.get_slice("@", 1))
 		_state = _state.get_slice("@", 0)
 	_output = args[1]
@@ -72,7 +72,7 @@ func _capture() -> void:
 		"calibration", "calibration_hands":
 			if _state == "calibration_hands":
 				_pose(Vector3(-0.30, 0.02, -0.3), Vector3(0.18, -0.05, -0.3))
-			node = (load("res://scenes/calibration.tscn") as PackedScene).instantiate()
+			node = (load("res://addons/utfpr_kinect/ui/calibration.tscn") as PackedScene).instantiate()
 			root.add_child(node)
 		_:
 			node = (load("res://scenes/minigames/energy_slice.tscn") as PackedScene).instantiate()
@@ -103,7 +103,7 @@ func _capture() -> void:
 					await _stage_trails(node)
 	for i in range(30 if not _state.begins_with("play_") and _state != "trails" else 2):
 		if _body != null:
-			root.get_node(^"InputManager").call("_update_hands", 1.0 / 60.0)
+			root.get_node(^"UTFKctInputManager").call("_update_hands", 1.0 / 60.0)
 		await process_frame
 	await RenderingServer.frame_post_draw
 	var image := root.get_texture().get_image()
@@ -115,16 +115,16 @@ func _capture() -> void:
 ## Replaces the live input with a still body whose hands sit at these
 ## shoulder-relative offsets, so both cursors show.
 func _pose(left: Vector3, right: Vector3) -> void:
-	var im := root.get_node(^"InputManager")
+	var im := root.get_node(^"UTFKctInputManager")
 	im.set_process(false)
-	_body = PlayerInputState.new()
+	_body = UTFKctPlayerInputState.new()
 	_body.player_tracked = true
-	var tracked := GenericJoint.Tracking.TRACKED
+	var tracked := UTFKctGenericJoint.Tracking.TRACKED
 	var centre := Vector3(0.0, 0.45, 2.1)
-	_body.set_joint(GenericJoint.Id.SHOULDER_LEFT, JointData.create(centre + Vector3(-0.19, 0, 0), tracked))
-	_body.set_joint(GenericJoint.Id.SHOULDER_RIGHT, JointData.create(centre + Vector3(0.19, 0, 0), tracked))
-	_body.set_joint(GenericJoint.Id.HAND_LEFT, JointData.create(centre + left, tracked))
-	_body.set_joint(GenericJoint.Id.HAND_RIGHT, JointData.create(centre + right, tracked))
+	_body.set_joint(UTFKctGenericJoint.Id.SHOULDER_LEFT, UTFKctJointData.create(centre + Vector3(-0.19, 0, 0), tracked))
+	_body.set_joint(UTFKctGenericJoint.Id.SHOULDER_RIGHT, UTFKctJointData.create(centre + Vector3(0.19, 0, 0), tracked))
+	_body.set_joint(UTFKctGenericJoint.Id.HAND_LEFT, UTFKctJointData.create(centre + left, tracked))
+	_body.set_joint(UTFKctGenericJoint.Id.HAND_RIGHT, UTFKctJointData.create(centre + right, tracked))
 	im.set("_active", null)
 	im.set("_state", _body)
 	im.set("_tracked", true)
@@ -133,7 +133,7 @@ func _pose(left: Vector3, right: Vector3) -> void:
 ## A round in play on one background: a volley of items thrown and advanced to
 ## mid-air, then frozen, with two hand trails sweeping through them.
 func _stage_play(node: Node, background: int) -> void:
-	var profile: AccessibilityProfile = root.get_node(^"AccessibilityManager").call("get_profile")
+	var profile: UTFKctAccessibilityProfile = root.get_node(^"UTFKctAccessibilityManager").call("get_profile")
 	profile.background_style = background
 	profile.trail_style = background
 	node.call("_apply_look", profile)

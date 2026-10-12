@@ -6,8 +6,8 @@
 ## sensor generations.
 extends Node
 
-signal profile_changed(profile: AccessibilityProfile)
-signal calibration_completed(profile: AccessibilityProfile)
+signal profile_changed(profile: UTFKctAccessibilityProfile)
+signal calibration_completed(profile: UTFKctAccessibilityProfile)
 
 const AXIS_HORIZONTAL: int = 0
 const AXIS_VERTICAL: int = 1
@@ -30,9 +30,9 @@ const CALIBRATION_ABSENT_MS: int = 3000
 const CALIBRATION_SWITCH_METRES: float = 0.025
 
 ## Smallest demonstrated range accepted, in metres. The profile owns the value.
-const MINIMUM_SPAN: float = AccessibilityProfile.MINIMUM_SPAN
+const MINIMUM_SPAN: float = UTFKctAccessibilityProfile.MINIMUM_SPAN
 
-var _profile: AccessibilityProfile = AccessibilityProfile.new()
+var _profile: UTFKctAccessibilityProfile = UTFKctAccessibilityProfile.new()
 ## Per hand (&"left", &"right"): last TRACKED offset from the shoulder centre,
 ## when it was seen, and whether it is TRACKED in the latest state.
 var _hand_offsets: Dictionary = {}
@@ -46,29 +46,29 @@ var _calibrating_axis: int = -1
 var _captured: Dictionary = {}
 
 
-func get_profile() -> AccessibilityProfile:
+func get_profile() -> UTFKctAccessibilityProfile:
 	return _profile
 
 
 ## Replaces the whole profile, for example with one loaded from disk at boot.
-func set_profile(profile: AccessibilityProfile) -> void:
+func set_profile(profile: UTFKctAccessibilityProfile) -> void:
 	if profile == null:
 		return
 	_profile = profile
 	profile_changed.emit(_profile)
 
 
-## Remember where each hand is, TRACKED samples only. InputManager calls this
+## Remember where each hand is, TRACKED samples only. UTFKctInputManager calls this
 ## once per frame with the state that drives the cursors; calibration and the
 ## debug overlay read the result.
-func observe_hands(state: PlayerInputState) -> void:
+func observe_hands(state: UTFKctPlayerInputState) -> void:
 	var now := Time.get_ticks_msec()
-	for entry in [[&"left", GenericJoint.Id.HAND_LEFT], [&"right", GenericJoint.Id.HAND_RIGHT]]:
+	for entry in [[&"left", UTFKctGenericJoint.Id.HAND_LEFT], [&"right", UTFKctGenericJoint.Id.HAND_RIGHT]]:
 		var key: StringName = entry[0]
-		var joint: JointData = null
+		var joint: UTFKctJointData = null
 		if state != null and state.player_tracked:
 			joint = state.get_joint(int(entry[1]))
-		var tracked := joint != null and joint.tracking == GenericJoint.Tracking.TRACKED
+		var tracked := joint != null and joint.tracking == UTFKctGenericJoint.Tracking.TRACKED
 		_hand_tracked_now[key] = tracked
 		if tracked:
 			_hand_offsets[key] = joint.position - state.shoulder_center()
@@ -76,9 +76,9 @@ func observe_hands(state: PlayerInputState) -> void:
 
 
 ## Map one joint through the calibrated range, measured from the player's own
-## shoulder centre. InputManager builds each hand's cursor from this; an absent
+## shoulder centre. UTFKctInputManager builds each hand's cursor from this; an absent
 ## joint returns (-1, -1).
-func normalize_joint(state: PlayerInputState, id: int) -> Vector2:
+func normalize_joint(state: UTFKctPlayerInputState, id: int) -> Vector2:
 	return _profile.normalize_joint(state, id)
 
 
@@ -121,7 +121,7 @@ func is_seated_mode() -> bool:
 ## Start capturing one axis. 0 horizontal, 1 vertical.
 func begin_calibration(axis: int) -> void:
 	if axis != AXIS_HORIZONTAL and axis != AXIS_VERTICAL:
-		push_warning("AccessibilityManager: unknown calibration axis %d" % axis)
+		push_warning("UTFKctAccessibilityManager: unknown calibration axis %d" % axis)
 		return
 	_calibrating_axis = axis
 	_captured.erase(_key(axis, EDGE_MIN))
@@ -145,10 +145,10 @@ func get_calibrating_axis() -> int:
 ## nothing, when the hand that step needs has not been seen recently.
 func record_calibration_extreme(axis: int, edge: int) -> bool:
 	if axis != AXIS_HORIZONTAL and axis != AXIS_VERTICAL:
-		push_warning("AccessibilityManager: unknown calibration axis %d" % axis)
+		push_warning("UTFKctAccessibilityManager: unknown calibration axis %d" % axis)
 		return false
 	if edge != EDGE_MIN and edge != EDGE_MAX:
-		push_warning("AccessibilityManager: unknown calibration edge %d" % edge)
+		push_warning("UTFKctAccessibilityManager: unknown calibration edge %d" % edge)
 		return false
 	var sample := calibration_sample(axis, edge)
 	if not bool(sample["ok"]):

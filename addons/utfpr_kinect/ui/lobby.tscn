@@ -1,10 +1,10 @@
 ; The Play together lobby. Same background, header and tile column as the
 ; settings screen; seat cards and the Start and Back tiles are built by
-; ui/lobby.gd. See docs/MULTIPLAYER.md.
+; addons/utfpr_kinect/ui/lobby.gd. See addons/utfpr_kinect/docs/MULTIPLAYER.md.
 [gd_scene load_steps=6 format=3]
 
-[ext_resource type="Script" path="res://ui/lobby.gd" id="1_lobby"]
-[ext_resource type="PackedScene" path="res://scenes/ui/cursor.tscn" id="2_cursor"]
+[ext_resource type="Script" path="res://addons/utfpr_kinect/ui/lobby.gd" id="1_lobby"]
+[ext_resource type="PackedScene" path="res://addons/utfpr_kinect/ui/cursor.tscn" id="2_cursor"]
 [ext_resource type="Texture2D" path="res://assets/ui/kenney/hand_open.svg" id="3_hand"]
 
 [sub_resource type="Gradient" id="Gradient_glow"]

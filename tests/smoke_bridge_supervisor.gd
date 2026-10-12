@@ -1,10 +1,10 @@
 ## End-to-end smoke test for the bridge supervisor with a real SimBridge.
 ##
-## Build SimBridge first (dotnet build bridge/SimBridge -c Release), then:
+## Build SimBridge first (dotnet build addons/utfpr_kinect/bridge/SimBridge -c Release), then:
 ##
 ##     godot --headless --path . --script tests/smoke_bridge_supervisor.gd -- --bridge --bridge-variant=sim
 ##
-## The InputManager autoload launches SimBridge through its supervisor. This
+## The UTFKctInputManager autoload launches SimBridge through its supervisor. This
 ## script waits for packets, kills the bridge with taskkill as an outside
 ## crash would, waits for the supervisor to bring it back, then shuts down and
 ## checks that no bridge process is left. Windows only. Exits 0 on success.
@@ -22,10 +22,10 @@ var _next_report: float = 0.0
 
 func _process(delta: float) -> bool:
 	_elapsed += delta
-	var input := root.get_node_or_null(^"InputManager")
+	var input := root.get_node_or_null(^"UTFKctInputManager")
 	var supervisor: Variant = input.get_bridge_supervisor() if input != null else null
 	if supervisor == null:
-		return _finish("InputManager has no bridge supervisor")
+		return _finish("UTFKctInputManager has no bridge supervisor")
 	var status: Dictionary = supervisor.get_status()
 	if _elapsed >= _next_report:
 		_next_report = _elapsed + 1.0

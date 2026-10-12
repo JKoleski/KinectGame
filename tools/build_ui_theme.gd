@@ -58,7 +58,7 @@ func _initialize() -> void:
 	_label(theme, &"AccentLabel", display, 36, ACCENT)
 	_label(theme, &"OkLabel", display, 36, OK_COLOUR)
 
-	# Tiles (PanelContainer variations used by DwellTile) --------------------
+	# Tiles (PanelContainer variations used by UTFKctDwellTile) --------------------
 	var tile := _panel("tile_depth.png", TILE_TINT)
 	var nav := _panel("tile_depth_border.png", NAV_TINT)
 	var primary := _panel("primary_depth.png", Color.WHITE)
@@ -159,7 +159,7 @@ func _panel(file: String, tint: Color, content: int = 30) -> StyleBoxTexture:
 func _tile_variation(theme: Theme, variation: StringName, panel: StyleBoxTexture) -> void:
 	theme.set_type_variation(variation, &"PanelContainer")
 	theme.set_stylebox(&"panel", variation, panel)
-	# Extra items DwellTile draws on top of the panel.
+	# Extra items UTFKctDwellTile draws on top of the panel.
 	theme.set_stylebox(&"focus", variation, _ring(ACCENT, 8, 12))
 	theme.set_stylebox(&"selected", variation, _ring(ACCENT, 5, 0))
 	theme.set_stylebox(&"waiting", variation, _ring(Color(TEXT_SOFT, 0.55), 4, 6))

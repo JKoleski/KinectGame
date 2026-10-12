@@ -2,7 +2,7 @@
 
 Three console applications that read a sensor and stream normalized joints to
 the game over loopback UDP. The game never links a Kinect SDK; each bridge links
-only its own. The wire format is `docs/PROTOCOL.md`. Read that first.
+only its own. The wire format is `addons/utfpr_kinect/docs/PROTOCOL.md`. Read that first.
 
 | Project | Target | Needs | Builds on this machine |
 | --- | --- | --- | --- |
@@ -18,7 +18,7 @@ project has a private copy, so the wire format cannot drift between them.
 
 You no longer start a bridge by hand. At startup the game launches one, reads
 its output, and restarts it with a growing delay (1, 2, 4, 8, then 15 s) when it
-exits or stops sending. On quit it stops the bridge. `docs/PROTOCOL.md` covers
+exits or stops sending. On quit it stops the bridge. `addons/utfpr_kinect/docs/PROTOCOL.md` covers
 the rules under "Process lifecycle".
 
 ### Which bridge runs
@@ -31,8 +31,8 @@ that one bridge.
 The game looks for the executable in these places, in order:
 
 - Running from the editor or with the editor binary: the dotnet build output,
-  `bridge/<Name>/bin/Release/<framework>/<Name>.exe`, then the `Debug` folder,
-  then `bridge/<Name>/<Name>.exe` under the project. `<framework>` is `net48`
+  `addons/utfpr_kinect/bridge/<Name>/bin/Release/<framework>/<Name>.exe`, then the `Debug` folder,
+  then `addons/utfpr_kinect/bridge/<Name>/<Name>.exe` under the project. `<framework>` is `net48`
   for the sensor bridges and `net7.0` for SimBridge. Build the bridge in Release
   once and the game finds it.
 - Exported game: `bridge/<Name>/<Name>.exe` next to the game executable, then
@@ -86,7 +86,7 @@ work, and the panel has a button for each:
 | F11 | Toggle multiplayer. A bridge the game launched restarts with or without `--multi`. |
 | Shift+F11 | Cycle the join mode: raise_hand, stand_still, either |
 
-`docs/MULTIPLAYER.md` covers the multiplayer settings.
+`addons/utfpr_kinect/docs/MULTIPLAYER.md` covers the multiplayer settings.
 
 ### Running a bridge yourself
 
@@ -107,34 +107,34 @@ or press F7 in the overlay until the variant reads `sim`. To run it yourself
 with a specific motion, start it before the game:
 
 ```
-dotnet run --project bridge/SimBridge
+dotnet run --project addons/utfpr_kinect/bridge/SimBridge
 ```
 
 That announces a Kinect v2 and holds the hand almost still. To drive a specific
 detector, pick a motion:
 
 ```
-dotnet run --project bridge/SimBridge -- --motion swipe
-dotnet run --project bridge/SimBridge -- --motion dwell
-dotnet run --project bridge/SimBridge -- --motion sweep
+dotnet run --project addons/utfpr_kinect/bridge/SimBridge -- --motion swipe
+dotnet run --project addons/utfpr_kinect/bridge/SimBridge -- --motion dwell
+dotnet run --project addons/utfpr_kinect/bridge/SimBridge -- --motion sweep
 ```
 
 To test the v1 code path, including the heavier default jitter:
 
 ```
-dotnet run --project bridge/SimBridge -- --dev kinect_v1 --motion dwell
+dotnet run --project addons/utfpr_kinect/bridge/SimBridge -- --dev kinect_v1 --motion dwell
 ```
 
 To reproduce a player who can move a hand 10 cm:
 
 ```
-dotnet run --project bridge/SimBridge -- --reach 0.10 --motion dwell
+dotnet run --project addons/utfpr_kinect/bridge/SimBridge -- --reach 0.10 --motion dwell
 ```
 
 Press Ctrl+C to stop. The bridge sends `bye`, and the game drops to the
 mouse and keyboard adapter at once rather than waiting out the 2 s timeout.
 
-Run `dotnet run --project bridge/SimBridge -- --help` for every flag.
+Run `dotnet run --project addons/utfpr_kinect/bridge/SimBridge -- --help` for every flag.
 
 ### Motions
 
@@ -142,8 +142,8 @@ Run `dotnet run --project bridge/SimBridge -- --help` for every flag.
 | --- | --- | --- |
 | `idle` | Drifts a few millimetres | Nothing should fire |
 | `sweep` | Crosses the full reach over 20 s | Aim and rotation |
-| `dwell` | Moves to a point, holds 3 s, moves on | `DwellDetector` |
-| `swipe` | Rests, dashes in 0.3 s, returns over 4 s | `SwipeDetector`, both directions |
+| `dwell` | Moves to a point, holds 3 s, moves on | `UTFKctDwellDetector` |
+| `swipe` | Rests, dashes in 0.3 s, returns over 4 s | `UTFKctSwipeDetector`, both directions |
 | `lost` | 4 s tracked, then 3 s untracked | `player_lost` and recovery |
 
 Only `swipe` is fast enough to cross the default swipe threshold. The others
@@ -167,7 +167,7 @@ stay under it on purpose, so one detector can be tested at a time.
 - `--multi` works on all three bridges. After each `body` packet the bridge
   also sends one `mbody` packet per tracked body, or a single `n=0` marker
   when nobody is tracked. Without it the packet stream is the same as before.
-  `docs/PROTOCOL.md` describes the packet.
+  `addons/utfpr_kinect/docs/PROTOCOL.md` describes the packet.
 - `--players <n>` (SimBridge only, 1 to 6) replaces the single simulated
   player with a scripted roster, described next. Without it SimBridge behaves
   exactly as before. It cannot be combined with `--intruder` or
@@ -176,7 +176,7 @@ stay under it on purpose, so one detector can be tested at a time.
 ### The `--players` script
 
 ```
-dotnet run --project bridge/SimBridge -- --multi --players 4
+dotnet run --project addons/utfpr_kinect/bridge/SimBridge -- --multi --players 4
 ```
 
 Every simulated player starts visible with `bid` equal to its index plus one,
@@ -203,12 +203,12 @@ counter that starts at `N + 1`, so in the first cycle with 4 or more players
 player 2 returns as bid `N + 1` and player 3 as bid `N + 2`. Every later
 occlusion or exit takes the next number. `hello.bodies` announces `N`.
 
-`bridge/Tests/MultiBodyWire` checks the packet builder, and with `--capture`
+`addons/utfpr_kinect/bridge/Tests/MultiBodyWire` checks the packet builder, and with `--capture`
 it runs SimBridge and checks this script on the real UDP stream:
 
 ```
-dotnet run --project bridge/Tests/MultiBodyWire -c Release
-dotnet run --project bridge/Tests/MultiBodyWire -c Release -- --capture <path to SimBridge.exe> --players 4 --seconds 12
+dotnet run --project addons/utfpr_kinect/bridge/Tests/MultiBodyWire -c Release
+dotnet run --project addons/utfpr_kinect/bridge/Tests/MultiBodyWire -c Release -- --capture <path to SimBridge.exe> --players 4 --seconds 12
 ```
 
 The capture binds a free loopback port, never 27015, so it can run beside the
@@ -227,7 +227,7 @@ for "Kinect for Windows SDK 1.8". The installer sets `KINECTSDK10_DIR`, normally
 to find `Assemblies\Microsoft.Kinect.dll`.
 
 ```
-dotnet build bridge/KinectV1Bridge -c Release
+dotnet build addons/utfpr_kinect/bridge/KinectV1Bridge -c Release
 ```
 
 The bridge enables `SkeletonTrackingMode.Seated` and smoothing tuned for a
@@ -263,7 +263,7 @@ variable to find `Assemblies\Microsoft.Kinect.dll`. The sensor needs a USB 3.0
 port and the KinectMonitor service.
 
 ```
-dotnet build bridge/KinectV2Bridge -c Release
+dotnet build addons/utfpr_kinect/bridge/KinectV2Bridge -c Release
 ```
 
 The v2 bridge reads synchronized body, BodyIndex, and depth frames through a
@@ -291,7 +291,7 @@ healthy while the SDK reports nothing connected.
 
 The design already removes any reason to have both. Each bridge is a separate
 process linking one SDK, and the game picks its adapter from the `dev` field in
-`hello`, so it never probes for a sensor itself. `docs/PROTOCOL.md` covers this
+`hello`, so it never probes for a sensor itself. `addons/utfpr_kinect/docs/PROTOCOL.md` covers this
 under Transport.
 
 Only one bridge runs at a time in any case. They all send to the same port, and
@@ -324,7 +324,7 @@ feature creeping into `Shared/BridgeCore.cs` on machines without the SDKs.
 
 ## What is verified and what is not
 
-`SimBridge` is built, run, and checked against `docs/PROTOCOL.md` on this
+`SimBridge` is built, run, and checked against `addons/utfpr_kinect/docs/PROTOCOL.md` on this
 machine. Packets were captured off the wire by a UDP listener and validated
 field by field.
 

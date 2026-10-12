@@ -1,10 +1,10 @@
-## Shared client for the bridge wire protocol, version 1 (docs/PROTOCOL.md).
+## Shared client for the bridge wire protocol, version 1 (addons/utfpr_kinect/docs/PROTOCOL.md).
 ## That is the protocol's own version number and has nothing to do with the
 ## Kinect v1 sensor; every bridge, v1, v2 and SimBridge, speaks it.
 ##
 ## The game links no sensor SDK. A standalone bridge process per device family
 ## streams generic joints here over loopback UDP. This class turns those
-## datagrams into [PlayerInputState]; the per-generation subclasses add nothing
+## datagrams into [UTFKctPlayerInputState]; the per-generation subclasses add nothing
 ## but the device compensation they declare.
 ##
 ## Only one UDP socket may exist for the whole process, because both generation
@@ -15,8 +15,8 @@
 ## no matter how many adapters ask it to. Each adapter then filters the shared
 ## state by the device the bridge announced, so exactly one of them reports
 ## available at a time.
-class_name KinectBridgeAdapter
-extends InputAdapter
+class_name UTFKctKinectBridgeAdapter
+extends UTFKctInputAdapter
 
 const LISTEN_PORT: int = 27015
 const LISTEN_ADDRESS: String = "127.0.0.1"
@@ -36,7 +36,7 @@ const SILHOUETTE_MAX_AGE_MS: int = 200
 ## as --mask-size choices.
 const SILHOUETTE_SIZES: PackedStringArray = ["64x53", "48x40", "32x27"]
 ## Devices whose bridges send player-mask packets.
-const SILHOUETTE_DEVS: Array[StringName] = [InputAdapter.SOURCE_KINECT_V1, InputAdapter.SOURCE_KINECT_V2]
+const SILHOUETTE_DEVS: Array[StringName] = [UTFKctInputAdapter.SOURCE_KINECT_V1, UTFKctInputAdapter.SOURCE_KINECT_V2]
 ## Most bodies one multi-body frame may declare. Kinect v2 tracks six; the
 ## headroom only guards against a hostile "n".
 const MULTI_MAX_BODIES: int = 8
@@ -95,7 +95,7 @@ class BodyTrack extends RefCounted:
 
 	func read_joints(raw: Dictionary) -> void:
 		for key: Variant in raw:
-			var id := GenericJoint.id_from_wire(str(key))
+			var id := UTFKctGenericJoint.id_from_wire(str(key))
 			if id < 0:
 				continue
 			var value: Variant = raw[key]
@@ -109,42 +109,42 @@ class BodyTrack extends RefCounted:
 			var state := 0
 			if triple.size() >= 4 and is_number(triple[3]):
 				state = clampi(int(triple[3]), 0, 2)
-			if state == GenericJoint.Tracking.NOT_TRACKED:
+			if state == UTFKctGenericJoint.Tracking.NOT_TRACKED:
 				continue
 			var position := Vector3(float(triple[0]), float(triple[1]), float(triple[2]))
-			if state == GenericJoint.Tracking.INFERRED:
-				var prior := previous_joints.get(id, null) as JointData
+			if state == UTFKctGenericJoint.Tracking.INFERRED:
+				var prior := previous_joints.get(id, null) as UTFKctJointData
 				if prior != null and prior.is_usable():
 					position = prior.position.lerp(position, INFERRED_WEIGHT)
-			joints[id] = JointData.create(position, state)
+			joints[id] = UTFKctJointData.create(position, state)
 
 	## The player counts as tracked with head, torso and at least one hand.
 	func has_minimum_joints() -> bool:
-		if not joint_usable(GenericJoint.Id.HEAD) or not joint_usable(GenericJoint.Id.TORSO):
+		if not joint_usable(UTFKctGenericJoint.Id.HEAD) or not joint_usable(UTFKctGenericJoint.Id.TORSO):
 			return false
-		return joint_usable(GenericJoint.Id.HAND_LEFT) or joint_usable(GenericJoint.Id.HAND_RIGHT)
+		return joint_usable(UTFKctGenericJoint.Id.HAND_LEFT) or joint_usable(UTFKctGenericJoint.Id.HAND_RIGHT)
 
 	func joint_usable(id: int) -> bool:
-		var j := joints.get(id, null) as JointData
+		var j := joints.get(id, null) as UTFKctJointData
 		return j != null and j.is_usable()
 
 	func rendered_joint_position(id: int, now_ms: int) -> Vector3:
-		var current := joints.get(id, null) as JointData
+		var current := joints.get(id, null) as UTFKctJointData
 		if current == null:
 			return Vector3.ZERO
-		if not interpolate or current.tracking != GenericJoint.Tracking.TRACKED or not interpolation_from.has(id):
+		if not interpolate or current.tracking != UTFKctGenericJoint.Tracking.TRACKED or not interpolation_from.has(id):
 			return current.position
 		var alpha := clampf(float(now_ms - body_ms) / float(INTERPOLATION_MS), 0.0, 1.0)
 		return (interpolation_from[id] as Vector3).lerp(current.position, alpha)
 
-	func fill_state(state: PlayerInputState, now_ms: int = -1) -> void:
+	func fill_state(state: UTFKctPlayerInputState, now_ms: int = -1) -> void:
 		state.player_tracked = tracked
 		state.body_id = body_id
 		state.timestamp_ms = last_ts if last_ts >= 0 else body_ms
 		if now_ms < 0:
 			now_ms = Time.get_ticks_msec()
 		for id: Variant in joints:
-			var j := joints[id] as JointData
+			var j := joints[id] as UTFKctJointData
 			if j != null:
 				var rendered := j.duplicate_joint()
 				rendered.position = rendered_joint_position(id, now_ms)
@@ -434,22 +434,22 @@ class SharedReceiver extends BodyTrack:
 	## Every tracked body as its own fresh state. Uses the multi-body frame while
 	## it is fresh, otherwise the single locked body, so a bridge started
 	## without --multi still feeds a one-player roster.
-	func collect_states(source: StringName, now_ms: int = -1) -> Array[PlayerInputState]:
+	func collect_states(source: StringName, now_ms: int = -1) -> Array[UTFKctPlayerInputState]:
 		if now_ms < 0:
 			now_ms = Time.get_ticks_msec()
-		var out: Array[PlayerInputState] = []
+		var out: Array[UTFKctPlayerInputState] = []
 		if has_fresh_multi(now_ms):
 			for bid in mb_order:
 				var track := mb_tracks.get(bid, null) as BodyTrack
 				if track == null or not track.tracked:
 					continue
-				var state := PlayerInputState.new()
+				var state := UTFKctPlayerInputState.new()
 				state.source_id = source
 				track.fill_state(state, now_ms)
 				out.append(state)
 			return out
 		if tracked:
-			var single := PlayerInputState.new()
+			var single := UTFKctPlayerInputState.new()
 			single.source_id = source
 			fill_state(single, now_ms)
 			out.append(single)
@@ -612,7 +612,7 @@ func get_expected_dev() -> StringName:
 
 func initialize() -> bool:
 	if String(get_expected_dev()).is_empty():
-		push_warning("KinectBridgeAdapter used directly, it has no expected device.")
+		push_warning("UTFKctKinectBridgeAdapter used directly, it has no expected device.")
 		return false
 	_acquired = _receiver().acquire()
 	# Failing to bind is not fatal. The adapter simply never reports available
@@ -650,8 +650,8 @@ func is_available() -> bool:
 	return receiver.is_live(get_expected_dev())
 
 
-func get_player_state() -> PlayerInputState:
-	var state := PlayerInputState.new()
+func get_player_state() -> UTFKctPlayerInputState:
+	var state := UTFKctPlayerInputState.new()
 	state.source_id = get_source_id()
 	var receiver := _receiver()
 	if not receiver.is_live(get_expected_dev()):
@@ -663,7 +663,7 @@ func get_player_state() -> PlayerInputState:
 ## Every body the bridge tracks this frame, each with its own joint history.
 ## Needs a bridge started with --multi for more than one; otherwise returns the
 ## locked body alone. Empty when the source is not live or nobody is tracked.
-func get_all_player_states() -> Array[PlayerInputState]:
+func get_all_player_states() -> Array[UTFKctPlayerInputState]:
 	var receiver := _receiver()
 	if not receiver.is_live(get_expected_dev()):
 		return []

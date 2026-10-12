@@ -14,10 +14,10 @@ signal transition_finished(to: StringName)
 ## Emitted when a requested scene is not on disk.
 signal scene_unavailable(id: StringName, path: String)
 
-const CALIBRATION_SCENE: String = "res://scenes/calibration.tscn"
+const CALIBRATION_SCENE: String = "res://addons/utfpr_kinect/ui/calibration.tscn"
 const SETTINGS_SCENE: String = "res://scenes/settings.tscn"
 const ENERGY_SLICE_SCENE: String = "res://scenes/minigames/energy_slice.tscn"
-const LOBBY_SCENE: String = "res://scenes/lobby.tscn"
+const LOBBY_SCENE: String = "res://addons/utfpr_kinect/ui/lobby.tscn"
 
 ## Explicit id to path overrides, for tests or a scene that moves.
 var _registered: Dictionary = {}

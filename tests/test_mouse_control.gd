@@ -7,7 +7,7 @@
 ## that stand in for a Kinect (set_test_kinect_available), with mouse events
 ## pushed through push_mouse_event_for_test and the clock set by
 ## set_test_clock. Headless has no real mouse or OS cursor, so the cursor check
-## reads the mode InputManager asked for, not the OS.
+## reads the mode UTFKctInputManager asked for, not the OS.
 ##
 ## Like tests/test_player_cursors.gd, nothing that names an autoload is
 ## referenced at compile time, and bridge.cfg / profile.cfg are put back
@@ -41,8 +41,8 @@ func _process(_delta: float) -> bool:
 	if _ran:
 		return true
 	_ran = true
-	_im = root.get_node(^"InputManager")
-	_access = root.get_node(^"AccessibilityManager")
+	_im = root.get_node(^"UTFKctInputManager")
+	_access = root.get_node(^"UTFKctAccessibilityManager")
 	_mouse = _im.get("_mouse_adapter")
 
 	print("")
@@ -82,27 +82,27 @@ func _process(_delta: float) -> bool:
 
 
 func _body(id: int, x: float, right: Variant = POINTING,
-		left: Variant = Vector3(-0.1, -0.45, -0.1)) -> PlayerInputState:
-	var s := PlayerInputState.new()
+		left: Variant = Vector3(-0.1, -0.45, -0.1)) -> UTFKctPlayerInputState:
+	var s := UTFKctPlayerInputState.new()
 	s.player_tracked = true
 	s.body_id = id
 	s.source_id = &"test"
-	var T := GenericJoint.Tracking.TRACKED
+	var T := UTFKctGenericJoint.Tracking.TRACKED
 	var centre := Vector3(x, 0.45, 2.2)
-	s.set_joint(GenericJoint.Id.HEAD, JointData.create(centre + Vector3(0, 0.15, 0), T))
-	s.set_joint(GenericJoint.Id.TORSO, JointData.create(centre + Vector3(0, -0.25, 0), T))
-	s.set_joint(GenericJoint.Id.HIP_CENTER, JointData.create(centre + Vector3(0, -0.45, 0), T))
-	s.set_joint(GenericJoint.Id.SHOULDER_LEFT, JointData.create(centre + Vector3(-0.18, 0, 0), T))
-	s.set_joint(GenericJoint.Id.SHOULDER_RIGHT, JointData.create(centre + Vector3(0.18, 0, 0), T))
+	s.set_joint(UTFKctGenericJoint.Id.HEAD, UTFKctJointData.create(centre + Vector3(0, 0.15, 0), T))
+	s.set_joint(UTFKctGenericJoint.Id.TORSO, UTFKctJointData.create(centre + Vector3(0, -0.25, 0), T))
+	s.set_joint(UTFKctGenericJoint.Id.HIP_CENTER, UTFKctJointData.create(centre + Vector3(0, -0.45, 0), T))
+	s.set_joint(UTFKctGenericJoint.Id.SHOULDER_LEFT, UTFKctJointData.create(centre + Vector3(-0.18, 0, 0), T))
+	s.set_joint(UTFKctGenericJoint.Id.SHOULDER_RIGHT, UTFKctJointData.create(centre + Vector3(0.18, 0, 0), T))
 	if right != null:
-		s.set_joint(GenericJoint.Id.HAND_RIGHT, JointData.create(centre + (right as Vector3), T))
+		s.set_joint(UTFKctGenericJoint.Id.HAND_RIGHT, UTFKctJointData.create(centre + (right as Vector3), T))
 	if left != null:
-		s.set_joint(GenericJoint.Id.HAND_LEFT, JointData.create(centre + (left as Vector3), T))
+		s.set_joint(UTFKctGenericJoint.Id.HAND_LEFT, UTFKctJointData.create(centre + (left as Vector3), T))
 	return s
 
 
-func _place(s: PlayerInputState, joint: int, offset: Vector3) -> void:
-	s.set_joint(joint, JointData.create(s.shoulder_center() + offset, GenericJoint.Tracking.TRACKED))
+func _place(s: UTFKctPlayerInputState, joint: int, offset: Vector3) -> void:
+	s.set_joint(joint, UTFKctJointData.create(s.shoulder_center() + offset, UTFKctGenericJoint.Tracking.TRACKED))
 
 
 ## One input frame. [param bodies] null drives the real mouse adapter.
@@ -116,16 +116,16 @@ func _step(bodies: Variant, frames: int = 1) -> void:
 
 func _seat(bodies: Array) -> void:
 	_im.call("set_accepting_joins", true)
-	for body: PlayerInputState in bodies:
-		_place(body, GenericJoint.Id.HAND_RIGHT, RAISED)
+	for body: UTFKctPlayerInputState in bodies:
+		_place(body, UTFKctGenericJoint.Id.HAND_RIGHT, RAISED)
 		_step(bodies, 25)
-		_place(body, GenericJoint.Id.HAND_RIGHT, POINTING)
+		_place(body, UTFKctGenericJoint.Id.HAND_RIGHT, POINTING)
 	_im.call("set_accepting_joins", false)
 	_step(bodies, 2)
 
 
-func _roster() -> PlayerRoster:
-	return _im.call("get_roster") as PlayerRoster
+func _roster() -> UTFKctPlayerRoster:
+	return _im.call("get_roster") as UTFKctPlayerRoster
 
 
 func _diagonal() -> float:
@@ -180,7 +180,7 @@ func _hold_state() -> void:
 	}
 	if supervisor != null:
 		supervisor.set("config_path", SCRATCH_CONFIG)
-	_access.call("set_profile", AccessibilityProfile.new())
+	_access.call("set_profile", UTFKctAccessibilityProfile.new())
 	_roster().require_join_gesture = true
 	_im.call("set_join_mode", &"raise_hand")
 
@@ -212,14 +212,14 @@ func _test_head_sits_above_the_reach() -> void:
 	var margin := _roster().join_raise_margin_m
 	for y: float in [1.0, 0.97, 0.93]:
 		_mouse.call("set_normalized_for_test", Vector2(0.5, y))
-		var s: PlayerInputState = _mouse.call("get_player_state")
-		var hand := s.get_joint(GenericJoint.Id.HAND_RIGHT).position.y
-		var head := s.get_joint(GenericJoint.Id.HEAD).position.y
+		var s: UTFKctPlayerInputState = _mouse.call("get_player_state")
+		var hand := s.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT).position.y
+		var head := s.get_joint(UTFKctGenericJoint.Id.HEAD).position.y
 		_expect(hand < head, "pointer at y=%.2f: hand %.2f m stays below the head %.2f m" % [y, hand, head])
 		_expect(hand < head + margin, "and below head + margin %.2f m" % (head + margin))
 	_mouse.call("set_normalized_for_test", Vector2(0.5, 0.5))
-	var idle: PlayerInputState = _mouse.call("get_player_state")
-	var idle_left := idle.get_joint(GenericJoint.Id.HAND_LEFT).position
+	var idle: UTFKctPlayerInputState = _mouse.call("get_player_state")
+	var idle_left := idle.get_joint(UTFKctGenericJoint.Id.HAND_LEFT).position
 	_expect(idle_left.y < idle.shoulder_center().y - 0.2, "the idle left arm hangs while no button is held")
 
 
@@ -330,7 +330,7 @@ func _test_kinect_hands_hide_and_ignore_the_mouse() -> void:
 	_expect(_im.call("is_mouse_ignored"), "the mouse is ignored")
 	_mouse.call("set_normalized_for_test", Vector2(0.05, 0.95))
 	_step([player], 20)
-	var state: PlayerInputState = _im.call("get_player_state")
+	var state: UTFKctPlayerInputState = _im.call("get_player_state")
 	_expect(state.body_id == 21, "the Kinect body feeds the pipeline, not the mouse")
 	var cursor: Vector2 = _im.call("get_hand_cursor", &"right")
 	_expect(cursor.distance_to(Vector2(0.05, 0.95)) > 0.3, "the cursor ignores the pointer (%s)" % cursor)
@@ -396,7 +396,7 @@ func _test_kinect_with_nobody_tracks_nobody() -> void:
 func _test_calibration_does_not_sample_an_idle_mouse() -> void:
 	_begin("calibration does not sample an idle mouse over a connected Kinect")
 	_reset()
-	var scene := load("res://scenes/calibration.tscn") as PackedScene
+	var scene := load("res://addons/utfpr_kinect/ui/calibration.tscn") as PackedScene
 	var screen := scene.instantiate()
 	root.add_child(screen)
 	_im.call("set_test_kinect_available", true)
@@ -450,7 +450,7 @@ func _test_significant_motion_flips_to_mouse() -> void:
 	_expect(not _im.call("is_mouse_ignored"), "and the mouse is read again")
 	_mouse.call("set_normalized_for_test", Vector2(0.3, 0.7))
 	_step([player], 30)
-	var state: PlayerInputState = _im.call("get_player_state")
+	var state: UTFKctPlayerInputState = _im.call("get_player_state")
 	_expect(state.source_id == &"mouse_keyboard", "the mouse body feeds the pipeline")
 	var cursor: Vector2 = _im.call("get_hand_cursor", &"right")
 	_expect(cursor.distance_to(Vector2(0.3, 0.7)) < 0.02, "the cursor follows the pointer (%s)" % cursor)

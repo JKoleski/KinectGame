@@ -28,17 +28,17 @@
 ## keeps reading Kinect bodies and no seat is freed by the hand-off itself.
 ##
 ## This node is the facade. The parts with their own rules live beside it in
-## input/: pointer_holds.gd keeps every pointer's record, claim and hold,
+## addons/utfpr_kinect/core/: pointer_holds.gd keeps every pointer's record, claim and hold,
 ## control_handoff.gd the Kinect/mouse timing, joint_smoother.gd the per-joint
 ## filtering, and multiplayer/multiplayer_settings.gd the saved settings and
 ## command-line flags.
 extends Node
 
-const BridgeSupervisorScript = preload("res://input/bridge_supervisor.gd")
-const PointerHoldsScript = preload("res://input/pointer_holds.gd")
-const ControlHandoffScript = preload("res://input/control_handoff.gd")
-const JointSmootherScript = preload("res://input/joint_smoother.gd")
-const MultiplayerSettings = preload("res://input/multiplayer/multiplayer_settings.gd")
+const BridgeSupervisorScript = preload("res://addons/utfpr_kinect/core/bridge_supervisor.gd")
+const PointerHoldsScript = preload("res://addons/utfpr_kinect/core/pointer_holds.gd")
+const ControlHandoffScript = preload("res://addons/utfpr_kinect/core/control_handoff.gd")
+const JointSmootherScript = preload("res://addons/utfpr_kinect/core/joint_smoother.gd")
+const MultiplayerSettings = preload("res://addons/utfpr_kinect/core/multiplayer/multiplayer_settings.gd")
 
 signal player_detected()
 signal player_lost()
@@ -54,11 +54,11 @@ signal hand_dwell_cancelled(hand: StringName, target_id: StringName)
 ## Multiplayer roster signals, forwarded from [method get_roster]. Prefixed so
 ## they never mix with the single-player player_detected / player_lost above.
 ## They only fire while multiplayer is enabled.
-signal roster_player_joined(slot: PlayerSlot)
-signal roster_player_left(slot: PlayerSlot)
-signal roster_slot_changed(slot: PlayerSlot, old_body_id: int)
-signal roster_player_lost(slot: PlayerSlot)
-signal roster_player_restored(slot: PlayerSlot)
+signal roster_player_joined(slot: UTFKctPlayerSlot)
+signal roster_player_left(slot: UTFKctPlayerSlot)
+signal roster_slot_changed(slot: UTFKctPlayerSlot, old_body_id: int)
+signal roster_player_lost(slot: UTFKctPlayerSlot)
+signal roster_player_restored(slot: UTFKctPlayerSlot)
 signal multiplayer_changed(enabled: bool)
 signal join_mode_changed(mode: StringName)
 signal cursor_mode_changed(mode: StringName)
@@ -103,7 +103,7 @@ const CONTROL_HANDS_GONE_SECONDS: float = ControlHandoffScript.HANDS_GONE_SECOND
 const CONTROL_MOUSE_STILL_SECONDS: float = ControlHandoffScript.MOUSE_STILL_SECONDS
 const CONTROL_MOUSE_TRAVEL_FRACTION: float = ControlHandoffScript.MOUSE_TRAVEL_FRACTION
 const CONTROL_MOUSE_TRAVEL_WINDOW_SECONDS: float = ControlHandoffScript.MOUSE_TRAVEL_WINDOW_SECONDS
-const MOUSE_SOURCE: StringName = InputAdapter.SOURCE_MOUSE
+const MOUSE_SOURCE: StringName = UTFKctInputAdapter.SOURCE_MOUSE
 
 ## Seat pointer ids, by slot index.
 const SLOT_POINTERS: Array[StringName] = [&"p1", &"p2", &"p3", &"p4", &"p5", &"p6"]
@@ -115,9 +115,9 @@ const SLOT_RIGHT_POINTERS: Array[StringName] = [
 ]
 
 
-var _adapters: Array[InputAdapter] = []
-var _active: InputAdapter = null
-var _state: PlayerInputState = PlayerInputState.new()
+var _adapters: Array[UTFKctInputAdapter] = []
+var _active: UTFKctInputAdapter = null
+var _state: UTFKctPlayerInputState = UTFKctPlayerInputState.new()
 var _tracked: bool = false
 
 ## Every pointer's cursor, claim and hold, &"left" and &"right" included.
@@ -128,18 +128,18 @@ var _primary_idle: float = 0.0
 var _cursor_body_id := -1
 var _joints: JointSmootherScript = JointSmootherScript.new()
 
-var _swipe: SwipeDetector
-var _movement: MovementDetector
-var _lean: LeanDetector
+var _swipe: UTFKctSwipeDetector
+var _movement: UTFKctMovementDetector
+var _lean: UTFKctLeanDetector
 var _bridge_supervisor: BridgeSupervisorScript = null
 
 ## Multiplayer is opt-in. The roster always exists so callers can hold a
 ## reference, but it is only fed while [member _multiplayer] is on. The single
 ## _state pipeline above never reads it.
-var _roster: PlayerRoster = PlayerRoster.new(1)
+var _roster: UTFKctPlayerRoster = UTFKctPlayerRoster.new(1)
 var _multiplayer: bool = false
 ## Upper bound asked for; the roster is further capped by the device.
-var _max_players: int = PlayerRoster.HARD_MAX_PLAYERS
+var _max_players: int = UTFKctPlayerRoster.HARD_MAX_PLAYERS
 var _cursor_mode: StringName = DEFAULT_CURSOR_MODE
 ## What get_pointer_ids() returns, rebuilt by _sync_pointers().
 var _pointer_ids: Array[StringName] = [HAND_LEFT, HAND_RIGHT]
@@ -161,7 +161,7 @@ var _test_kinect: bool = false
 var _handoff: ControlHandoffScript = ControlHandoffScript.new()
 ## The always-registered fallback, kept so a mouse override can read it while
 ## the Kinect adapter stays active for the roster.
-var _mouse_adapter: InputAdapter = null
+var _mouse_adapter: UTFKctInputAdapter = null
 ## Bodies the active source (or the test hooks) report this frame. Read once
 ## per frame by the control check and the roster.
 var _frame_bodies: Array = []
@@ -291,7 +291,7 @@ func is_hand_tracked(hand: StringName) -> bool:
 	if state == null:
 		return false
 	var joint := state.get_joint(h.joint)
-	return joint != null and joint.tracking == GenericJoint.Tracking.TRACKED
+	return joint != null and joint.tracking == UTFKctGenericJoint.Tracking.TRACKED
 
 
 ## True while the hand hangs at the player's side (see REST_ENTER_Y).
@@ -335,7 +335,7 @@ func get_hand_cursor(hand: StringName) -> Vector2:
 	return h.smoothed if h != null else Vector2(0.5, 0.5)
 
 
-func get_player_state() -> PlayerInputState:
+func get_player_state() -> UTFKctPlayerInputState:
 	return _state
 
 
@@ -433,21 +433,21 @@ func get_adapter_report() -> Array:
 
 
 func _register_adapters() -> void:
-	for adapter in InputAdapter.create_all():
+	for adapter in UTFKctInputAdapter.create_all():
 		if adapter.initialize():
 			_adapters.append(adapter)
 			if adapter.is_fallback():
 				_mouse_adapter = adapter
 			adapter.device_announced.connect(_on_device_announced)
 			adapter.device_lost.connect(_on_device_lost)
-	_adapters.sort_custom(func(a: InputAdapter, b: InputAdapter) -> bool:
+	_adapters.sort_custom(func(a: UTFKctInputAdapter, b: UTFKctInputAdapter) -> bool:
 		return a.get_priority() > b.get_priority())
 
 
 ## The available adapter with the highest priority wins. A source appearing
 ## mid-session takes over; a source disappearing hands control straight back.
 func _select_adapter() -> void:
-	var best: InputAdapter = null
+	var best: UTFKctInputAdapter = null
 	for adapter in _adapters:
 		if not adapter.is_available():
 			continue
@@ -467,12 +467,12 @@ func _select_adapter() -> void:
 		_roster.reset(_now_ms())
 		_sync_pointers()
 	if _active != null:
-		AccessibilityManager.apply_device_defaults(_active.get_device_info())
+		UTFKctAccessibilityManager.apply_device_defaults(_active.get_device_info())
 		adapter_changed.emit(get_active_source())
 
 
 func _on_device_announced(info: Dictionary) -> void:
-	AccessibilityManager.apply_device_defaults(info)
+	UTFKctAccessibilityManager.apply_device_defaults(info)
 
 
 func _on_device_lost() -> void:
@@ -504,15 +504,15 @@ func _update_tracking() -> void:
 func _filter_joints(delta: float) -> void:
 	if not _tracked or _is_mouse():
 		return
-	_joints.apply(_state, delta, AccessibilityManager.get_smoothing())
+	_joints.apply(_state, delta, UTFKctAccessibilityManager.get_smoothing())
 
 
 ## Each hand is normalized on its own through the calibrated range, and only a
 ## TRACKED sample moves its cursor. An INFERRED or missing hand freezes its own
 ## cursor and leaves the other hand alone.
 func _update_hands(delta: float) -> void:
-	# Keeps AccessibilityManager's calibration view of both hands current.
-	AccessibilityManager.observe_hands(_state)
+	# Keeps UTFKctAccessibilityManager's calibration view of both hands current.
+	UTFKctAccessibilityManager.observe_hands(_state)
 	if not _tracked:
 		return
 	if _state.body_id != _cursor_body_id:
@@ -523,14 +523,14 @@ func _update_hands(delta: float) -> void:
 		_cursor_body_id = _state.body_id
 	var mouse := _is_mouse()
 	# Sensor joints were already filtered in _filter_joints.
-	var strength := AccessibilityManager.get_smoothing() if mouse else 0.0
+	var strength := UTFKctAccessibilityManager.get_smoothing() if mouse else 0.0
 	for id: StringName in get_hand_ids():
 		var h := _holds.get_pointer(id)
-		var point := AccessibilityManager.normalize_joint(_state, h.joint)
+		var point := UTFKctAccessibilityManager.normalize_joint(_state, h.joint)
 		if not is_hand_tracked(id) or point.x < 0.0:
 			h.since_tracked += delta
 			continue
-		h.take_sample(h.filter.update(point, delta, strength, GenericJoint.Tracking.TRACKED), not mouse)
+		h.take_sample(h.filter.update(point, delta, strength, UTFKctGenericJoint.Tracking.TRACKED), not mouse)
 
 
 ## The primary hand moves to the other hand only after it has been unable to
@@ -596,16 +596,16 @@ func _init() -> void:
 
 
 func _build_detectors() -> void:
-	_swipe = SwipeDetector.new()
+	_swipe = UTFKctSwipeDetector.new()
 	_swipe.name = "SwipeDetector"
 	_swipe.swiped.connect(_on_swiped)
 	add_child(_swipe)
 
-	_movement = MovementDetector.new()
+	_movement = UTFKctMovementDetector.new()
 	_movement.name = "MovementDetector"
 	add_child(_movement)
 
-	_lean = LeanDetector.new()
+	_lean = UTFKctLeanDetector.new()
 	_lean.name = "LeanDetector"
 	_lean.lean_changed.connect(_on_lean_changed)
 	add_child(_lean)
@@ -642,7 +642,7 @@ func _on_lean_changed(direction: int) -> void:
 
 ## The roster of player slots. Idle (no players, never updated) unless
 ## multiplayer is enabled.
-func get_roster() -> PlayerRoster:
+func get_roster() -> UTFKctPlayerRoster:
 	return _roster
 
 
@@ -674,7 +674,7 @@ func get_join_mode() -> StringName:
 	return _roster.join_mode
 
 
-## One of [constant PlayerRoster.JOIN_MODES]. Returns false for anything else.
+## One of [constant UTFKctPlayerRoster.JOIN_MODES]. Returns false for anything else.
 func set_join_mode(mode: StringName, persist: bool = false) -> bool:
 	var before := _roster.join_mode
 	if not _roster.set_join_mode(mode):
@@ -687,14 +687,14 @@ func set_join_mode(mode: StringName, persist: bool = false) -> bool:
 
 
 func cycle_join_mode(persist: bool = false) -> StringName:
-	set_join_mode(PlayerRoster.next_join_mode(_roster.join_mode), persist)
+	set_join_mode(UTFKctPlayerRoster.next_join_mode(_roster.join_mode), persist)
 	return _roster.join_mode
 
 
 ## Most players wanted at once, 1..6. The live roster is also capped by how
 ## many bodies the active device tracks.
 func set_max_players(count: int) -> void:
-	_max_players = clampi(count, 1, PlayerRoster.HARD_MAX_PLAYERS)
+	_max_players = clampi(count, 1, UTFKctPlayerRoster.HARD_MAX_PLAYERS)
 	if _multiplayer:
 		_sync_roster_size()
 
@@ -707,7 +707,7 @@ func get_max_players() -> int:
 ## sensor.
 func get_device_max_bodies() -> int:
 	if _test_bodies != null:
-		return PlayerRoster.HARD_MAX_PLAYERS
+		return UTFKctPlayerRoster.HARD_MAX_PLAYERS
 	return _active.get_max_bodies() if _active != null else 1
 
 
@@ -726,11 +726,11 @@ func _sync_roster_size() -> void:
 
 func _connect_roster() -> void:
 	_roster.set_join_mode(DEFAULT_JOIN_MODE)
-	_roster.player_joined.connect(func(slot: PlayerSlot) -> void: roster_player_joined.emit(slot))
-	_roster.player_left.connect(func(slot: PlayerSlot) -> void: roster_player_left.emit(slot))
-	_roster.slot_changed.connect(func(slot: PlayerSlot, old_id: int) -> void: roster_slot_changed.emit(slot, old_id))
-	_roster.player_lost.connect(func(slot: PlayerSlot) -> void: roster_player_lost.emit(slot))
-	_roster.player_restored.connect(func(slot: PlayerSlot) -> void: roster_player_restored.emit(slot))
+	_roster.player_joined.connect(func(slot: UTFKctPlayerSlot) -> void: roster_player_joined.emit(slot))
+	_roster.player_left.connect(func(slot: UTFKctPlayerSlot) -> void: roster_player_left.emit(slot))
+	_roster.slot_changed.connect(func(slot: UTFKctPlayerSlot, old_id: int) -> void: roster_slot_changed.emit(slot, old_id))
+	_roster.player_lost.connect(func(slot: UTFKctPlayerSlot) -> void: roster_player_lost.emit(slot))
+	_roster.player_restored.connect(func(slot: UTFKctPlayerSlot) -> void: roster_player_restored.emit(slot))
 
 
 func _multiplayer_config_path() -> String:
@@ -816,7 +816,7 @@ func is_together_active() -> bool:
 func get_lead_slot() -> int:
 	if not _multiplayer:
 		return -1
-	for slot: PlayerSlot in _roster.get_slots():
+	for slot: UTFKctPlayerSlot in _roster.get_slots():
 		if slot.is_occupied():
 			return slot.index
 	return -1
@@ -843,7 +843,7 @@ func get_pointer_hand(pointer: StringName) -> StringName:
 ## The seat's colour. White for the single-player hands.
 func get_pointer_color(pointer: StringName) -> Color:
 	var slot := get_pointer_slot(pointer)
-	return PlayerSlot.COLORS[slot % PlayerSlot.COLORS.size()] if slot >= 0 else Color.WHITE
+	return UTFKctPlayerSlot.COLORS[slot % UTFKctPlayerSlot.COLORS.size()] if slot >= 0 else Color.WHITE
 
 
 ## "P1".."P6", or "" for the single-player hands.
@@ -896,16 +896,16 @@ func is_lobby_open() -> bool:
 	return _lobby_open
 
 
-## Test hook: an Array of PlayerInputState replaces the adapter's bodies, at
-## most PlayerRoster.HARD_MAX_PLAYERS of them. The first tracked one stands in
+## Test hook: an Array of UTFKctPlayerInputState replaces the adapter's bodies, at
+## most UTFKctPlayerRoster.HARD_MAX_PLAYERS of them. The first tracked one stands in
 ## for the adapter's single body. Null hands input back to the adapter.
 func set_test_bodies(bodies: Variant) -> void:
 	if bodies == null:
 		_test_bodies = null
 		return
-	var list: Array[PlayerInputState] = []
+	var list: Array[UTFKctPlayerInputState] = []
 	for item: Variant in bodies:
-		if item is PlayerInputState and list.size() < PlayerRoster.HARD_MAX_PLAYERS:
+		if item is UTFKctPlayerInputState and list.size() < UTFKctPlayerRoster.HARD_MAX_PLAYERS:
 			list.append(item)
 	_test_bodies = list
 
@@ -973,12 +973,12 @@ func _mouse_override() -> bool:
 ## lose control to the mouse.
 func _kinect_hands_on_screen() -> bool:
 	for body: Variant in _frame_bodies:
-		var state := body as PlayerInputState
+		var state := body as UTFKctPlayerInputState
 		if state == null or not state.player_tracked:
 			continue
-		for joint_id: int in [GenericJoint.Id.HAND_LEFT, GenericJoint.Id.HAND_RIGHT]:
+		for joint_id: int in [UTFKctGenericJoint.Id.HAND_LEFT, UTFKctGenericJoint.Id.HAND_RIGHT]:
 			var joint := state.get_joint(joint_id)
-			if joint != null and joint.tracking == GenericJoint.Tracking.TRACKED:
+			if joint != null and joint.tracking == UTFKctGenericJoint.Tracking.TRACKED:
 				return true
 	return false
 
@@ -1006,7 +1006,7 @@ func _on_control_changed(state: StringName) -> void:
 
 
 ## The body a pointer reads this frame, or null when it has none.
-func _source_state(h: PointerHoldsScript.Pointer) -> PlayerInputState:
+func _source_state(h: PointerHoldsScript.Pointer) -> UTFKctPlayerInputState:
 	if h.slot < 0:
 		return _state if _tracked else null
 	var slot := _roster.get_slot(h.slot)
@@ -1023,33 +1023,33 @@ func _all_states() -> Array:
 
 ## The single pipeline's body with no seat taken: the adapter's own, exactly as
 ## before seats existed.
-func _single_state() -> PlayerInputState:
+func _single_state() -> UTFKctPlayerInputState:
 	if _mouse_override():
 		if _handoff.dormant:
 			# Nobody has touched the mouse: nobody is there.
-			var idle := PlayerInputState.new()
+			var idle := UTFKctPlayerInputState.new()
 			idle.source_id = _mouse_adapter.get_source_id()
 			return idle
 		return _mouse_adapter.get_player_state()
 	if _test_bodies != null:
-		for body: PlayerInputState in _test_bodies:
+		for body: UTFKctPlayerInputState in _test_bodies:
 			if body.player_tracked:
 				return body.duplicate_state()
-		return PlayerInputState.new()
+		return UTFKctPlayerInputState.new()
 	if _active == null:
-		return PlayerInputState.new()
+		return UTFKctPlayerInputState.new()
 	return _active.get_player_state()
 
 
 ## The single pipeline's body in together mode: the lead seat's, untracked
 ## while the lead is lost.
-func _lead_state() -> PlayerInputState:
+func _lead_state() -> UTFKctPlayerInputState:
 	var single := _single_state()
 	var lead := _roster.get_slot(get_lead_slot())
 	if lead == null:
 		return single
 	if not lead.is_active() or lead.state == null or not lead.state.player_tracked:
-		var empty := PlayerInputState.new()
+		var empty := UTFKctPlayerInputState.new()
 		empty.source_id = single.source_id
 		return empty
 	# When the adapter's body is the lead's, use it as is, so that player gets
@@ -1065,7 +1065,7 @@ func _lead_state() -> PlayerInputState:
 func _sync_pointers(force: bool = false) -> void:
 	var wanted: Array[StringName] = []
 	if is_together_active():
-		for slot: PlayerSlot in _roster.get_slots():
+		for slot: UTFKctPlayerSlot in _roster.get_slots():
 			if not slot.is_occupied() or slot.index >= SLOT_POINTERS.size():
 				continue
 			if _cursor_mode == CURSOR_MODE_FOLLOW:
@@ -1116,20 +1116,20 @@ func _update_slot_pointers(delta: float) -> void:
 	_sync_pointers()
 	if not is_together_active():
 		return
-	var profile := AccessibilityManager.get_profile()
-	var strength := AccessibilityManager.get_smoothing()
+	var profile := UTFKctAccessibilityManager.get_profile()
+	var strength := UTFKctAccessibilityManager.get_smoothing()
 	var mouse := _is_mouse()
 	var points: Dictionary = {}
-	for slot: PlayerSlot in _roster.get_slots():
+	for slot: UTFKctPlayerSlot in _roster.get_slots():
 		var state := slot.state
 		if not slot.is_active() or state == null or not state.player_tracked:
 			continue
 		var found: Dictionary = {}
-		for joint: int in [GenericJoint.Id.HAND_LEFT, GenericJoint.Id.HAND_RIGHT]:
-			if mouse and joint == GenericJoint.Id.HAND_LEFT:
+		for joint: int in [UTFKctGenericJoint.Id.HAND_LEFT, UTFKctGenericJoint.Id.HAND_RIGHT]:
+			if mouse and joint == UTFKctGenericJoint.Id.HAND_LEFT:
 				continue
 			var data := state.get_joint(joint)
-			if data == null or data.tracking != GenericJoint.Tracking.TRACKED:
+			if data == null or data.tracking != UTFKctGenericJoint.Tracking.TRACKED:
 				continue
 			var raw := slot.normalize_joint(joint, profile)
 			if raw.x < 0.0:

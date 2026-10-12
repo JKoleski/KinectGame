@@ -1,9 +1,9 @@
 ## Every pointer's cursor record, claimed target and dwell hold.
 ##
 ## A pointer is one cursor: &"left" or &"right" for the single player, or a
-## seat pointer such as &"p1" or &"p2_left" (see InputManager). Each keeps its
-## own filter, resting state, claim and DwellDetector, keyed by a fixed id that
-## is never re-used for another hand. InputManager decides where the cursors
+## seat pointer such as &"p1" or &"p2_left" (see UTFKctInputManager). Each keeps its
+## own filter, resting state, claim and UTFKctDwellDetector, keyed by a fixed id that
+## is never re-used for another hand. UTFKctInputManager decides where the cursors
 ## are; this node only keeps the records and runs the holds.
 ##
 ## A target claims one pointer while that pointer is over it. A target belongs
@@ -18,7 +18,7 @@ signal hand_dwell_progress_changed(hand: StringName, target_id: StringName, prog
 signal hand_dwell_completed(hand: StringName, target_id: StringName)
 signal hand_dwell_cancelled(hand: StringName, target_id: StringName)
 
-const HandMotionFilter = preload("res://input/hand_motion_filter.gd")
+const HandMotionFilter = preload("res://addons/utfpr_kinect/core/hand_motion_filter.gd")
 
 ## Resting-hand guard, in calibrated 0..1 height. A hand whose cursor is below
 ## REST_ENTER_Y hangs at the player's side: its cursor is drawn dim and it can
@@ -39,7 +39,7 @@ class Pointer:
 	var joint: int
 	var smoothed: Vector2 = Vector2(0.5, 0.5)
 	var filter = HandMotionFilter.new()
-	var dwell: DwellDetector
+	var dwell: UTFKctDwellDetector
 	## The claimed target, empty for none.
 	var owner: StringName = &""
 	var resting: bool = false
@@ -89,7 +89,7 @@ class Pointer:
 		filter.reset()
 
 	static func joint_for(hand: StringName) -> int:
-		return GenericJoint.Id.HAND_LEFT if hand == HAND_LEFT else GenericJoint.Id.HAND_RIGHT
+		return UTFKctGenericJoint.Id.HAND_LEFT if hand == HAND_LEFT else UTFKctGenericJoint.Id.HAND_RIGHT
 
 
 ## pointer id -> Pointer
@@ -115,7 +115,7 @@ func add_pointer(id: StringName, side: StringName, slot: int = -1, joined_ms: in
 	var pointer := Pointer.new(id, side)
 	pointer.slot = slot
 	pointer.joined_ms = joined_ms
-	var dwell := DwellDetector.new()
+	var dwell := UTFKctDwellDetector.new()
 	dwell.name = "DwellDetector_%s" % id
 	dwell.dwell_started.connect(func() -> void: hand_dwell_started.emit(id, get_claim(id)))
 	dwell.dwell_progress_changed.connect(func(progress: float) -> void:

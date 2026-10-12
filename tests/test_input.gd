@@ -30,7 +30,7 @@ func _process(_delta: float) -> bool:
 		return true
 	_ran = true
 
-	_access = root.get_node(^"AccessibilityManager")
+	_access = root.get_node(^"UTFKctAccessibilityManager")
 	_save = root.get_node(^"SaveManager")
 
 	print("")
@@ -84,7 +84,7 @@ func _test_normalization_spans() -> void:
 	_begin("a 10 cm range and an 80 cm range both fill 0..1")
 
 	for half_span: float in [0.05, 0.40]:
-		var profile := AccessibilityProfile.new()
+		var profile := UTFKctAccessibilityProfile.new()
 		profile.left_limit = -half_span
 		profile.right_limit = half_span
 		profile.down_limit = -half_span
@@ -115,7 +115,7 @@ func _test_normalization_spans() -> void:
 func _test_normalization_is_device_independent() -> void:
 	_begin("the same pose reads the same from anywhere in the room")
 
-	var profile := AccessibilityProfile.new()
+	var profile := UTFKctAccessibilityProfile.new()
 	profile.left_limit = -0.30
 	profile.right_limit = 0.30
 	_set_profile(profile)
@@ -132,7 +132,7 @@ func _test_normalization_is_device_independent() -> void:
 
 func _test_each_hand_uses_calibrated_reach() -> void:
 	_begin("both tracked hands use the same calibrated play area")
-	var profile := AccessibilityProfile.new()
+	var profile := UTFKctAccessibilityProfile.new()
 	profile.left_limit = -0.40
 	profile.right_limit = 0.40
 	profile.down_limit = -0.30
@@ -140,15 +140,15 @@ func _test_each_hand_uses_calibrated_reach() -> void:
 	_set_profile(profile)
 	var state := _body(Vector3(0.25, -0.20, 0.0))
 	var shoulder := state.shoulder_center()
-	state.set_joint(GenericJoint.Id.HAND_LEFT,
-		JointData.create(shoulder + Vector3(-0.25, 0.20, 0.0), GenericJoint.Tracking.TRACKED))
-	var left: Vector2 = _access.normalize_joint(state, GenericJoint.Id.HAND_LEFT)
-	var right: Vector2 = _access.normalize_joint(state, GenericJoint.Id.HAND_RIGHT)
+	state.set_joint(UTFKctGenericJoint.Id.HAND_LEFT,
+		UTFKctJointData.create(shoulder + Vector3(-0.25, 0.20, 0.0), UTFKctGenericJoint.Tracking.TRACKED))
+	var left: Vector2 = _access.normalize_joint(state, UTFKctGenericJoint.Id.HAND_LEFT)
+	var right: Vector2 = _access.normalize_joint(state, UTFKctGenericJoint.Id.HAND_RIGHT)
 	_expect_near(left.x, 0.1875, "left hand reaches the left zone")
 	_expect_near(left.y, 0.833333, "left hand reaches the upper zone")
 	_expect_near(right.x, 0.8125, "right hand reaches the right zone")
 	_expect_near(right.y, 0.166667, "right hand reaches the lower zone")
-	var missing: Vector2 = _access.normalize_joint(_body(Vector3.ZERO), GenericJoint.Id.HAND_LEFT)
+	var missing: Vector2 = _access.normalize_joint(_body(Vector3.ZERO), UTFKctGenericJoint.Id.HAND_LEFT)
 	_expect(missing.x < 0.0, "an untracked second hand is omitted")
 
 
@@ -231,12 +231,12 @@ func _test_dwell_decays_gradually_on_drift_out() -> void:
 func _test_swipe_fires_once_and_respects_cooldown() -> void:
 	_begin("swipe fires once per gesture and respects its cooldown")
 
-	var profile := AccessibilityProfile.new()
+	var profile := UTFKctAccessibilityProfile.new()
 	profile.swipe_threshold = 0.18
 	profile.swipe_max_duration = 1.2
 	_set_profile(profile)
 
-	var detector: Node = _new_gesture("res://input/gestures/swipe_detector.gd")
+	var detector: Node = _new_gesture("res://addons/utfpr_kinect/core/gestures/swipe_detector.gd")
 	detector.cooldown = 0.6
 
 	var fired: Array[int] = []
@@ -275,13 +275,13 @@ func _test_swipe_scales_with_calibrated_range() -> void:
 	_begin("a small physical swipe counts for a player with a small range")
 
 	for half_span: float in [0.05, 0.40]:
-		var profile := AccessibilityProfile.new()
+		var profile := UTFKctAccessibilityProfile.new()
 		profile.left_limit = -half_span
 		profile.right_limit = half_span
 		profile.swipe_threshold = 0.18
 		_set_profile(profile)
 
-		var detector: Node = _new_gesture("res://input/gestures/swipe_detector.gd")
+		var detector: Node = _new_gesture("res://addons/utfpr_kinect/core/gestures/swipe_detector.gd")
 		detector.cooldown = 0.6
 		var fired := [0]
 		detector.swiped.connect(func(_d: int) -> void: fired[0] += 1)
@@ -318,12 +318,12 @@ func _test_bridge_survives_malformed_input() -> void:
 		"{\"t\":\"something_from_protocol_2\",\"payload\":42}",
 	]
 	for text: String in junk:
-		KinectBridgeAdapter.debug_ingest(text.to_utf8_buffer())
+		UTFKctKinectBridgeAdapter.debug_ingest(text.to_utf8_buffer())
 
 	# Reaching this line at all is the assertion: none of the above threw.
 	_expect(true, "%d malformed or unknown datagrams, no crash" % junk.size())
 
-	var adapter := KinectV2Adapter.new()
+	var adapter := UTFKctKinectV2Adapter.new()
 	adapter.initialize()
 	var state := adapter.get_player_state()
 	_expect(state != null, "still returns a state object")
@@ -336,8 +336,8 @@ func _test_bridge_survives_malformed_input() -> void:
 func _test_bridge_arbitration_and_shared_socket() -> void:
 	_begin("one socket, two device adapters, one winner")
 
-	var v1 := KinectV1Adapter.new()
-	var v2 := KinectV2Adapter.new()
+	var v1 := UTFKctKinectV1Adapter.new()
+	var v2 := UTFKctKinectV2Adapter.new()
 	var v1_ready := v1.initialize()
 	var v2_ready := v2.initialize()
 	_expect(v1_ready and v2_ready, "both adapters initialized over the same socket")
@@ -346,7 +346,7 @@ func _test_bridge_arbitration_and_shared_socket() -> void:
 		"the receiver reports %d users" % int(v1.get_diagnostics()["adapters_sharing_socket"])
 	)
 
-	KinectBridgeAdapter.debug_ingest(_hello("kinect_v2").to_utf8_buffer())
+	UTFKctKinectBridgeAdapter.debug_ingest(_hello("kinect_v2").to_utf8_buffer())
 	_expect(v2.is_available() and not v1.is_available(), "only the announced generation is available")
 	_expect(
 		int(v2.get_device_info().get("depth", [0, 0])[0]) == 512,
@@ -357,18 +357,18 @@ func _test_bridge_arbitration_and_shared_socket() -> void:
 		"and carries the compensation this generation declares"
 	)
 
-	KinectBridgeAdapter.debug_ingest(_body_at_time(1, 0.33).to_utf8_buffer())
+	UTFKctKinectBridgeAdapter.debug_ingest(_body_at_time(1, 0.33).to_utf8_buffer())
 	var state := v2.get_player_state()
 	_expect(state.player_tracked, "a full body reads as tracked")
 	_expect(state.joints.size() == 11, "all eleven joints arrived, got %d" % state.joints.size())
 	_expect(state.source_id == &"kinect_v2", "the state names its source")
 
 	# The other generation announcing itself takes over.
-	KinectBridgeAdapter.debug_ingest(_hello("kinect_v1").to_utf8_buffer())
+	UTFKctKinectBridgeAdapter.debug_ingest(_hello("kinect_v1").to_utf8_buffer())
 	_expect(v1.is_available() and not v2.is_available(), "a different source takes over cleanly")
 
 	# A clean shutdown drops straight back rather than waiting out the timeout.
-	KinectBridgeAdapter.debug_ingest("{\"t\":\"bye\",\"dev\":\"kinect_v1\"}".to_utf8_buffer())
+	UTFKctKinectBridgeAdapter.debug_ingest("{\"t\":\"bye\",\"dev\":\"kinect_v1\"}".to_utf8_buffer())
 	_expect(not v1.is_available() and not v2.is_available(), "goodbye releases both at once")
 
 	v1.shutdown()
@@ -380,21 +380,21 @@ func _test_bridge_arbitration_and_shared_socket() -> void:
 ## stay on the mouse, without an error.
 func _test_bridge_unknown_device_drives_nothing() -> void:
 	_begin("a bridge announcing an unknown device drives nothing")
-	var v1 := KinectV1Adapter.new()
-	var v2 := KinectV2Adapter.new()
+	var v1 := UTFKctKinectV1Adapter.new()
+	var v2 := UTFKctKinectV2Adapter.new()
 	v1.initialize()
 	v2.initialize()
-	var before := int(KinectBridgeAdapter.get_receiver_stats()["packets"])
-	KinectBridgeAdapter.debug_ingest(_hello("sim").to_utf8_buffer())
-	KinectBridgeAdapter.debug_ingest(_body_at_time(1, 0.33).to_utf8_buffer())
-	_expect(int(KinectBridgeAdapter.get_receiver_stats()["packets"]) == before + 2,
+	var before := int(UTFKctKinectBridgeAdapter.get_receiver_stats()["packets"])
+	UTFKctKinectBridgeAdapter.debug_ingest(_hello("sim").to_utf8_buffer())
+	UTFKctKinectBridgeAdapter.debug_ingest(_body_at_time(1, 0.33).to_utf8_buffer())
+	_expect(int(UTFKctKinectBridgeAdapter.get_receiver_stats()["packets"]) == before + 2,
 		"both datagrams were read")
 	_expect(not v1.is_available() and not v2.is_available(), "neither Kinect adapter claims it")
 	_expect(not v2.get_player_state().player_tracked, "its body reaches no player state")
-	var im := root.get_node(^"InputManager")
+	var im := root.get_node(^"UTFKctInputManager")
 	im.call("_select_adapter")
-	_expect(im.get_active_source() == InputAdapter.SOURCE_MOUSE, "input stays on the mouse")
-	KinectBridgeAdapter.debug_ingest("{\"t\":\"bye\",\"dev\":\"sim\"}".to_utf8_buffer())
+	_expect(im.get_active_source() == UTFKctInputAdapter.SOURCE_MOUSE, "input stays on the mouse")
+	UTFKctKinectBridgeAdapter.debug_ingest("{\"t\":\"bye\",\"dev\":\"sim\"}".to_utf8_buffer())
 	v1.shutdown()
 	v2.shutdown()
 
@@ -402,75 +402,75 @@ func _test_bridge_unknown_device_drives_nothing() -> void:
 func _test_bridge_drops_out_of_order_packets() -> void:
 	_begin("out of order datagrams are dropped by timestamp")
 
-	var adapter := KinectV2Adapter.new()
+	var adapter := UTFKctKinectV2Adapter.new()
 	adapter.initialize()
-	KinectBridgeAdapter.debug_ingest(_hello("kinect_v2").to_utf8_buffer())
+	UTFKctKinectBridgeAdapter.debug_ingest(_hello("kinect_v2").to_utf8_buffer())
 
-	KinectBridgeAdapter.debug_ingest(_body_at_time(5000, 0.30).to_utf8_buffer())
+	UTFKctKinectBridgeAdapter.debug_ingest(_body_at_time(5000, 0.30).to_utf8_buffer())
 	var fresh := adapter.get_player_state()
-	var hand := fresh.get_joint(GenericJoint.Id.HAND_RIGHT)
+	var hand := fresh.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT)
 	_expect(hand != null and is_equal_approx(hand.position.x, 0.30), "the newest packet is used")
 
-	KinectBridgeAdapter.debug_ingest(_body_at_time(4900, 0.90).to_utf8_buffer())
+	UTFKctKinectBridgeAdapter.debug_ingest(_body_at_time(4900, 0.90).to_utf8_buffer())
 	var after := adapter.get_player_state()
-	var hand_after := after.get_joint(GenericJoint.Id.HAND_RIGHT)
+	var hand_after := after.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT)
 	_expect(
 		hand_after != null and is_equal_approx(hand_after.position.x, 0.30),
 		"a late arrival does not rewind the hand"
 	)
 
-	KinectBridgeAdapter.debug_ingest(_body_at_time(5100, 0.45).to_utf8_buffer())
-	var newer := PlayerInputState.new()
-	KinectBridgeAdapter._receiver().fill_state(newer, KinectBridgeAdapter._receiver().body_ms + 33)
-	var hand_newer := newer.get_joint(GenericJoint.Id.HAND_RIGHT)
+	UTFKctKinectBridgeAdapter.debug_ingest(_body_at_time(5100, 0.45).to_utf8_buffer())
+	var newer := UTFKctPlayerInputState.new()
+	UTFKctKinectBridgeAdapter._receiver().fill_state(newer, UTFKctKinectBridgeAdapter._receiver().body_ms + 33)
+	var hand_newer := newer.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT)
 	_expect(
 		hand_newer != null and is_equal_approx(hand_newer.position.x, 0.45),
 		"a newer packet still gets through"
 	)
 
-	KinectBridgeAdapter.debug_ingest("{\"t\":\"bye\",\"dev\":\"kinect_v2\"}".to_utf8_buffer())
+	UTFKctKinectBridgeAdapter.debug_ingest("{\"t\":\"bye\",\"dev\":\"kinect_v2\"}".to_utf8_buffer())
 	adapter.shutdown()
 
 
 func _test_bridge_interpolation_and_tracking_confidence() -> void:
 	_begin("bridge interpolates only reliable consecutive body samples")
-	var receiver := KinectBridgeAdapter.SharedReceiver.new()
+	var receiver := UTFKctKinectBridgeAdapter.SharedReceiver.new()
 	receiver.ingest(_hello("kinect_v2").to_utf8_buffer())
 	receiver.ingest(_body_at_time(1000, 0.2).to_utf8_buffer())
 	receiver.ingest(_body_at_time(1033, 0.6).to_utf8_buffer())
-	var start := PlayerInputState.new()
-	var middle := PlayerInputState.new()
-	var end := PlayerInputState.new()
+	var start := UTFKctPlayerInputState.new()
+	var middle := UTFKctPlayerInputState.new()
+	var end := UTFKctPlayerInputState.new()
 	receiver.fill_state(start, receiver.body_ms)
 	receiver.fill_state(middle, receiver.body_ms + 16)
 	receiver.fill_state(end, receiver.body_ms + 100)
-	_expect_near(start.get_joint(GenericJoint.Id.HAND_RIGHT).position.x, 0.2, "starts at previous sample")
-	_expect(absf(middle.get_joint(GenericJoint.Id.HAND_RIGHT).position.x - 0.394) < 0.005, "fills the 30 Hz interval")
-	_expect_near(end.get_joint(GenericJoint.Id.HAND_RIGHT).position.x, 0.6, "holds newest sample without extrapolating")
-	var early := KinectBridgeAdapter.SharedReceiver.new()
+	_expect_near(start.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT).position.x, 0.2, "starts at previous sample")
+	_expect(absf(middle.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT).position.x - 0.394) < 0.005, "fills the 30 Hz interval")
+	_expect_near(end.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT).position.x, 0.6, "holds newest sample without extrapolating")
+	var early := UTFKctKinectBridgeAdapter.SharedReceiver.new()
 	early.ingest(_hello("kinect_v2").to_utf8_buffer())
 	early.ingest(_body_at_time(1000, 0.2).to_utf8_buffer())
 	early.ingest(_body_at_time(1033, 0.6).to_utf8_buffer())
 	early.body_ms -= 16
-	var before_early := PlayerInputState.new()
+	var before_early := UTFKctPlayerInputState.new()
 	early.fill_state(before_early)
 	early.ingest(_body_at_time(1050, 1.0).to_utf8_buffer())
-	var after_early := PlayerInputState.new()
+	var after_early := UTFKctPlayerInputState.new()
 	early.fill_state(after_early, early.body_ms)
-	_expect(absf(before_early.get_joint(GenericJoint.Id.HAND_RIGHT).position.x - after_early.get_joint(GenericJoint.Id.HAND_RIGHT).position.x) < 0.02, "early packet does not jump the rendered hand (%.3f -> %.3f)" % [before_early.get_joint(GenericJoint.Id.HAND_RIGHT).position.x, after_early.get_joint(GenericJoint.Id.HAND_RIGHT).position.x])
+	_expect(absf(before_early.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT).position.x - after_early.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT).position.x) < 0.02, "early packet does not jump the rendered hand (%.3f -> %.3f)" % [before_early.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT).position.x, after_early.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT).position.x])
 	var inferred: Dictionary = JSON.parse_string(_body_at_time(1066, 1.6))
 	inferred["j"]["hand_right"][3] = 1
 	inferred["j"]["wrist_right"][3] = 0
 	receiver.ingest(JSON.stringify(inferred).to_utf8_buffer())
-	var confidence := PlayerInputState.new()
+	var confidence := UTFKctPlayerInputState.new()
 	receiver.fill_state(confidence, receiver.body_ms + 33)
-	_expect_near(confidence.get_joint(GenericJoint.Id.HAND_RIGHT).position.x, 0.8, "inferred hand movement is downweighted")
-	_expect(confidence.get_joint(GenericJoint.Id.HAND_RIGHT).tracking == 1, "inferred status remains visible to consumers")
-	_expect(confidence.get_joint(GenericJoint.Id.WRIST_RIGHT) == null, "not tracked joints are omitted")
+	_expect_near(confidence.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT).position.x, 0.8, "inferred hand movement is downweighted")
+	_expect(confidence.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT).tracking == 1, "inferred status remains visible to consumers")
+	_expect(confidence.get_joint(UTFKctGenericJoint.Id.WRIST_RIGHT) == null, "not tracked joints are omitted")
 	receiver.ingest(_body_at_time(1200, 0.9).to_utf8_buffer())
-	var gap := PlayerInputState.new()
+	var gap := UTFKctPlayerInputState.new()
 	receiver.fill_state(gap, receiver.body_ms)
-	_expect_near(gap.get_joint(GenericJoint.Id.HAND_RIGHT).position.x, 0.9, "long sensor gaps do not interpolate")
+	_expect_near(gap.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT).position.x, 0.9, "long sensor gaps do not interpolate")
 	receiver.ingest(_body_at_time(10, 4.0).to_utf8_buffer())
 	_expect(receiver.last_ts == 1200, "large backward packets cannot reset the clock")
 	receiver.ingest("{\"t\":\"bye\",\"dev\":\"kinect_v2\"}".to_utf8_buffer())
@@ -482,7 +482,7 @@ func _test_bridge_interpolation_and_tracking_confidence() -> void:
 func _test_bridge_silhouette_lifecycle() -> void:
 	_begin("v2 depth silhouette follows the tracked body and expires safely")
 	# Use a private receiver so this packet test does not need a second UDP port.
-	var receiver := KinectBridgeAdapter.SharedReceiver.new()
+	var receiver := UTFKctKinectBridgeAdapter.SharedReceiver.new()
 	receiver.ingest(_hello("kinect_v2").to_utf8_buffer())
 	receiver.ingest(_body_at_time(1000, 0.3).to_utf8_buffer())
 	var bits := PackedByteArray()
@@ -544,7 +544,7 @@ func _test_bridge_silhouette_lifecycle() -> void:
 
 func _test_bridge_silhouette_v1() -> void:
 	_begin("v1 depth player-index masks are accepted like v2 masks")
-	var receiver := KinectBridgeAdapter.SharedReceiver.new()
+	var receiver := UTFKctKinectBridgeAdapter.SharedReceiver.new()
 	receiver.ingest(_hello("kinect_v1").to_utf8_buffer())
 	receiver.ingest(_body_at_time(1000, 0.3).to_utf8_buffer())
 	var bits := PackedByteArray()
@@ -559,7 +559,7 @@ func _test_bridge_silhouette_v1() -> void:
 func _test_fallback_adapter_produces_real_joints() -> void:
 	_begin("the no-sensor fallback synthesises a whole body")
 
-	var adapter := MouseKeyboardAdapter.new()
+	var adapter := UTFKctMouseKeyboardAdapter.new()
 	adapter.initialize()
 	_expect(adapter.is_available(), "always available")
 	_expect(adapter.get_priority() == 0, "lowest priority, so any sensor wins")
@@ -575,7 +575,7 @@ func _test_fallback_adapter_produces_real_joints() -> void:
 
 	# The synthetic body goes through normalization untouched, which is what
 	# makes the mouse path identical to the sensor path.
-	_set_profile(AccessibilityProfile.new())
+	_set_profile(UTFKctAccessibilityProfile.new())
 	var cursor := _normalize(state)
 	_expect_near(cursor.x, 0.75, "pointer x survives the round trip through metres")
 	_expect_near(cursor.y, 0.25, "pointer y survives the round trip through metres")
@@ -649,11 +649,11 @@ func _test_save_manager_recovers_from_wrong_types() -> void:
 func _test_save_manager_keeps_look_settings() -> void:
 	_begin("the trail style and background are saved, and old saves get defaults")
 
-	var fresh := AccessibilityProfile.new()
+	var fresh := UTFKctAccessibilityProfile.new()
 	_expect(fresh.trail_style == 0, "a new profile starts with the blue trail")
 	_expect(fresh.background_style == 0, "a new profile starts on the dark background")
 
-	var chosen := AccessibilityProfile.new()
+	var chosen := UTFKctAccessibilityProfile.new()
 	chosen.trail_style = 3
 	chosen.background_style = 2
 	_save.save_profile(chosen)
@@ -683,7 +683,7 @@ func _test_save_manager_keeps_look_settings() -> void:
 ## the device default over it.
 func _test_chosen_smoothing_survives_a_restart() -> void:
 	_begin("a chosen smoothing survives a restart and a device default")
-	var previous_session: Node = load("res://autoload/accessibility_manager.gd").new()
+	var previous_session: Node = load("res://addons/utfpr_kinect/core/accessibility_manager.gd").new()
 	previous_session.set_player_smoothing(0.6)
 	_save.save_profile(previous_session.get_profile())
 	previous_session.free()
@@ -691,10 +691,10 @@ func _test_chosen_smoothing_survives_a_restart() -> void:
 	_set_profile(_load_profile())
 	_access.apply_device_defaults({"smoothing_default": 0.2})
 	_expect_near(_access.get_profile().input_smoothing, 0.6, "the device default leaves the choice alone")
-	_set_profile(AccessibilityProfile.new())
+	_set_profile(UTFKctAccessibilityProfile.new())
 	_access.apply_device_defaults({"smoothing_default": 0.2})
 	_expect_near(_access.get_profile().input_smoothing, 0.2, "an unchosen smoothing takes the device default")
-	_set_profile(AccessibilityProfile.new())
+	_set_profile(UTFKctAccessibilityProfile.new())
 
 
 # --- Calibration -------------------------------------------------------------
@@ -732,7 +732,7 @@ func _test_calibration_capture_and_minimum_span() -> void:
 ## recorded as their left reach just because it was seen better.
 func _test_calibration_reads_the_named_hand() -> void:
 	_begin("Calibration reads the LEFT hand for left, the RIGHT hand for right")
-	_set_profile(AccessibilityProfile.new())
+	_set_profile(UTFKctAccessibilityProfile.new())
 	_access.begin_calibration(0)
 	# The right hand is further left than the left hand (arms crossed). The
 	# left edge must still come from the left hand.
@@ -743,11 +743,11 @@ func _test_calibration_reads_the_named_hand() -> void:
 	# The left hand wanders far left as INFERRED while the right hand reaches
 	# right: the inferred sample must not change anything.
 	var state := _two_hands(Vector3(-0.9, 0.0, -0.3), Vector3(0.27, 0.0, -0.3))
-	state.get_joint(GenericJoint.Id.HAND_LEFT).tracking = GenericJoint.Tracking.INFERRED
+	state.get_joint(UTFKctGenericJoint.Id.HAND_LEFT).tracking = UTFKctGenericJoint.Tracking.INFERRED
 	_normalize(state)
 	_expect(_access.record_calibration_extreme(0, 1), "the right edge records")
 	_access.finish_calibration()
-	var profile: AccessibilityProfile = _access.get_profile()
+	var profile: UTFKctAccessibilityProfile = _access.get_profile()
 	_expect_near(profile.left_limit, -0.21, "left edge is the left hand's reach")
 	_expect_near(profile.right_limit, 0.27, "right edge is the right hand's reach")
 
@@ -774,28 +774,28 @@ func _test_calibration_reads_the_named_hand() -> void:
 	_expect(_access.record_calibration_extreme(0, -1), "a player with one arm can still set the left edge")
 	_expect_near(float(_access.get_captured_extremes()["0:-1"]), -0.18, "from the hand they have")
 	_access.cancel_calibration()
-	_set_profile(AccessibilityProfile.new())
+	_set_profile(UTFKctAccessibilityProfile.new())
 
 
 ## Each hand reports its own tracking. A body counts as tracked with only an
 ## inferred hand, but that hand cannot drive a hold.
 func _test_cursor_hand_tracking() -> void:
 	_begin("Each hand reports its own tracking")
-	var im := root.get_node(^"InputManager")
+	var im := root.get_node(^"UTFKctInputManager")
 	var saved := _hold_input_manager(im)
-	_set_profile(AccessibilityProfile.new())
+	_set_profile(UTFKctAccessibilityProfile.new())
 	var state := _body(Vector3(0.2, 0.0, -0.3))
 	_drive(im, state, 1, 0.05)
 	_expect(im.is_hand_tracked(&"right"), "a tracked right hand is tracked")
 	_expect(not im.is_hand_tracked(&"left"), "a missing left hand is not")
 	_expect(im.is_any_hand_tracked(), "one hand is enough to count as found")
 	_expect(im.get("_primary") == &"right", "the primary hand, which feeds the swipe detector, is the right")
-	state.get_joint(GenericJoint.Id.HAND_RIGHT).tracking = GenericJoint.Tracking.INFERRED
+	state.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT).tracking = UTFKctGenericJoint.Tracking.INFERRED
 	_expect(im.is_player_tracked(), "the body still counts as tracked")
 	_expect(not im.is_hand_pointing(&"right"), "an inferred hand cannot hold")
 	_expect(not im.is_any_hand_tracked(), "no hand is found")
-	state.set_joint(GenericJoint.Id.HAND_LEFT,
-		JointData.create(state.shoulder_center() + Vector3(-0.2, 0.0, -0.3), GenericJoint.Tracking.TRACKED))
+	state.set_joint(UTFKctGenericJoint.Id.HAND_LEFT,
+		UTFKctJointData.create(state.shoulder_center() + Vector3(-0.2, 0.0, -0.3), UTFKctGenericJoint.Tracking.TRACKED))
 	_drive(im, state, 1, 0.05)
 	_expect(im.is_hand_pointing(&"left"), "the left hand points on its own")
 	_expect(im.get("_primary") == &"right", "the primary does not jump on one frame")
@@ -812,27 +812,27 @@ func _test_cursor_hand_tracking() -> void:
 ## cursor does not move, and neither cursor changes identity.
 func _test_flicker_on_one_hand_leaves_the_other_alone() -> void:
 	_begin("An INFERRED/TRACKED flicker on one hand leaves the other alone")
-	var im := root.get_node(^"InputManager")
+	var im := root.get_node(^"UTFKctInputManager")
 	var saved := _hold_input_manager(im)
-	_set_profile(AccessibilityProfile.new())
+	_set_profile(UTFKctAccessibilityProfile.new())
 	var state := _two_hands(Vector3(-0.2, 0.05, -0.3), Vector3(0.2, 0.0, -0.3))
 	_drive(im, state, 10, 0.033)
 	var left_start: Vector2 = im.get_hand_cursor(&"left")
 	var right_start: Vector2 = im.get_hand_cursor(&"right")
 	_expect(left_start.x < 0.5 and right_start.x > 0.5, "left cursor on the left, right on the right")
 	var changes: Array = []
-	var right_joint := state.get_joint(GenericJoint.Id.HAND_RIGHT)
+	var right_joint := state.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT)
 	var right_home := right_joint.position
 	var frozen_ok := true
 	var left_steady := true
 	for i in 40:
 		var inferred := i % 2 == 0
 		if inferred:
-			right_joint.tracking = GenericJoint.Tracking.INFERRED
+			right_joint.tracking = UTFKctGenericJoint.Tracking.INFERRED
 			# A Kinect guess can throw a lost hand across the body.
 			right_joint.position = right_home + Vector3(-0.6, 0.1, 0.0)
 		else:
-			right_joint.tracking = GenericJoint.Tracking.TRACKED
+			right_joint.tracking = UTFKctGenericJoint.Tracking.TRACKED
 			right_joint.position = right_home
 		var before: Vector2 = im.get_hand_cursor(&"right")
 		_drive(im, state, 1, 0.033)
@@ -855,9 +855,9 @@ func _test_flicker_on_one_hand_leaves_the_other_alone() -> void:
 ## and cannot charge a hold, while the raised hand works normally.
 func _test_resting_hand_is_ignored() -> void:
 	_begin("A resting hand cannot point or charge a hold")
-	var im := root.get_node(^"InputManager")
+	var im := root.get_node(^"UTFKctInputManager")
 	var saved := _hold_input_manager(im)
-	_set_profile(AccessibilityProfile.new())
+	_set_profile(UTFKctAccessibilityProfile.new())
 	# Default reach: down -0.30, up 0.25, so -0.45 is below the bottom edge.
 	var state := _two_hands(Vector3(-0.2, -0.45, -0.1), Vector3(0.2, 0.0, -0.3))
 	_drive(im, state, 5, 0.033)
@@ -873,9 +873,9 @@ func _test_resting_hand_is_ignored() -> void:
 	_expect(im.get_hand_dwell_progress(&"left") == 0.0, "a resting hand never charges")
 	im.set_hand_owner(&"left", &"")
 	# Hysteresis: between the enter and exit lines the hand stays resting.
-	var left := state.get_joint(GenericJoint.Id.HAND_LEFT)
+	var left := state.get_joint(UTFKctGenericJoint.Id.HAND_LEFT)
 	var shoulders := state.shoulder_center()
-	var profile: AccessibilityProfile = _access.get_profile()
+	var profile: UTFKctAccessibilityProfile = _access.get_profile()
 	var span := profile.up_limit - profile.down_limit
 	var between: float = profile.down_limit + span * (im.REST_ENTER_Y + im.REST_EXIT_Y) * 0.5
 	left.position = shoulders + Vector3(-0.2, between, -0.3)
@@ -892,7 +892,7 @@ func _test_resting_hand_is_ignored() -> void:
 ## tile's charge bar freezes part-full.
 func _test_losing_the_player_cancels_a_hold() -> void:
 	_begin("Losing the player cancels a hold out loud")
-	var im := root.get_node(^"InputManager")
+	var im := root.get_node(^"UTFKctInputManager")
 	var saved := _hold_input_manager(im)
 	var state := _body(Vector3(0.2, 0.0, -0.3))
 	_drive(im, state, 1, 0.05)
@@ -917,9 +917,9 @@ func _test_losing_the_player_cancels_a_hold() -> void:
 ## dropped, so the newcomer cannot finish a hold they never started.
 func _test_a_new_body_does_not_inherit_a_hold() -> void:
 	_begin("A new body does not inherit the previous player's hold")
-	var im := root.get_node(^"InputManager")
+	var im := root.get_node(^"UTFKctInputManager")
 	var saved := _hold_input_manager(im)
-	_set_profile(AccessibilityProfile.new())
+	_set_profile(UTFKctAccessibilityProfile.new())
 	var first := _two_hands(Vector3(-0.2, 0.0, -0.3), Vector3(0.2, 0.0, -0.3))
 	first.body_id = 1
 	_drive(im, first, 2, 0.05)
@@ -962,8 +962,8 @@ func _restore_input_manager(im: Node, saved: Dictionary) -> void:
 	im.call("_reset_hands")
 
 
-## Runs InputManager's per-frame hand pipeline on a hand-made state.
-func _drive(im: Node, state: PlayerInputState, frames: int, delta: float) -> void:
+## Runs UTFKctInputManager's per-frame hand pipeline on a hand-made state.
+func _drive(im: Node, state: UTFKctPlayerInputState, frames: int, delta: float) -> void:
 	im.set("_state", state)
 	for i in frames:
 		im.call("_update_tracking")
@@ -972,7 +972,7 @@ func _drive(im: Node, state: PlayerInputState, frames: int, delta: float) -> voi
 
 
 func _capture_span(left_metres: float, right_metres: float) -> Vector2:
-	_set_profile(AccessibilityProfile.new())
+	_set_profile(UTFKctAccessibilityProfile.new())
 	_access.begin_calibration(0)
 
 	# The left edge is read from the left hand and the right edge from the
@@ -984,32 +984,32 @@ func _capture_span(left_metres: float, right_metres: float) -> Vector2:
 	_access.record_calibration_extreme(0, 1)
 
 	_access.finish_calibration()
-	var profile: AccessibilityProfile = _access.get_profile()
+	var profile: UTFKctAccessibilityProfile = _access.get_profile()
 	return Vector2(profile.left_limit, profile.right_limit)
 
 
 # --- Typed accessors for the autoloads ---------------------------------------
 
 
-func _set_profile(profile: AccessibilityProfile) -> void:
+func _set_profile(profile: UTFKctAccessibilityProfile) -> void:
 	_access.set_profile(profile)
 
 
-## Records both hands for calibration, as InputManager does every frame, and
+## Records both hands for calibration, as UTFKctInputManager does every frame, and
 ## returns the right hand's 0..1 point, or the left's when the right is absent.
-func _normalize(state: PlayerInputState) -> Vector2:
+func _normalize(state: UTFKctPlayerInputState) -> Vector2:
 	_access.observe_hands(state)
-	var point: Vector2 = _access.normalize_joint(state, GenericJoint.Id.HAND_RIGHT)
+	var point: Vector2 = _access.normalize_joint(state, UTFKctGenericJoint.Id.HAND_RIGHT)
 	if point.x >= 0.0:
 		return point
-	return _access.normalize_joint(state, GenericJoint.Id.HAND_LEFT)
+	return _access.normalize_joint(state, UTFKctGenericJoint.Id.HAND_LEFT)
 
 
 func _swipe_threshold() -> float:
 	return _access.get_swipe_threshold()
 
 
-func _load_profile() -> AccessibilityProfile:
+func _load_profile() -> UTFKctAccessibilityProfile:
 	return _save.load_profile()
 
 
@@ -1022,37 +1022,37 @@ func _has_profile() -> bool:
 
 ## A plausible upper body with the acting hand at [param hand_offset] metres
 ## from the shoulder centre.
-func _body(hand_offset: Vector3) -> PlayerInputState:
+func _body(hand_offset: Vector3) -> UTFKctPlayerInputState:
 	return _body_at(hand_offset, Vector3(0.0, 0.45, 2.10))
 
 
-func _body_at(hand_offset: Vector3, shoulder_centre: Vector3) -> PlayerInputState:
-	var state := PlayerInputState.new()
+func _body_at(hand_offset: Vector3, shoulder_centre: Vector3) -> UTFKctPlayerInputState:
+	var state := UTFKctPlayerInputState.new()
 	state.player_tracked = true
 	state.source_id = &"test"
-	var tracked := GenericJoint.Tracking.TRACKED
-	state.set_joint(GenericJoint.Id.SHOULDER_LEFT,
-		JointData.create(shoulder_centre + Vector3(-0.19, 0.0, 0.0), tracked))
-	state.set_joint(GenericJoint.Id.SHOULDER_RIGHT,
-		JointData.create(shoulder_centre + Vector3(0.19, 0.0, 0.0), tracked))
-	state.set_joint(GenericJoint.Id.TORSO,
-		JointData.create(shoulder_centre + Vector3(0.0, -0.27, 0.0), tracked))
-	state.set_joint(GenericJoint.Id.HEAD,
-		JointData.create(shoulder_centre + Vector3(0.0, 0.16, 0.0), tracked))
-	state.set_joint(GenericJoint.Id.HAND_RIGHT,
-		JointData.create(shoulder_centre + hand_offset, tracked))
+	var tracked := UTFKctGenericJoint.Tracking.TRACKED
+	state.set_joint(UTFKctGenericJoint.Id.SHOULDER_LEFT,
+		UTFKctJointData.create(shoulder_centre + Vector3(-0.19, 0.0, 0.0), tracked))
+	state.set_joint(UTFKctGenericJoint.Id.SHOULDER_RIGHT,
+		UTFKctJointData.create(shoulder_centre + Vector3(0.19, 0.0, 0.0), tracked))
+	state.set_joint(UTFKctGenericJoint.Id.TORSO,
+		UTFKctJointData.create(shoulder_centre + Vector3(0.0, -0.27, 0.0), tracked))
+	state.set_joint(UTFKctGenericJoint.Id.HEAD,
+		UTFKctJointData.create(shoulder_centre + Vector3(0.0, 0.16, 0.0), tracked))
+	state.set_joint(UTFKctGenericJoint.Id.HAND_RIGHT,
+		UTFKctJointData.create(shoulder_centre + hand_offset, tracked))
 	return state
 
 
 ## A body with both hands raised, each at its own offset from the shoulders.
-func _two_hands(left_offset: Vector3, right_offset: Vector3) -> PlayerInputState:
+func _two_hands(left_offset: Vector3, right_offset: Vector3) -> UTFKctPlayerInputState:
 	var state := _body(right_offset)
-	state.set_joint(GenericJoint.Id.HAND_LEFT,
-		JointData.create(state.shoulder_center() + left_offset, GenericJoint.Tracking.TRACKED))
+	state.set_joint(UTFKctGenericJoint.Id.HAND_LEFT,
+		UTFKctJointData.create(state.shoulder_center() + left_offset, UTFKctGenericJoint.Tracking.TRACKED))
 	return state
 
 
-## Gesture scripts reach AccessibilityManager by name, and that name only exists
+## Gesture scripts reach UTFKctAccessibilityManager by name, and that name only exists
 ## once the autoloads are registered, which happens after this file is compiled.
 ## Loading them here instead of naming them at the top keeps that ordering right.
 func _new_gesture(path: String) -> Node:
@@ -1063,10 +1063,10 @@ func _new_gesture(path: String) -> Node:
 
 
 func _make_dwell(duration: float) -> Node:
-	var profile := AccessibilityProfile.new()
+	var profile := UTFKctAccessibilityProfile.new()
 	profile.dwell_duration = duration
 	_set_profile(profile)
-	return _new_gesture("res://input/gestures/dwell_detector.gd")
+	return _new_gesture("res://addons/utfpr_kinect/core/gestures/dwell_detector.gd")
 
 
 func _hello(device: String) -> String:

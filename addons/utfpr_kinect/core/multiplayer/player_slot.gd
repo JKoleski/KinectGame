@@ -2,11 +2,11 @@
 ##
 ## A slot keeps its index, colour and label for as long as the player holds it,
 ## even when the sensor loses the body for a moment or hands out a new body id.
-## [PlayerRoster] is the only writer of the binding fields. Gameplay reads them.
+## [UTFKctPlayerRoster] is the only writer of the binding fields. Gameplay reads them.
 ##
 ## Nothing in here touches the live bridge or any autoload, so a slot can be
 ## built and driven entirely from test data.
-class_name PlayerSlot
+class_name UTFKctPlayerSlot
 extends RefCounted
 
 enum Status {
@@ -19,7 +19,7 @@ enum Status {
 	LOST,
 }
 
-const HandMotionFilterScript := preload("res://input/hand_motion_filter.gd")
+const HandMotionFilterScript := preload("res://addons/utfpr_kinect/core/hand_motion_filter.gd")
 
 ## Okabe-Ito colours, chosen to stay distinct under the common colour vision
 ## deficiencies. Always pair a colour with [member label] on screen.
@@ -38,7 +38,7 @@ var status: int = Status.EMPTY
 var body_id: int = 0
 ## The most recent state for the bound body. Owned by whoever fed the roster;
 ## the roster does not copy it.
-var state: PlayerInputState = null
+var state: UTFKctPlayerInputState = null
 ## Last known body root (hip centre, torso, or shoulder centre) in metres.
 ## Used to re-acquire the player when the sensor issues a new body id.
 var root_position: Vector3 = Vector3.ZERO
@@ -55,9 +55,9 @@ var color: Color = Color.WHITE
 var label: String = ""
 ## This player's own calibration. When null the slot uses the shared profile
 ## passed to [method resolve_profile].
-var profile: AccessibilityProfile = null
+var profile: UTFKctAccessibilityProfile = null
 
-## int (GenericJoint.Id) -> hand_motion_filter.gd instance
+## int (UTFKctGenericJoint.Id) -> hand_motion_filter.gd instance
 var _filters: Dictionary = {}
 
 
@@ -80,14 +80,14 @@ func is_lost() -> bool:
 
 
 ## The profile this player's input should be normalized with.
-func resolve_profile(shared: AccessibilityProfile) -> AccessibilityProfile:
+func resolve_profile(shared: UTFKctAccessibilityProfile) -> UTFKctAccessibilityProfile:
 	return profile if profile != null else shared
 
 
 ## Metres to a 0..1 point for one joint, through this player's profile (see
-## AccessibilityProfile.normalize_joint). Returns (-1, -1) when the slot is not
+## UTFKctAccessibilityProfile.normalize_joint). Returns (-1, -1) when the slot is not
 ## active or the joint is unusable.
-func normalize_joint(id: int, shared: AccessibilityProfile) -> Vector2:
+func normalize_joint(id: int, shared: UTFKctAccessibilityProfile) -> Vector2:
 	var p := resolve_profile(shared)
 	if p == null or status != Status.ACTIVE:
 		return Vector2(-1.0, -1.0)
@@ -98,7 +98,7 @@ func normalize_joint(id: int, shared: AccessibilityProfile) -> Vector2:
 ## Each slot keeps separate filters so one player's motion never smooths into
 ## another's cursor.
 func filter_point(id: int, raw: Vector2, delta: float, strength: float,
-		tracking: int = GenericJoint.Tracking.TRACKED) -> Vector2:
+		tracking: int = UTFKctGenericJoint.Tracking.TRACKED) -> Vector2:
 	var filter: Variant = _filters.get(id, null)
 	if filter == null:
 		filter = HandMotionFilterScript.new()
@@ -112,7 +112,7 @@ func reset_filters() -> void:
 
 
 ## Roster only. A new player takes the slot.
-func _bind_new(p_body_id: int, p_state: PlayerInputState, p_root: Vector3, now_ms: int) -> void:
+func _bind_new(p_body_id: int, p_state: UTFKctPlayerInputState, p_root: Vector3, now_ms: int) -> void:
 	status = Status.ACTIVE
 	body_id = p_body_id
 	state = p_state
@@ -126,7 +126,7 @@ func _bind_new(p_body_id: int, p_state: PlayerInputState, p_root: Vector3, now_m
 
 
 ## Roster only. The same player was seen this frame, possibly under a new id.
-func _refresh(p_body_id: int, p_state: PlayerInputState, p_root: Vector3, now_ms: int) -> void:
+func _refresh(p_body_id: int, p_state: UTFKctPlayerInputState, p_root: Vector3, now_ms: int) -> void:
 	if p_body_id != body_id:
 		rebind_count += 1
 		# A new id means a fresh skeleton fit. Do not ease from the old one.

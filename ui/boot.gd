@@ -11,8 +11,8 @@ extends Control
 func _ready() -> void:
 	# Both calls are safe to repeat. The debug overlay installs itself once on
 	# the root and survives scene changes.
-	DebugOverlay.install(get_tree())
-	AccessibilityManager.set_profile(SaveManager.load_profile())
+	UTFKctDebugOverlay.install(get_tree())
+	UTFKctAccessibilityManager.set_profile(SaveManager.load_profile())
 	_route.call_deferred()
 
 

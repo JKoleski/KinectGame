@@ -6,7 +6,7 @@
 ## cancel_tolerance] does not slow the fill at all, so a tremor costs nothing.
 ## Past that, progress drains instead of snapping to zero, so a hand that slips
 ## out for a moment does not throw away a second of held effort.
-class_name DwellDetector
+class_name UTFKctDwellDetector
 extends Node
 
 signal dwell_started()
@@ -43,15 +43,15 @@ var _reported_progress: float = 0.0
 
 func _ready() -> void:
 	_refresh_duration()
-	AccessibilityManager.profile_changed.connect(_on_profile_changed)
+	UTFKctAccessibilityManager.profile_changed.connect(_on_profile_changed)
 
 
-func _on_profile_changed(_profile: AccessibilityProfile) -> void:
+func _on_profile_changed(_profile: UTFKctAccessibilityProfile) -> void:
 	_refresh_duration()
 
 
 func _refresh_duration() -> void:
-	_duration = maxf(0.1, AccessibilityManager.get_dwell_duration())
+	_duration = maxf(0.1, UTFKctAccessibilityManager.get_dwell_duration())
 
 
 func effective_duration() -> float:

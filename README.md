@@ -33,7 +33,7 @@ would reset saved settings.
 
 - Godot 4.7.2 or newer
 - Optional: Kinect for Xbox 360 (v1) with SDK 1.8, or Kinect for Xbox One (v2)
-  with SDK 2.0, plus the matching bridge from `bridge/`
+  with SDK 2.0, plus the matching bridge from `addons/utfpr_kinect/bridge/`
 - The game runs fully on mouse and keyboard with no sensor attached
 
 ## Running it
@@ -79,13 +79,13 @@ of them can hold Start. The round itself still follows Player 1.
 To test with a simulated sensor, start the simulator bridge first:
 
 ```bash
-dotnet run --project bridge/SimBridge -- --dev kinect_v1 --reach 0.10
+dotnet run --project addons/utfpr_kinect/bridge/SimBridge -- --dev kinect_v1 --reach 0.10
 ```
 
 The game detects it over the wire and switches adapters on its own. A `--reach`
 of 0.10 simulates a player who can move their hand about ten centimetres, which
 is the case calibration exists for. With real hardware, run the bridge for your
-sensor generation instead. See `bridge/README.md`.
+sensor generation instead. See `addons/utfpr_kinect/bridge/README.md`.
 
 ## How it is put together
 
@@ -97,16 +97,16 @@ Everything above that layer sees the same eleven joints and the same 0..1
 normalized hand position, whichever sensor is attached or none at all.
 
 ```
-bridge process -> input adapter -> InputManager -> AccessibilityManager
+bridge process -> input adapter -> UTFKctInputManager -> UTFKctAccessibilityManager
     -> Energy Slice (minigames/energy_slice/) -> GameManager
 ```
 
 - `docs/ARCHITECTURE.md` covers layers, the folder map and the scene flow.
 - `docs/CONTRACTS.md` lists every public class, signal and method.
-- `docs/PROTOCOL.md` is the Kinect bridge wire format.
-- `docs/KINECT_INTEGRATION.md` shows how to build a new Kinect-driven scene,
-  with a worked example in `examples/four_corners/`.
-- `docs/MULTIPLAYER.md` covers the player roster, the Play together lobby,
+- `addons/utfpr_kinect/docs/PROTOCOL.md` is the Kinect bridge wire format.
+- `addons/utfpr_kinect/docs/KINECT_INTEGRATION.md` shows how to build a new Kinect-driven scene,
+  with a worked example in `addons/utfpr_kinect/examples/four_corners/`.
+- `addons/utfpr_kinect/docs/MULTIPLAYER.md` covers the player roster, the Play together lobby,
   per-player pointers and what is still missing for several players.
 - `docs/ASSETS.md` says where each asset came from and its licence.
 

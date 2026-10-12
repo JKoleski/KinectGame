@@ -256,7 +256,7 @@ The game treats the player as tracked when `tracked` is true and at least
 The receiver ignores joints marked `0`. It moves an inferred joint only 20%
 toward the new reading and keeps its `state` as `1`. The game interpolates
 consecutive tracked joints across one 33 ms render interval. It does not
-extrapolate beyond the newest body sample. `InputManager` then applies a One
+extrapolate beyond the newest body sample. `UTFKctInputManager` then applies a One
 Euro filter to tracked joints. It holds the last trusted position for an
 inferred joint and uses only tracked hands for Energy Slice blades.
 
@@ -269,8 +269,8 @@ inferred joint and uses only tracked hands for Energy Slice blades.
 
 ## Process lifecycle
 
-The game starts the bridge itself. `InputManager` creates a supervisor
-(`input/bridge_supervisor.gd`) that launches one bridge process, reads its
+The game starts the bridge itself. `UTFKctInputManager` creates a supervisor
+(`addons/utfpr_kinect/core/bridge_supervisor.gd`) that launches one bridge process, reads its
 stderr, and restarts it when it fails. Nobody has to start a bridge by hand.
 
 The supervisor judges liveness from the datagram counter of the game's UDP

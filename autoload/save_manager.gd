@@ -24,8 +24,8 @@ var _last_load_was_default: bool = true
 
 
 ## Always returns a usable profile.
-func load_profile() -> AccessibilityProfile:
-	var profile := AccessibilityProfile.new()
+func load_profile() -> UTFKctAccessibilityProfile:
+	var profile := UTFKctAccessibilityProfile.new()
 	_last_load_was_default = true
 
 	var config := ConfigFile.new()
@@ -60,16 +60,16 @@ func load_profile() -> AccessibilityProfile:
 	profile.voice_instructions = _read_bool(config, "voice_instructions", profile.voice_instructions)
 	profile.timers_enabled = _read_bool(config, "timers_enabled", profile.timers_enabled)
 	profile.trail_style = _read_choice(config, "trail_style", profile.trail_style,
-		AccessibilityProfile.TRAIL_STYLE_COUNT)
+		UTFKctAccessibilityProfile.TRAIL_STYLE_COUNT)
 	profile.background_style = _read_choice(config, "background_style", profile.background_style,
-		AccessibilityProfile.BACKGROUND_COUNT)
+		UTFKctAccessibilityProfile.BACKGROUND_COUNT)
 
 	_repair(profile)
 	_last_load_was_default = false
 	return profile
 
 
-func save_profile(p: AccessibilityProfile) -> void:
+func save_profile(p: UTFKctAccessibilityProfile) -> void:
 	if p == null:
 		push_warning("SaveManager: refusing to save a null profile.")
 		return
@@ -151,7 +151,7 @@ func last_load_used_defaults() -> bool:
 
 ## Last line of defence against values that parse but make no sense, such as a
 ## hand-edited file with inverted limits or a zero-length dwell.
-func _repair(p: AccessibilityProfile) -> void:
+func _repair(p: UTFKctAccessibilityProfile) -> void:
 	if p.right_limit < p.left_limit:
 		var swap := p.left_limit
 		p.left_limit = p.right_limit
@@ -160,12 +160,12 @@ func _repair(p: AccessibilityProfile) -> void:
 		var swap_v := p.down_limit
 		p.down_limit = p.up_limit
 		p.up_limit = swap_v
-	if absf(p.right_limit - p.left_limit) < AccessibilityProfile.MINIMUM_SPAN:
-		p.left_limit = AccessibilityProfile.DEFAULT_LEFT_LIMIT
-		p.right_limit = AccessibilityProfile.DEFAULT_RIGHT_LIMIT
-	if absf(p.up_limit - p.down_limit) < AccessibilityProfile.MINIMUM_SPAN:
-		p.down_limit = AccessibilityProfile.DEFAULT_DOWN_LIMIT
-		p.up_limit = AccessibilityProfile.DEFAULT_UP_LIMIT
+	if absf(p.right_limit - p.left_limit) < UTFKctAccessibilityProfile.MINIMUM_SPAN:
+		p.left_limit = UTFKctAccessibilityProfile.DEFAULT_LEFT_LIMIT
+		p.right_limit = UTFKctAccessibilityProfile.DEFAULT_RIGHT_LIMIT
+	if absf(p.up_limit - p.down_limit) < UTFKctAccessibilityProfile.MINIMUM_SPAN:
+		p.down_limit = UTFKctAccessibilityProfile.DEFAULT_DOWN_LIMIT
+		p.up_limit = UTFKctAccessibilityProfile.DEFAULT_UP_LIMIT
 	p.dwell_duration = clampf(p.dwell_duration, 0.3, 10.0)
 	p.input_smoothing = clampf(p.input_smoothing, 0.0, 0.9)
 	p.swipe_threshold = clampf(p.swipe_threshold, 0.02, 0.9)

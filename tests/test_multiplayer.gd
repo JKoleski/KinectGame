@@ -43,29 +43,29 @@ func _initialize() -> void:
 # --- fixtures ----------------------------------------------------------------
 
 func _body(id: int, x: float, z: float = 2.2, raised: bool = false,
-		hand_tracking: int = GenericJoint.Tracking.TRACKED) -> PlayerInputState:
-	var s := PlayerInputState.new()
+		hand_tracking: int = UTFKctGenericJoint.Tracking.TRACKED) -> UTFKctPlayerInputState:
+	var s := UTFKctPlayerInputState.new()
 	s.player_tracked = true
 	s.body_id = id
-	var T := GenericJoint.Tracking.TRACKED
-	s.set_joint(GenericJoint.Id.HEAD, JointData.create(Vector3(x, 0.60, z), T))
-	s.set_joint(GenericJoint.Id.TORSO, JointData.create(Vector3(x, 0.20, z), T))
-	s.set_joint(GenericJoint.Id.HIP_CENTER, JointData.create(Vector3(x, 0.0, z), T))
-	s.set_joint(GenericJoint.Id.SHOULDER_LEFT, JointData.create(Vector3(x - 0.18, 0.45, z), T))
-	s.set_joint(GenericJoint.Id.SHOULDER_RIGHT, JointData.create(Vector3(x + 0.18, 0.45, z), T))
-	s.set_joint(GenericJoint.Id.HAND_LEFT, JointData.create(Vector3(x - 0.25, 0.10, z - 0.2), T))
+	var T := UTFKctGenericJoint.Tracking.TRACKED
+	s.set_joint(UTFKctGenericJoint.Id.HEAD, UTFKctJointData.create(Vector3(x, 0.60, z), T))
+	s.set_joint(UTFKctGenericJoint.Id.TORSO, UTFKctJointData.create(Vector3(x, 0.20, z), T))
+	s.set_joint(UTFKctGenericJoint.Id.HIP_CENTER, UTFKctJointData.create(Vector3(x, 0.0, z), T))
+	s.set_joint(UTFKctGenericJoint.Id.SHOULDER_LEFT, UTFKctJointData.create(Vector3(x - 0.18, 0.45, z), T))
+	s.set_joint(UTFKctGenericJoint.Id.SHOULDER_RIGHT, UTFKctJointData.create(Vector3(x + 0.18, 0.45, z), T))
+	s.set_joint(UTFKctGenericJoint.Id.HAND_LEFT, UTFKctJointData.create(Vector3(x - 0.25, 0.10, z - 0.2), T))
 	var hand_y := 0.80 if raised else 0.10
-	s.set_joint(GenericJoint.Id.HAND_RIGHT, JointData.create(Vector3(x + 0.25, hand_y, z - 0.2), hand_tracking))
+	s.set_joint(UTFKctGenericJoint.Id.HAND_RIGHT, UTFKctJointData.create(Vector3(x + 0.25, hand_y, z - 0.2), hand_tracking))
 	return s
 
 
-func _watch(roster: PlayerRoster) -> void:
+func _watch(roster: UTFKctPlayerRoster) -> void:
 	_log.clear()
-	roster.player_joined.connect(func(s: PlayerSlot) -> void: _log.append(["joined", s.index, s.body_id]))
-	roster.player_left.connect(func(s: PlayerSlot) -> void: _log.append(["left", s.index]))
-	roster.slot_changed.connect(func(s: PlayerSlot, old: int) -> void: _log.append(["changed", s.index, old, s.body_id]))
-	roster.player_lost.connect(func(s: PlayerSlot) -> void: _log.append(["lost", s.index]))
-	roster.player_restored.connect(func(s: PlayerSlot) -> void: _log.append(["restored", s.index]))
+	roster.player_joined.connect(func(s: UTFKctPlayerSlot) -> void: _log.append(["joined", s.index, s.body_id]))
+	roster.player_left.connect(func(s: UTFKctPlayerSlot) -> void: _log.append(["left", s.index]))
+	roster.slot_changed.connect(func(s: UTFKctPlayerSlot, old: int) -> void: _log.append(["changed", s.index, old, s.body_id]))
+	roster.player_lost.connect(func(s: UTFKctPlayerSlot) -> void: _log.append(["lost", s.index]))
+	roster.player_restored.connect(func(s: UTFKctPlayerSlot) -> void: _log.append(["restored", s.index]))
 
 
 func _count(kind: String) -> int:
@@ -78,15 +78,15 @@ func _count(kind: String) -> int:
 
 ## Holds [param s]'s right hand out in front of the torso, above the hip: the
 ## offered hand stand_still asks for. Returns [param s] for chaining.
-func _offer(s: PlayerInputState, tracking: int = GenericJoint.Tracking.TRACKED) -> PlayerInputState:
-	var hip := s.get_joint(GenericJoint.Id.HIP_CENTER).position
-	var torso := s.get_joint(GenericJoint.Id.TORSO).position
-	s.set_joint(GenericJoint.Id.HAND_RIGHT, JointData.create(Vector3(hip.x + 0.15, hip.y + 0.30, torso.z - 0.30), tracking))
+func _offer(s: UTFKctPlayerInputState, tracking: int = UTFKctGenericJoint.Tracking.TRACKED) -> UTFKctPlayerInputState:
+	var hip := s.get_joint(UTFKctGenericJoint.Id.HIP_CENTER).position
+	var torso := s.get_joint(UTFKctGenericJoint.Id.TORSO).position
+	s.set_joint(UTFKctGenericJoint.Id.HAND_RIGHT, UTFKctJointData.create(Vector3(hip.x + 0.15, hip.y + 0.30, torso.z - 0.30), tracking))
 	return s
 
 
 ## Joins bodies instantly by turning the gesture off for one frame.
-func _seat(roster: PlayerRoster, bodies: Array, now: int) -> void:
+func _seat(roster: UTFKctPlayerRoster, bodies: Array, now: int) -> void:
 	var gesture := roster.require_join_gesture
 	roster.require_join_gesture = false
 	roster.update(bodies, now)
@@ -97,7 +97,7 @@ func _seat(roster: PlayerRoster, bodies: Array, now: int) -> void:
 
 func _test_join_needs_held_raised_hand() -> void:
 	_begin("join needs a raised hand held for join_hold_ms")
-	var r := PlayerRoster.new(2)
+	var r := UTFKctPlayerRoster.new(2)
 	_watch(r)
 	var t := 0
 	for i in 20:
@@ -121,12 +121,12 @@ func _test_join_needs_held_raised_hand() -> void:
 	var slot := r.get_slot(0)
 	_expect(slot.is_active() and slot.body_id == 5, "joins slot 0 once the hold completes")
 	_expect(_count("joined") == 1, "player_joined fired exactly once")
-	_expect(slot.label == "P1" and slot.color == PlayerSlot.COLORS[0], "slot 0 is labelled P1 with the first colour")
+	_expect(slot.label == "P1" and slot.color == UTFKctPlayerSlot.COLORS[0], "slot 0 is labelled P1 with the first colour")
 	_expect(slot.joined_ms == t, "joined_ms records the join time")
 	_expect(not r.get_join_progress().has(5), "a joined body no longer shows progress")
 
 	# Lowering the hand mid-hold restarts the timer.
-	var r2 := PlayerRoster.new(2)
+	var r2 := UTFKctPlayerRoster.new(2)
 	r2.update([_body(6, 0.0, 2.2, true)], 0)
 	r2.update([_body(6, 0.0, 2.2, true)], 400)
 	r2.update([_body(6, 0.0, 2.2, false)], 433)
@@ -139,7 +139,7 @@ func _test_join_needs_held_raised_hand() -> void:
 
 func _test_join_without_gesture() -> void:
 	_begin("join without a gesture seats by body id order")
-	var r := PlayerRoster.new(4)
+	var r := UTFKctPlayerRoster.new(4)
 	r.require_join_gesture = false
 	_watch(r)
 	r.update([_body(9, 0.8), _body(3, -0.8)], 0)
@@ -150,17 +150,17 @@ func _test_join_without_gesture() -> void:
 
 func _test_inferred_hand_and_bad_bodies_do_not_join() -> void:
 	_begin("inferred hands, untracked, id 0 and duplicate ids are ignored")
-	var r := PlayerRoster.new(4)
+	var r := UTFKctPlayerRoster.new(4)
 	var t := 0
 	for i in 30:
-		r.update([_body(4, 0.0, 2.2, true, GenericJoint.Tracking.INFERRED)], t)
+		r.update([_body(4, 0.0, 2.2, true, UTFKctGenericJoint.Tracking.INFERRED)], t)
 		t += FRAME_MS
 	_expect(r.occupied_count() == 0, "an inferred raised hand never joins")
 	r.require_join_gesture = false
 	var untracked := _body(7, 1.0)
 	untracked.player_tracked = false
 	var no_id := _body(0, -1.0)
-	var headless := PlayerInputState.new()
+	var headless := UTFKctPlayerInputState.new()
 	headless.player_tracked = true
 	headless.body_id = 11
 	r.update([untracked, no_id, headless, _body(8, 0.0), _body(8, 0.5)], t)
@@ -171,7 +171,7 @@ func _test_inferred_hand_and_bad_bodies_do_not_join() -> void:
 
 func _test_crossing_keeps_slots() -> void:
 	_begin("bodies crossing keep their slots")
-	var r := PlayerRoster.new(2)
+	var r := UTFKctPlayerRoster.new(2)
 	_watch(r)
 	_seat(r, [_body(1, -0.6), _body(2, 0.6)], 0)
 	var stable := true
@@ -189,7 +189,7 @@ func _test_crossing_keeps_slots() -> void:
 
 func _test_crossing_with_dropout_and_new_id() -> void:
 	_begin("occluded mid-cross, back under a new id near where it vanished")
-	var r := PlayerRoster.new(2)
+	var r := UTFKctPlayerRoster.new(2)
 	_watch(r)
 	_seat(r, [_body(1, -0.6), _body(2, 0.6, 2.8)], 0)
 	_log.clear()
@@ -213,7 +213,7 @@ func _test_crossing_with_dropout_and_new_id() -> void:
 
 func _test_new_id_does_not_steal_active_slot() -> void:
 	_begin("a stranger next to an active player does not take their slot")
-	var r := PlayerRoster.new(3)
+	var r := UTFKctPlayerRoster.new(3)
 	_watch(r)
 	_seat(r, [_body(1, 0.0)], 0)
 	r.update([_body(1, 0.0), _body(5, 0.1)], FRAME_MS)
@@ -224,7 +224,7 @@ func _test_new_id_does_not_steal_active_slot() -> void:
 
 func _test_two_lost_players_reacquire_nearest() -> void:
 	_begin("two players lost together are matched by nearest position")
-	var r := PlayerRoster.new(2)
+	var r := UTFKctPlayerRoster.new(2)
 	_watch(r)
 	_seat(r, [_body(1, -0.5), _body(2, 0.5)], 0)
 	r.update([], 100)
@@ -238,7 +238,7 @@ func _test_two_lost_players_reacquire_nearest() -> void:
 
 func _test_grace_period_then_leave_and_rejoin() -> void:
 	_begin("dropout grace, leave after grace, rejoin")
-	var r := PlayerRoster.new(2)
+	var r := UTFKctPlayerRoster.new(2)
 	_watch(r)
 	_seat(r, [_body(1, 0.0)], 0)
 	r.update([], 100)
@@ -270,7 +270,7 @@ func _test_grace_period_then_leave_and_rejoin() -> void:
 
 func _test_far_new_id_is_not_reacquired() -> void:
 	_begin("a new id far from a lost slot is a newcomer, not the lost player")
-	var r := PlayerRoster.new(2)
+	var r := UTFKctPlayerRoster.new(2)
 	_watch(r)
 	_seat(r, [_body(1, -0.8)], 0)
 	r.update([_body(9, 0.8)], 100)
@@ -282,7 +282,7 @@ func _test_far_new_id_is_not_reacquired() -> void:
 
 func _test_max_players() -> void:
 	_begin("max players caps seats, a waiting player takes the freed seat")
-	var r := PlayerRoster.new(2)
+	var r := UTFKctPlayerRoster.new(2)
 	_watch(r)
 	var raised := func(ids: Array) -> Array:
 		var out := []
@@ -305,9 +305,9 @@ func _test_max_players() -> void:
 
 func _test_shrink_and_hard_cap() -> void:
 	_begin("resizing the roster")
-	_expect(PlayerRoster.new(10).get_max_players() == PlayerRoster.HARD_MAX_PLAYERS, "capped at the Kinect v2 body count")
-	_expect(PlayerRoster.new(0).get_max_players() == 1, "at least one seat")
-	var r := PlayerRoster.new(3)
+	_expect(UTFKctPlayerRoster.new(10).get_max_players() == UTFKctPlayerRoster.HARD_MAX_PLAYERS, "capped at the Kinect v2 body count")
+	_expect(UTFKctPlayerRoster.new(0).get_max_players() == 1, "at least one seat")
+	var r := UTFKctPlayerRoster.new(3)
 	_watch(r)
 	_seat(r, [_body(1, -0.8), _body(2, 0.0), _body(3, 0.8)], 0)
 	r.set_max_players(1, 50)
@@ -319,35 +319,35 @@ func _test_shrink_and_hard_cap() -> void:
 
 func _test_profile_fallback_and_normalize() -> void:
 	_begin("per-slot profile with shared fallback")
-	var r := PlayerRoster.new(2)
-	var shared := AccessibilityProfile.new()
+	var r := UTFKctPlayerRoster.new(2)
+	var shared := UTFKctAccessibilityProfile.new()
 	_seat(r, [_body(1, 0.0), _body(2, 1.0)], 0)
 	var s0 := r.get_slot(0)
 	var s1 := r.get_slot(1)
 	_expect(s0.resolve_profile(shared) == shared, "no own profile falls back to shared")
-	var own := AccessibilityProfile.new()
+	var own := UTFKctAccessibilityProfile.new()
 	own.left_limit = -0.10
 	own.right_limit = 0.10
 	s1.profile = own
 	_expect(s1.resolve_profile(shared) == own, "own profile wins")
 	# Right hand is +0.25 m right of the shoulder centre, 0.35 m below it.
-	var a := s0.normalize_joint(GenericJoint.Id.HAND_RIGHT, shared)
-	var b := s1.normalize_joint(GenericJoint.Id.HAND_RIGHT, shared)
+	var a := s0.normalize_joint(UTFKctGenericJoint.Id.HAND_RIGHT, shared)
+	var b := s1.normalize_joint(UTFKctGenericJoint.Id.HAND_RIGHT, shared)
 	_expect(absf(a.x - inverse_lerp(-0.35, 0.35, 0.25)) < 0.001, "slot 0 uses the shared reach (got %.3f)" % a.x)
 	_expect(is_equal_approx(b.x, 1.0), "slot 1 uses its own shorter reach and clamps")
-	_expect(s0.normalize_joint(GenericJoint.Id.ELBOW_LEFT, shared) == Vector2(-1, -1), "a missing joint gives (-1, -1)")
+	_expect(s0.normalize_joint(UTFKctGenericJoint.Id.ELBOW_LEFT, shared) == Vector2(-1, -1), "a missing joint gives (-1, -1)")
 	r.update([_body(2, 1.0)], 100)
-	_expect(r.get_slot(0).normalize_joint(GenericJoint.Id.HAND_RIGHT, shared) == Vector2(-1, -1), "a lost slot gives (-1, -1)")
+	_expect(r.get_slot(0).normalize_joint(UTFKctGenericJoint.Id.HAND_RIGHT, shared) == Vector2(-1, -1), "a lost slot gives (-1, -1)")
 	_expect(r.get_slot(5) == null, "an out-of-range slot does not exist")
 
 
 func _test_per_slot_filters() -> void:
 	_begin("filters are per slot and reset on rebind")
-	var r := PlayerRoster.new(2)
+	var r := UTFKctPlayerRoster.new(2)
 	_seat(r, [_body(1, -0.5), _body(2, 0.5)], 0)
 	var s0 := r.get_slot(0)
 	var s1 := r.get_slot(1)
-	var id := GenericJoint.Id.HAND_RIGHT
+	var id := UTFKctGenericJoint.Id.HAND_RIGHT
 	s0.filter_point(id, Vector2(0.2, 0.5), 1.0 / 30.0, 0.5)
 	s1.filter_point(id, Vector2(0.8, 0.5), 1.0 / 30.0, 0.5)
 	var p0 := s0.filter_point(id, Vector2(0.21, 0.5), 1.0 / 30.0, 0.5)
@@ -363,7 +363,7 @@ func _test_per_slot_filters() -> void:
 
 func _test_reset() -> void:
 	_begin("reset frees every slot")
-	var r := PlayerRoster.new(2)
+	var r := UTFKctPlayerRoster.new(2)
 	_watch(r)
 	_seat(r, [_body(1, -0.5), _body(2, 0.5)], 0)
 	r.reset(10)
@@ -371,27 +371,27 @@ func _test_reset() -> void:
 
 
 ## A seated player: hips low, hands resting in the lap, never above the head.
-func _seated(id: int, x: float, z: float = 2.0, jitter: Vector3 = Vector3.ZERO) -> PlayerInputState:
-	var s := PlayerInputState.new()
+func _seated(id: int, x: float, z: float = 2.0, jitter: Vector3 = Vector3.ZERO) -> UTFKctPlayerInputState:
+	var s := UTFKctPlayerInputState.new()
 	s.player_tracked = true
 	s.body_id = id
-	var T := GenericJoint.Tracking.TRACKED
+	var T := UTFKctGenericJoint.Tracking.TRACKED
 	var o := Vector3(x, 0.0, z) + jitter
-	s.set_joint(GenericJoint.Id.HEAD, JointData.create(o + Vector3(0.0, 0.15, 0.0), T))
-	s.set_joint(GenericJoint.Id.TORSO, JointData.create(o + Vector3(0.0, -0.20, 0.0), T))
-	s.set_joint(GenericJoint.Id.HIP_CENTER, JointData.create(o + Vector3(0.0, -0.45, 0.05), T))
-	s.set_joint(GenericJoint.Id.SHOULDER_LEFT, JointData.create(o + Vector3(-0.18, 0.0, 0.0), T))
-	s.set_joint(GenericJoint.Id.SHOULDER_RIGHT, JointData.create(o + Vector3(0.18, 0.0, 0.0), T))
-	s.set_joint(GenericJoint.Id.HAND_LEFT, JointData.create(o + Vector3(-0.12, -0.40, -0.25), T))
-	s.set_joint(GenericJoint.Id.HAND_RIGHT, JointData.create(o + Vector3(0.12, -0.40, -0.25), T))
+	s.set_joint(UTFKctGenericJoint.Id.HEAD, UTFKctJointData.create(o + Vector3(0.0, 0.15, 0.0), T))
+	s.set_joint(UTFKctGenericJoint.Id.TORSO, UTFKctJointData.create(o + Vector3(0.0, -0.20, 0.0), T))
+	s.set_joint(UTFKctGenericJoint.Id.HIP_CENTER, UTFKctJointData.create(o + Vector3(0.0, -0.45, 0.05), T))
+	s.set_joint(UTFKctGenericJoint.Id.SHOULDER_LEFT, UTFKctJointData.create(o + Vector3(-0.18, 0.0, 0.0), T))
+	s.set_joint(UTFKctGenericJoint.Id.SHOULDER_RIGHT, UTFKctJointData.create(o + Vector3(0.18, 0.0, 0.0), T))
+	s.set_joint(UTFKctGenericJoint.Id.HAND_LEFT, UTFKctJointData.create(o + Vector3(-0.12, -0.40, -0.25), T))
+	s.set_joint(UTFKctGenericJoint.Id.HAND_RIGHT, UTFKctJointData.create(o + Vector3(0.12, -0.40, -0.25), T))
 	return s
 
 
 func _test_stand_still_join() -> void:
 	_begin("stand_still: a seated player joins by staying put")
-	var r := PlayerRoster.new(2)
-	_expect(r.join_mode == PlayerRoster.JOIN_RAISE_HAND, "the roster defaults to the raise-hand route")
-	_expect(r.set_join_mode(PlayerRoster.JOIN_STAND_STILL), "stand_still is accepted")
+	var r := UTFKctPlayerRoster.new(2)
+	_expect(r.join_mode == UTFKctPlayerRoster.JOIN_RAISE_HAND, "the roster defaults to the raise-hand route")
+	_expect(r.set_join_mode(UTFKctPlayerRoster.JOIN_STAND_STILL), "stand_still is accepted")
 	_watch(r)
 	var t := 0
 	var saw_progress := false
@@ -411,21 +411,21 @@ func _test_stand_still_join() -> void:
 	_expect(not r.get_join_progress().has(4), "a joined body shows no progress")
 
 	# Someone resting on a sofa in the play area: still, hands in the lap.
-	var sofa := PlayerRoster.new(2)
-	sofa.set_join_mode(PlayerRoster.JOIN_STAND_STILL)
+	var sofa := UTFKctPlayerRoster.new(2)
+	sofa.set_join_mode(UTFKctPlayerRoster.JOIN_STAND_STILL)
 	for t2 in range(0, 6000, FRAME_MS):
 		sofa.update([_seated(1, 0.0)], t2)
 	_expect(sofa.occupied_count() == 0 and sofa.get_join_progress().is_empty(), "a still body with resting hands never joins")
-	var guess := PlayerRoster.new(2)
-	guess.set_join_mode(PlayerRoster.JOIN_STAND_STILL)
+	var guess := UTFKctPlayerRoster.new(2)
+	guess.set_join_mode(UTFKctPlayerRoster.JOIN_STAND_STILL)
 	for t2 in range(0, 6000, FRAME_MS):
-		guess.update([_offer(_seated(1, 0.0), GenericJoint.Tracking.INFERRED)], t2)
+		guess.update([_offer(_seated(1, 0.0), UTFKctGenericJoint.Tracking.INFERRED)], t2)
 	_expect(guess.occupied_count() == 0, "an inferred hand held out does not count")
 
 	# Full roster: stillness earns nothing while no seat is free, and a seat
 	# that frees up must be earned from zero, never handed to a waiting body.
-	var full := PlayerRoster.new(1)
-	full.set_join_mode(PlayerRoster.JOIN_STAND_STILL)
+	var full := UTFKctPlayerRoster.new(1)
+	full.set_join_mode(UTFKctPlayerRoster.JOIN_STAND_STILL)
 	full.update([_offer(_seated(1, -0.5))], 0)
 	full.update([_offer(_seated(1, -0.5))], 2000)
 	_expect(full.get_slot(0).body_id == 1, "first player seated")
@@ -442,7 +442,7 @@ func _test_stand_still_join() -> void:
 	_expect(full.get_slot(0).body_id == 2, "and then takes the seat")
 
 	# A raised hand is deliberate: it may wait for a seat with a full ring.
-	var queue := PlayerRoster.new(1)
+	var queue := UTFKctPlayerRoster.new(1)
 	_seat(queue, [_body(1, -0.5)], 0)
 	queue.update([_body(1, -0.5), _body(2, 0.5, 2.2, true)], 100)
 	queue.update([_body(1, -0.5), _body(2, 0.5, 2.2, true)], 100 + queue.join_hold_ms)
@@ -451,8 +451,8 @@ func _test_stand_still_join() -> void:
 
 func _test_stand_still_movement_and_play_area() -> void:
 	_begin("stand_still: moving restarts the timer; outside the play area never joins")
-	var r := PlayerRoster.new(2)
-	r.set_join_mode(PlayerRoster.JOIN_STAND_STILL)
+	var r := UTFKctPlayerRoster.new(2)
+	r.set_join_mode(UTFKctPlayerRoster.JOIN_STAND_STILL)
 	r.update([_offer(_body(3, 0.0))], 0)
 	r.update([_offer(_body(3, 0.0))], 1500)
 	# A step of 30 cm, more than still_radius_m.
@@ -464,8 +464,8 @@ func _test_stand_still_movement_and_play_area() -> void:
 	r.update([_offer(_body(3, 0.30))], 1600 + r.still_hold_ms)
 	_expect(r.get_slot(0).body_id == 3, "joins still_hold_ms after settling again")
 
-	var outside := PlayerRoster.new(4)
-	outside.set_join_mode(PlayerRoster.JOIN_STAND_STILL)
+	var outside := UTFKctPlayerRoster.new(4)
+	outside.set_join_mode(UTFKctPlayerRoster.JOIN_STAND_STILL)
 	for t in range(0, 6000, 100):
 		outside.update([_offer(_body(5, 0.0, 4.2)), _offer(_body(6, 1.6, 2.0)), _offer(_body(7, 0.0, 0.7))], t)
 	_expect(outside.occupied_count() == 0, "too far, too wide or too close never joins")
@@ -475,37 +475,37 @@ func _test_stand_still_movement_and_play_area() -> void:
 
 func _test_join_modes() -> void:
 	_begin("join modes: raise_hand ignores stillness, either takes whichever finishes first")
-	var raise := PlayerRoster.new(2)
+	var raise := UTFKctPlayerRoster.new(2)
 	for t in range(0, 4000, FRAME_MS):
 		raise.update([_offer(_seated(1, 0.0))], t)
 	_expect(raise.occupied_count() == 0, "raise_hand: sitting still never joins")
 
-	var either := PlayerRoster.new(3)
-	_expect(either.set_join_mode(PlayerRoster.JOIN_EITHER), "either is accepted")
+	var either := UTFKctPlayerRoster.new(3)
+	_expect(either.set_join_mode(UTFKctPlayerRoster.JOIN_EITHER), "either is accepted")
 	either.update([_body(1, -0.6, 2.2, true), _offer(_seated(2, 0.6))], 0)
 	either.update([_body(1, -0.6, 2.2, true), _offer(_seated(2, 0.6))], either.join_hold_ms)
 	_expect(either.get_slot_for_body(1) != null and either.get_slot_for_body(2) == null, "a raised hand joins first")
 	either.update([_body(1, -0.6), _offer(_seated(2, 0.6))], either.still_hold_ms)
 	_expect(either.get_slot_for_body(2) != null, "the seated player joins by staying put")
 
-	var r := PlayerRoster.new(2)
-	r.set_join_mode(PlayerRoster.JOIN_STAND_STILL)
+	var r := UTFKctPlayerRoster.new(2)
+	r.set_join_mode(UTFKctPlayerRoster.JOIN_STAND_STILL)
 	r.update([_offer(_seated(1, 0.0))], 0)
 	r.update([_offer(_seated(1, 0.0))], 1500)
 	_expect(not r.set_join_mode(&"wave"), "an unknown mode is refused")
-	_expect(r.join_mode == PlayerRoster.JOIN_STAND_STILL, "and leaves the mode alone")
-	_expect(r.set_join_mode(PlayerRoster.JOIN_EITHER) and r.get_join_progress().is_empty(), "switching mode clears progress")
+	_expect(r.join_mode == UTFKctPlayerRoster.JOIN_STAND_STILL, "and leaves the mode alone")
+	_expect(r.set_join_mode(UTFKctPlayerRoster.JOIN_EITHER) and r.get_join_progress().is_empty(), "switching mode clears progress")
 	r.update([_offer(_seated(1, 0.0))], 1600)
 	r.update([_offer(_seated(1, 0.0))], 2100)
 	_expect(r.occupied_count() == 0, "and restarts the hold under the new mode")
-	_expect(PlayerRoster.next_join_mode(PlayerRoster.JOIN_EITHER) == PlayerRoster.JOIN_RAISE_HAND, "mode cycle wraps")
-	_expect(PlayerRoster.next_join_mode(PlayerRoster.JOIN_RAISE_HAND) == PlayerRoster.JOIN_STAND_STILL, "raise_hand -> stand_still")
+	_expect(UTFKctPlayerRoster.next_join_mode(UTFKctPlayerRoster.JOIN_EITHER) == UTFKctPlayerRoster.JOIN_RAISE_HAND, "mode cycle wraps")
+	_expect(UTFKctPlayerRoster.next_join_mode(UTFKctPlayerRoster.JOIN_RAISE_HAND) == UTFKctPlayerRoster.JOIN_STAND_STILL, "raise_hand -> stand_still")
 
 
 
 func _test_join_gate() -> void:
 	_begin("the join gate blocks new players, not returning ones")
-	var r := PlayerRoster.new(2)
+	var r := UTFKctPlayerRoster.new(2)
 	_watch(r)
 	_expect(r.accepting_joins, "a bare roster accepts joins")
 	_seat(r, [_body(1, -0.5)], 0)
@@ -521,7 +521,7 @@ func _test_join_gate() -> void:
 	r.update([_body(1, -0.5), _body(2, 0.5, 2.2, true)], t + 200)
 	_expect(r.get_slot(0).is_active() and r.get_slot(0).body_id == 1, "a lost seat still restores with the gate closed")
 
-	var r2 := PlayerRoster.new(2)
+	var r2 := UTFKctPlayerRoster.new(2)
 	r2.update([_body(3, 0.0, 2.2, true)], 0)
 	r2.update([_body(3, 0.0, 2.2, true)], 400)
 	_expect(r2.get_join_progress().get(3, 0.0) > 0.0, "a hold is under way with the gate open")
@@ -532,7 +532,7 @@ func _test_join_gate() -> void:
 	r2.update([_body(3, 0.0, 2.2, true)], 433 + r2.join_hold_ms - 100)
 	_expect(r2.occupied_count() == 0, "reopening restarts the hold from zero")
 
-	var r3 := PlayerRoster.new(2)
+	var r3 := UTFKctPlayerRoster.new(2)
 	r3.require_join_gesture = false
 	r3.set_accepting_joins(false)
 	r3.update([_body(4, 0.0)], 0)

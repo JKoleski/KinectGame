@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c7btvjitr4mx6"
-path="res://.godot/imported/dwell_ring_18.svg-ca66796063c061b9934178a09901831b.ctex"
+path="res://.godot/imported/dwell_ring_18.svg-9bc48285ca4e4eef12900b45534e4885.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/dwell/dwell_ring_18.svg"
-dest_files=["res://.godot/imported/dwell_ring_18.svg-ca66796063c061b9934178a09901831b.ctex"]
+source_file="res://addons/utfpr_kinect/assets/dwell/dwell_ring_18.svg"
+dest_files=["res://.godot/imported/dwell_ring_18.svg-9bc48285ca4e4eef12900b45534e4885.ctex"]
 
 [params]
 

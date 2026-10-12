@@ -1,7 +1,7 @@
 ## Launches the Kinect bridge process, watches it, and restarts it when it dies
 ## or goes quiet.
 ##
-## InputManager creates one of these at startup. It owns at most one child
+## UTFKctInputManager creates one of these at startup. It owns at most one child
 ## bridge process at a time and never talks the wire protocol itself: it only
 ## watches the packet counter of the shared UDP receiver to decide whether the
 ## bridge is alive.
@@ -34,7 +34,7 @@ const RUNTIME_SECTION := "runtime"
 
 const VARIANTS: PackedStringArray = ["auto", "v2", "v1", "sim"]
 ## Mask sizes the adapter accepts, largest first; the first is the default.
-const MASK_SIZES: PackedStringArray = KinectBridgeAdapter.SILHOUETTE_SIZES
+const MASK_SIZES: PackedStringArray = UTFKctKinectBridgeAdapter.SILHOUETTE_SIZES
 ## Bridges that accept --mask-size and stream body-index masks.
 const MASK_VARIANTS: PackedStringArray = ["v2", "v1"]
 ## The order "auto" tries sensor bridges in when one exits without streaming.
@@ -126,7 +126,7 @@ class ProcessBackend extends RefCounted:
 ## Reports the shared UDP receiver's packet counter. Tests fake this too.
 class PacketProbe extends RefCounted:
 	func get_stats() -> Dictionary:
-		return KinectBridgeAdapter.get_receiver_stats()
+		return UTFKctKinectBridgeAdapter.get_receiver_stats()
 
 
 var backend: ProcessBackend = ProcessBackend.new()
@@ -150,7 +150,7 @@ var extra_args: String = ""
 var sim_players: int = 2
 
 ## Launch bridges with --multi so they stream every tracked body. Not saved
-## here: InputManager owns the multiplayer switch and sets this.
+## here: UTFKctInputManager owns the multiplayer switch and sets this.
 var multi: bool = false
 ## Variants whose bridge died before streaming when launched with --multi.
 ## They relaunch without it, because a bridge built before multiplayer exits
@@ -213,8 +213,11 @@ static func is_stalled(alive_ms: int, silent_ms: int, startup_timeout_ms: int = 
 	return silent_ms > stall_timeout_ms
 
 
+## Bridge sources and dotnet build output, relative to the project folder.
+const EDITOR_BRIDGE_ROOT: String = "addons/utfpr_kinect/bridge"
+
 ## Paths to try for a bridge, most likely first. Editor runs look at the dotnet
-## build output under the project; exported builds look beside the game exe.
+## build output under the addon; exported builds look beside the game exe.
 static func candidate_paths(bridge_variant: String, is_editor: bool, project_dir: String, exe_dir: String) -> PackedStringArray:
 	var paths: PackedStringArray = []
 	if not BRIDGE_NAMES.has(bridge_variant):
@@ -225,8 +228,8 @@ static func candidate_paths(bridge_variant: String, is_editor: bool, project_dir
 	if is_editor:
 		var project := project_dir.trim_suffix("/")
 		for config in ["Release", "Debug"]:
-			paths.append("%s/bridge/%s/bin/%s/%s/%s" % [project, bridge_name, config, tfm, file])
-		paths.append("%s/bridge/%s/%s" % [project, bridge_name, file])
+			paths.append("%s/%s/%s/bin/%s/%s/%s" % [project, EDITOR_BRIDGE_ROOT, bridge_name, config, tfm, file])
+		paths.append("%s/%s/%s/%s" % [project, EDITOR_BRIDGE_ROOT, bridge_name, file])
 	var base := exe_dir.trim_suffix("/")
 	paths.append("%s/bridge/%s/%s" % [base, bridge_name, file])
 	paths.append("%s/bridge/%s" % [base, file])
@@ -256,7 +259,7 @@ static func resolve_exe(bridge_variant: String, override: String, is_editor: boo
 ## SimBridge also gets --players [param players] (1..6).
 static func build_args(bridge_variant: String, mask: String, want_verbose: bool, parent_pid: int,
 		stdin_control: bool, extra: String, want_multi: bool = false, players: int = 0) -> PackedStringArray:
-	var args: PackedStringArray = ["--port", str(KinectBridgeAdapter.LISTEN_PORT)]
+	var args: PackedStringArray = ["--port", str(UTFKctKinectBridgeAdapter.LISTEN_PORT)]
 	if MASK_VARIANTS.has(bridge_variant) and MASK_SIZES.has(mask):
 		args.append_array(["--mask-size", mask])
 	if want_multi:
@@ -334,7 +337,7 @@ func begin(now_ms: int) -> void:
 		_disable("auto-launch is off (mouse and keyboard only)")
 		return
 	if not bool(probe.get_stats().get("bound", false)):
-		_disable("UDP port %d is held by another program" % KinectBridgeAdapter.LISTEN_PORT)
+		_disable("UDP port %d is held by another program" % UTFKctKinectBridgeAdapter.LISTEN_PORT)
 		return
 	_probe_until_ms = now_ms + PROBE_MS
 	_set_state(State.PROBING)
@@ -379,7 +382,7 @@ func step(now_ms: int) -> void:
 					_add_log("supervisor: bridge ignored stop, killing pid %d" % _pid)
 					backend.kill(_pid)
 				_release_child()
-				KinectBridgeAdapter.notify_bridge_stopped()
+				UTFKctKinectBridgeAdapter.notify_bridge_stopped()
 				if _stop_then_start:
 					_stop_then_start = false
 					_launch(now_ms)
@@ -655,7 +658,7 @@ func _on_child_exit(now_ms: int) -> void:
 	var code := backend.exit_code(_pid)
 	var never_streamed := not _reached_running
 	_release_child()
-	KinectBridgeAdapter.notify_bridge_stopped()
+	UTFKctKinectBridgeAdapter.notify_bridge_stopped()
 	if never_streamed and _launched_multi:
 		# Maybe an old bridge that rejects --multi. Try the same variant once
 		# without it, straight away and whatever auto_restart says.
@@ -678,7 +681,7 @@ func _on_stall(now_ms: int, why: String) -> void:
 	_add_log("supervisor: bridge pid %d stalled (%s), killing it" % [_pid, why])
 	backend.kill(_pid)
 	_release_child()
-	KinectBridgeAdapter.notify_bridge_stopped()
+	UTFKctKinectBridgeAdapter.notify_bridge_stopped()
 	_failures += 1
 	_last_error = "stalled: " + why
 	_set_state(State.STALLED)

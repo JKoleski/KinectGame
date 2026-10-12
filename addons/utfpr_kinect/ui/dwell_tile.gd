@@ -5,20 +5,20 @@
 ## tile here is operated the same way as everything else in the game.
 ##
 ## Either hand can operate a tile. The tile claims one hand while that hand is
-## over it and hands the claim back on the way out. InputManager runs the hold
+## over it and hands the claim back on the way out. UTFKctInputManager runs the hold
 ## per hand, which means the tile inherits the player's own dwell duration and
 ## the same drift tolerance as gameplay without reimplementing any of it. A
 ## tile holds at most one hand at a time: a second hand over the same tile only
 ## lights the focus ring, so two hands can never fire it twice. If the charging
 ## hand leaves, the other hand takes over and starts its own hold.
 ##
-## The same rules cover several players. Tiles read InputManager's pointers:
+## The same rules cover several players. Tiles read UTFKctInputManager's pointers:
 ## the two hands in single-player, or one pointer per seated player (two in
 ## both-hands mode) once a seat is taken. The first pointer to charge owns the
 ## tile, every other pointer over it only lights the focus ring, and when the
 ## owner leaves another pointer takes over. Spectators have no pointer.
 ##
-## A hand at the player's side is "resting" (InputManager.REST_ENTER_Y) and is
+## A hand at the player's side is "resting" (UTFKctInputManager.REST_ENTER_Y) and is
 ## ignored entirely, so an arm hanging down cannot charge tiles near the bottom
 ## edge. A hand frozen for a moment (not TRACKED) still counts as over the tile
 ## for arming, so one flickering frame is never read as the hand leaving.
@@ -28,7 +28,7 @@
 ## appears under a raised hand would fire the tile beneath it the moment it is
 ## built, and one hold would turn into two choices. The same rule re-arms a
 ## tile after it fires: every hand has to leave first.
-class_name DwellTile
+class_name UTFKctDwellTile
 extends PanelContainer
 
 signal activated()
@@ -100,9 +100,9 @@ func _ready() -> void:
 		maxf(custom_minimum_size.x, MINIMUM_SIDE),
 		maxf(custom_minimum_size.y, MINIMUM_SIDE)
 	)
-	InputManager.hand_dwell_completed.connect(_on_hand_dwell_completed)
-	InputManager.hand_dwell_progress_changed.connect(_on_hand_dwell_progress)
-	InputManager.hand_dwell_cancelled.connect(_on_hand_dwell_cancelled)
+	UTFKctInputManager.hand_dwell_completed.connect(_on_hand_dwell_completed)
+	UTFKctInputManager.hand_dwell_progress_changed.connect(_on_hand_dwell_progress)
+	UTFKctInputManager.hand_dwell_cancelled.connect(_on_hand_dwell_cancelled)
 	set_process(true)
 
 
@@ -121,9 +121,9 @@ func _process(delta: float) -> void:
 	var live := enabled and is_visible_in_tree()
 	var inside: Dictionary = {}
 	var pointing: Dictionary = {}
-	for hand: StringName in InputManager.get_pointer_ids():
+	for hand: StringName in UTFKctInputManager.get_pointer_ids():
 		inside[hand] = live and contains_hand(hand)
-		pointing[hand] = bool(inside[hand]) and InputManager.is_hand_pointing(hand)
+		pointing[hand] = bool(inside[hand]) and UTFKctInputManager.is_hand_pointing(hand)
 	_step_hands(inside, delta, pointing)
 
 
@@ -152,9 +152,9 @@ func _step_hands(inside: Dictionary, delta: float, pointing = null) -> void:
 	for hand: StringName in _inside:
 		if bool(_inside[hand]):
 			any_inside = true
-		elif InputManager.get_hand_owner(hand) == target_id:
+		elif UTFKctInputManager.get_hand_owner(hand) == target_id:
 			# This hand left; a hand that is not over the tile cannot hold it.
-			InputManager.set_hand_owner(hand, &"")
+			UTFKctInputManager.set_hand_owner(hand, &"")
 
 	if any_inside != _focused:
 		_focused = any_inside
@@ -175,7 +175,7 @@ func _step_hands(inside: Dictionary, delta: float, pointing = null) -> void:
 	if not _armed:
 		return
 
-	if not String(InputManager.get_target_hand(target_id)).is_empty():
+	if not String(UTFKctInputManager.get_target_hand(target_id)).is_empty():
 		return
 	# The right hand first when it is one of the pointers, so a tie between
 	# two fresh hands is stable; then the pointers in the order given.
@@ -191,12 +191,12 @@ func _step_hands(inside: Dictionary, delta: float, pointing = null) -> void:
 		# Sticky claim, per hand. In the strip where two tiles' forgiveness
 		# margins overlap, the tile that already has this hand keeps it; the
 		# neighbour waits until that tile loses the hand and lets go.
-		var holder = _live.get(InputManager.get_hand_owner(hand))
+		var holder = _live.get(UTFKctInputManager.get_hand_owner(hand))
 		if holder != null and holder != self and is_instance_valid(holder) \
 				and not holder.is_queued_for_deletion() and holder.has_hand(hand):
 			continue
 		_live[target_id] = self
-		if InputManager.set_hand_owner(hand, target_id):
+		if UTFKctInputManager.set_hand_owner(hand, target_id):
 			return
 
 
@@ -205,10 +205,10 @@ func _step_hands(inside: Dictionary, delta: float, pointing = null) -> void:
 ## find a dead spot there. A resting or vanished hand is never inside.
 func contains_hand(hand: StringName) -> bool:
 	var viewport := get_viewport()
-	if viewport == null or not InputManager.is_hand_present(hand):
+	if viewport == null or not UTFKctInputManager.is_hand_present(hand):
 		return false
-	var point := HandCursor.to_screen(
-		InputManager.get_hand_cursor(hand),
+	var point := UTFKctHandCursor.to_screen(
+		UTFKctInputManager.get_hand_cursor(hand),
 		viewport.get_visible_rect().size
 	)
 	return get_global_rect().grow(EDGE_FORGIVENESS).has_point(point)
@@ -216,7 +216,7 @@ func contains_hand(hand: StringName) -> bool:
 
 ## True when any pointer is over the tile.
 func contains_cursor() -> bool:
-	for hand: StringName in InputManager.get_pointer_ids():
+	for hand: StringName in UTFKctInputManager.get_pointer_ids():
 		if contains_hand(hand):
 			return true
 	return false
@@ -242,9 +242,9 @@ func set_enabled(value: bool) -> void:
 
 
 func _release() -> void:
-	var hand := InputManager.get_target_hand(target_id)
+	var hand := UTFKctInputManager.get_target_hand(target_id)
 	if not String(hand).is_empty():
-		InputManager.set_hand_owner(hand, &"")
+		UTFKctInputManager.set_hand_owner(hand, &"")
 
 
 func _on_hand_dwell_progress(_hand: StringName, progress_id: StringName, progress: float) -> void:
@@ -269,7 +269,7 @@ func _on_dwell_completed(completed_id: StringName) -> void:
 	_seen_outside = false
 	_set_charge(0.0)
 	_release()
-	if not AccessibilityManager.is_reduced_motion():
+	if not UTFKctAccessibilityManager.is_reduced_motion():
 		_flash = FLASH_TIME
 	queue_redraw()
 	AudioManager.play_sfx(&"confirm")

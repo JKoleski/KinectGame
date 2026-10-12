@@ -3,20 +3,20 @@
 ##     godot --headless --path . -s tests/test_lobby.gd
 ##
 ## Exits 0 when everything passes, 1 otherwise. Drives the real lobby scene
-## with synthetic bodies through InputManager's test hooks (set_test_bodies,
+## with synthetic bodies through UTFKctInputManager's test hooks (set_test_bodies,
 ## set_test_clock, step_roster_for_test), so nothing touches a sensor.
 ##
-## Like tests/test_ui.gd, nothing that says `InputManager` is named at compile
+## Like tests/test_ui.gd, nothing that says `UTFKctInputManager` is named at compile
 ## time: the autoloads only exist from the first process frame on.
 extends SceneTree
 
-const LOBBY_SCENE := "res://scenes/lobby.tscn"
+const LOBBY_SCENE := "res://addons/utfpr_kinect/ui/lobby.tscn"
 const ENERGY_SLICE_SCENE := "res://scenes/minigames/energy_slice.tscn"
 const MISSING_SCENE := "res://tests/__no_such_scene__.tscn"
 const FRAME_MS: int = 33
-## Long enough for a held raised hand to join (PlayerRoster.join_hold_ms 600).
+## Long enough for a held raised hand to join (UTFKctPlayerRoster.join_hold_ms 600).
 const JOIN_MS: int = 800
-## Longer than PlayerRoster.leave_grace_ms (1500).
+## Longer than UTFKctPlayerRoster.leave_grace_ms (1500).
 const LEAVE_MS: int = 1700
 const LOCALES: PackedStringArray = ["en", "de", "pt-br"]
 
@@ -43,7 +43,7 @@ func _process(_delta: float) -> bool:
 
 
 func _run() -> void:
-	_im = root.get_node(^"InputManager")
+	_im = root.get_node(^"UTFKctInputManager")
 	_sm = root.get_node(^"SceneManager")
 	_texts = load("res://data/narration_texts.gd").get_script_constant_map()["KEYS"]
 	_sm.connect(&"scene_unavailable", func(id: StringName, _path: String) -> void: _unavailable.append(id))
@@ -78,9 +78,9 @@ func _run() -> void:
 
 func _test_scripts_and_routes() -> void:
 	_begin("the lobby compiles and SceneManager routes to it")
-	var script := load("res://ui/lobby.gd") as GDScript
-	_expect(script != null and script.can_instantiate(), "ui/lobby.gd compiles")
-	_expect(ResourceLoader.exists(LOBBY_SCENE), "scenes/lobby.tscn exists")
+	var script := load("res://addons/utfpr_kinect/ui/lobby.gd") as GDScript
+	_expect(script != null and script.can_instantiate(), "addons/utfpr_kinect/ui/lobby.gd compiles")
+	_expect(ResourceLoader.exists(LOBBY_SCENE), "addons/utfpr_kinect/ui/lobby.tscn exists")
 	_expect(str(_sm.get("LOBBY_SCENE")) == LOBBY_SCENE, "SceneManager.LOBBY_SCENE points at it")
 	_expect(_sm.has_method(&"open_lobby"), "SceneManager.open_lobby exists")
 
@@ -89,7 +89,7 @@ func _test_scripts_and_routes() -> void:
 ## each narration id speaks the same key the screen shows.
 func _test_words_and_voice() -> void:
 	_begin("prompts are localized and spoken with the words on screen")
-	var constants: Dictionary = load("res://ui/lobby.gd").get_script_constant_map()
+	var constants: Dictionary = load("res://addons/utfpr_kinect/ui/lobby.gd").get_script_constant_map()
 	var raise_keys: Array = constants["RAISE_KEYS"]
 	var joined_keys: Array = constants["JOINED_KEYS"]
 	var raise_ids: Array = constants["RAISE_AUDIO"]
@@ -413,20 +413,20 @@ func _reset_input(seats: int) -> void:
 
 
 ## One synthetic body, as tests/test_multiplayer.gd builds them.
-func _body(id: int, x: float, raised: bool) -> PlayerInputState:
-	var s := PlayerInputState.new()
+func _body(id: int, x: float, raised: bool) -> UTFKctPlayerInputState:
+	var s := UTFKctPlayerInputState.new()
 	s.player_tracked = true
 	s.body_id = id
 	var z := 2.2
-	var t := GenericJoint.Tracking.TRACKED
-	s.set_joint(GenericJoint.Id.HEAD, JointData.create(Vector3(x, 0.60, z), t))
-	s.set_joint(GenericJoint.Id.TORSO, JointData.create(Vector3(x, 0.20, z), t))
-	s.set_joint(GenericJoint.Id.HIP_CENTER, JointData.create(Vector3(x, 0.0, z), t))
-	s.set_joint(GenericJoint.Id.SHOULDER_LEFT, JointData.create(Vector3(x - 0.18, 0.45, z), t))
-	s.set_joint(GenericJoint.Id.SHOULDER_RIGHT, JointData.create(Vector3(x + 0.18, 0.45, z), t))
-	s.set_joint(GenericJoint.Id.HAND_LEFT, JointData.create(Vector3(x - 0.25, 0.10, z - 0.2), t))
+	var t := UTFKctGenericJoint.Tracking.TRACKED
+	s.set_joint(UTFKctGenericJoint.Id.HEAD, UTFKctJointData.create(Vector3(x, 0.60, z), t))
+	s.set_joint(UTFKctGenericJoint.Id.TORSO, UTFKctJointData.create(Vector3(x, 0.20, z), t))
+	s.set_joint(UTFKctGenericJoint.Id.HIP_CENTER, UTFKctJointData.create(Vector3(x, 0.0, z), t))
+	s.set_joint(UTFKctGenericJoint.Id.SHOULDER_LEFT, UTFKctJointData.create(Vector3(x - 0.18, 0.45, z), t))
+	s.set_joint(UTFKctGenericJoint.Id.SHOULDER_RIGHT, UTFKctJointData.create(Vector3(x + 0.18, 0.45, z), t))
+	s.set_joint(UTFKctGenericJoint.Id.HAND_LEFT, UTFKctJointData.create(Vector3(x - 0.25, 0.10, z - 0.2), t))
 	var hand_y := 0.80 if raised else 0.10
-	s.set_joint(GenericJoint.Id.HAND_RIGHT, JointData.create(Vector3(x + 0.25, hand_y, z - 0.2), t))
+	s.set_joint(UTFKctGenericJoint.Id.HAND_RIGHT, UTFKctJointData.create(Vector3(x + 0.25, hand_y, z - 0.2), t))
 	return s
 
 

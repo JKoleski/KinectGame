@@ -13,10 +13,10 @@
 ## It installs itself as a child of the window root rather than of a scene, so it
 ## survives every scene change and is available during a minigame that is still
 ## being written.
-class_name DebugOverlay
+class_name UTFKctDebugOverlay
 extends CanvasLayer
 
-const BridgeSupervisorScript = preload("res://input/bridge_supervisor.gd")
+const BridgeSupervisorScript = preload("res://addons/utfpr_kinect/core/bridge_supervisor.gd")
 
 const OVERLAY_NAME: StringName = &"DebugOverlay"
 const REFRESH_SECONDS: float = 0.1
@@ -58,7 +58,7 @@ static func install(tree: SceneTree) -> CanvasLayer:
 	var existing := tree.root.get_node_or_null(NodePath(String(OVERLAY_NAME)))
 	if existing != null:
 		return existing as CanvasLayer
-	var overlay := DebugOverlay.new()
+	var overlay := UTFKctDebugOverlay.new()
 	overlay.name = OVERLAY_NAME
 	# Boot calls install from _ready while the root is still attaching the
 	# scene. Add the overlay after that setup completes so F1 is available.
@@ -153,7 +153,7 @@ func _build_bridge_panel(style: StyleBoxFlat) -> void:
 
 
 func _supervisor() -> BridgeSupervisorScript:
-	return InputManager.get_bridge_supervisor()
+	return UTFKctInputManager.get_bridge_supervisor()
 
 
 ## The [constant BRIDGE_KEYS] command a key press maps to, or an empty name.
@@ -169,14 +169,14 @@ static func command_for_key(event: InputEventKey) -> StringName:
 ## Runs one debug command against the bridge supervisor. Returns false when
 ## there is no supervisor or the command is unknown.
 func run_bridge_command(command: StringName) -> bool:
-	# Multiplayer commands belong to InputManager and work without a supervisor.
+	# Multiplayer commands belong to UTFKctInputManager and work without a supervisor.
 	match command:
 		&"toggle_multiplayer":
-			InputManager.set_multiplayer_enabled(not InputManager.is_multiplayer_enabled(), true)
+			UTFKctInputManager.set_multiplayer_enabled(not UTFKctInputManager.is_multiplayer_enabled(), true)
 			_refresh_left = 0.0
 			return true
 		&"cycle_join_mode":
-			InputManager.cycle_join_mode(true)
+			UTFKctInputManager.cycle_join_mode(true)
 			_refresh_left = 0.0
 			return true
 	var supervisor := _supervisor()
@@ -291,25 +291,25 @@ func compose_bridge() -> String:
 ## Roster section of the input panel. Public so tests can read it.
 func compose_multiplayer() -> String:
 	var lines: PackedStringArray = []
-	var enabled := InputManager.is_multiplayer_enabled()
+	var enabled := UTFKctInputManager.is_multiplayer_enabled()
 	lines.append("[b]MULTIPLAYER[/b]   [color=#%s]F11 turn %s   Shift+F11 join mode[/color]" % [
 		COLOUR_KEY.to_html(false), "off" if enabled else "on"])
 	lines.append(_row("roster", "[color=#%s]%s[/color]   join %s" % [
 		(COLOUR_GOOD if enabled else COLOUR_BAD).to_html(false),
-		"on" if enabled else "off", String(InputManager.get_join_mode())]))
+		"on" if enabled else "off", String(UTFKctInputManager.get_join_mode())]))
 	if not enabled:
 		return "\n".join(lines)
 	var pointers: PackedStringArray = []
-	for id: StringName in InputManager.get_pointer_ids():
+	for id: StringName in UTFKctInputManager.get_pointer_ids():
 		pointers.append(String(id))
 	lines.append(_row("cursors", "%s   joins %s   lobby %s   pointers %s" % [
-		String(InputManager.get_cursor_mode()), _on_off(InputManager.is_accepting_joins()),
-		_on_off(InputManager.is_lobby_open()), ", ".join(pointers)]))
-	var roster: PlayerRoster = InputManager.get_roster()
+		String(UTFKctInputManager.get_cursor_mode()), _on_off(UTFKctInputManager.is_accepting_joins()),
+		_on_off(UTFKctInputManager.is_lobby_open()), ", ".join(pointers)]))
+	var roster: UTFKctPlayerRoster = UTFKctInputManager.get_roster()
 	lines.append(_row("seats", "%d of %d in use   device tracks %d, asked for %d" % [
 		roster.occupied_count(), roster.get_max_players(),
-		InputManager.get_device_max_bodies(), InputManager.get_max_players()]))
-	for slot: PlayerSlot in roster.get_slots():
+		UTFKctInputManager.get_device_max_bodies(), UTFKctInputManager.get_max_players()]))
+	for slot: UTFKctPlayerSlot in roster.get_slots():
 		var status := "empty"
 		if slot.is_active():
 			status = "active"
@@ -330,17 +330,17 @@ func _on_off(value: bool) -> String:
 
 
 func _compose() -> String:
-	var profile := AccessibilityManager.get_profile()
-	var tracked := InputManager.is_player_tracked()
-	var adapter_reports := InputManager.get_adapter_report()
+	var profile := UTFKctAccessibilityManager.get_profile()
+	var tracked := UTFKctInputManager.is_player_tracked()
+	var adapter_reports := UTFKctInputManager.get_adapter_report()
 
 	var lines: PackedStringArray = []
 	lines.append("[b]INPUT[/b]   [color=#%s]F1 hide   F2 recalibrate[/color]" % COLOUR_KEY.to_html(false))
 	lines.append("")
 
-	lines.append(_row("source", String(InputManager.get_active_source())))
+	lines.append(_row("source", String(UTFKctInputManager.get_active_source())))
 	lines.append(_row("control", "%s (roster: %s)" % [
-		String(InputManager.get_control_state()), String(InputManager.get_roster_source())]))
+		String(UTFKctInputManager.get_control_state()), String(UTFKctInputManager.get_roster_source())]))
 	lines.append(_row(
 		"player",
 		"[color=#%s]%s[/color]" % [
@@ -348,8 +348,8 @@ func _compose() -> String:
 			"tracked" if tracked else "not tracked",
 		]
 	))
-	lines.append(_row("body id", str(InputManager.get_player_state().body_id)))
-	lines.append(_row("joints", str(InputManager.get_player_state().joints.size())))
+	lines.append(_row("body id", str(UTFKctInputManager.get_player_state().body_id)))
+	lines.append(_row("joints", str(UTFKctInputManager.get_player_state().joints.size())))
 	for entry: Dictionary in adapter_reports:
 		if not bool(entry["active"]):
 			continue
@@ -364,13 +364,13 @@ func _compose() -> String:
 	lines.append("")
 
 	lines.append("[b]POSITION[/b]")
-	var state := InputManager.get_player_state()
-	for hand: StringName in InputManager.get_hand_ids():
+	var state := UTFKctInputManager.get_player_state()
+	for hand: StringName in UTFKctInputManager.get_hand_ids():
 		var joint := state.get_joint(
-			GenericJoint.Id.HAND_LEFT if hand == &"left" else GenericJoint.Id.HAND_RIGHT)
+			UTFKctGenericJoint.Id.HAND_LEFT if hand == &"left" else UTFKctGenericJoint.Id.HAND_RIGHT)
 		var raw := joint.position if joint != null and joint.is_usable() else Vector3.ZERO
-		var offset := AccessibilityManager.get_hand_offset(hand)
-		var cursor := InputManager.get_hand_cursor(hand)
+		var offset := UTFKctAccessibilityManager.get_hand_offset(hand)
+		var cursor := UTFKctInputManager.get_hand_cursor(hand)
 		lines.append(_row("%s raw m" % hand, "x %+.3f  y %+.3f  z %+.3f" % [raw.x, raw.y, raw.z]))
 		lines.append(_row("%s vs shoulders" % hand, "x %+.3f  y %+.3f" % [offset.x, offset.y]))
 		lines.append(_row("%s cursor" % hand, "x %.3f  y %.3f" % [cursor.x, cursor.y]))
@@ -389,14 +389,14 @@ func _compose() -> String:
 			profile.down_limit, profile.up_limit, profile.vertical_span()
 		]
 	))
-	if AccessibilityManager.is_calibrating():
-		lines.append(_row("capturing", "axis %d" % AccessibilityManager.get_calibrating_axis()))
+	if UTFKctAccessibilityManager.is_calibrating():
+		lines.append(_row("capturing", "axis %d" % UTFKctAccessibilityManager.get_calibrating_axis()))
 	lines.append("")
 
 	lines.append("[b]GESTURE[/b]")
-	for hand: StringName in InputManager.get_hand_ids():
-		var owner_id := String(InputManager.get_hand_owner(hand))
-		var progress := InputManager.get_hand_dwell_progress(hand)
+	for hand: StringName in UTFKctInputManager.get_hand_ids():
+		var owner_id := String(UTFKctInputManager.get_hand_owner(hand))
+		var progress := UTFKctInputManager.get_hand_dwell_progress(hand)
 		lines.append(_row(
 			"%s dwell" % hand,
 			"%s  %.0f%%  of %.2fs  on %s" % [
@@ -410,7 +410,7 @@ func _compose() -> String:
 	lines.append("")
 
 	lines.append("[b]DEVICE[/b]")
-	var info := InputManager.get_device_info()
+	var info := UTFKctInputManager.get_device_info()
 	if info.is_empty():
 		lines.append(_row("info", "nothing announced"))
 	else:

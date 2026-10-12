@@ -19,10 +19,10 @@
 ## player needs to know is that the machine can see them.
 extends Control
 
-## AccessibilityManager's axis and edge constants, read from its script:
+## UTFKctAccessibilityManager's axis and edge constants, read from its script:
 ## autoload members cannot be read at compile time, and the step table has to
 ## be a constant.
-const AccessibilityManagerScript = preload("res://autoload/accessibility_manager.gd")
+const AccessibilityManagerScript = preload("res://addons/utfpr_kinect/core/accessibility_manager.gd")
 const AXIS_HORIZONTAL: int = AccessibilityManagerScript.AXIS_HORIZONTAL
 const AXIS_VERTICAL: int = AccessibilityManagerScript.AXIS_VERTICAL
 const EDGE_MIN: int = AccessibilityManagerScript.EDGE_MIN
@@ -99,7 +99,7 @@ var _skip: Label
 var _status: Label
 var _step_label: Label
 
-var _dwell: DwellDetector
+var _dwell: UTFKctDwellDetector
 var _step_index: int = -1
 var _current_axis: int = -1
 var _pause_left: float = 0.0
@@ -130,7 +130,7 @@ func _ready() -> void:
 	_status = get_node_or_null(status_label_path) as Label
 	_step_label = get_node_or_null(step_label_path) as Label
 
-	_dwell = DwellDetector.new()
+	_dwell = UTFKctDwellDetector.new()
 	_dwell.name = "ConfirmDwell"
 	# More forgiving than gameplay dwell: the player is being asked to hold a
 	# pose at the edge of their reach, which is the hardest place to be still.
@@ -154,7 +154,7 @@ func _process(delta: float) -> void:
 		_skip_calibration()
 		return
 
-	_tracked = InputManager.is_player_tracked()
+	_tracked = UTFKctInputManager.is_player_tracked()
 	var sample := _current_sample()
 	var offset: Vector3 = sample["offset"]
 	_sample_live = _tracked and bool(sample["tracked"])
@@ -224,12 +224,12 @@ func _pseudo(offset: Vector3) -> Vector2:
 	return Vector2(0.5 + offset.x / TRAIL_REFERENCE_SPAN, 0.5 + offset.y / TRAIL_REFERENCE_SPAN)
 
 
-## What this step reads, from AccessibilityManager.calibration_sample().
+## What this step reads, from UTFKctAccessibilityManager.calibration_sample().
 func _current_sample() -> Dictionary:
 	if _step_index < 0 or _step_index >= STEPS.size():
 		return {"ok": false, "tracked": false, "hand": &"", "offset": Vector3.ZERO}
 	var step := STEPS[_step_index]
-	return AccessibilityManager.calibration_sample(int(step["axis"]), int(step["edge"]))
+	return UTFKctAccessibilityManager.calibration_sample(int(step["axis"]), int(step["edge"]))
 
 
 func _step_hands() -> Array:
@@ -246,8 +246,8 @@ func _draw_trail(size: Vector2) -> void:
 		var colour := COLOUR_TRAIL
 		colour.a = age * 0.55
 		draw_line(
-			HandCursor.to_screen(_trail[i - 1], size),
-			HandCursor.to_screen(_trail[i], size),
+			UTFKctHandCursor.to_screen(_trail[i - 1], size),
+			UTFKctHandCursor.to_screen(_trail[i], size),
 			colour,
 			maxf(3.0, 14.0 * age),
 			true
@@ -263,8 +263,8 @@ func _draw_hands(size: Vector2) -> void:
 	for hand: StringName in [&"left", &"right"]:
 		if hand in wanted:
 			continue
-		var centre := HandCursor.to_screen(_pseudo(AccessibilityManager.get_hand_offset(hand)), size)
-		var colour := COLOUR_TRAIL if AccessibilityManager.is_hand_offset_live(hand) else COLOUR_DIM
+		var centre := UTFKctHandCursor.to_screen(_pseudo(UTFKctAccessibilityManager.get_hand_offset(hand)), size)
+		var colour := COLOUR_TRAIL if UTFKctAccessibilityManager.is_hand_offset_live(hand) else COLOUR_DIM
 		draw_arc(centre, 26.0, 0.0, TAU, 48, Color(colour.r, colour.g, colour.b, 0.6), 4.0, true)
 	if wanted.size() < 2:
 		return
@@ -273,14 +273,14 @@ func _draw_hands(size: Vector2) -> void:
 	for hand: StringName in wanted:
 		if hand == sample["hand"]:
 			continue
-		var centre := HandCursor.to_screen(_pseudo(AccessibilityManager.get_hand_offset(hand)), size)
-		var colour := COLOUR_ACCENT if AccessibilityManager.is_hand_offset_live(hand) else COLOUR_DIM
+		var centre := UTFKctHandCursor.to_screen(_pseudo(UTFKctAccessibilityManager.get_hand_offset(hand)), size)
+		var colour := COLOUR_ACCENT if UTFKctAccessibilityManager.is_hand_offset_live(hand) else COLOUR_DIM
 		draw_arc(centre, 40.0, 0.0, TAU, 56, colour, 5.0, true)
 		draw_circle(centre, 12.0, colour)
 
 
 func _draw_cursor(size: Vector2) -> void:
-	var centre := HandCursor.to_screen(_cursor, size)
+	var centre := UTFKctHandCursor.to_screen(_cursor, size)
 	var colour := COLOUR_ACCENT if _sample_live else COLOUR_DIM
 	draw_circle(centre, 52.0, Color(colour.r, colour.g, colour.b, 0.22))
 	draw_arc(centre, 52.0, 0.0, TAU, 64, colour, 6.0, true)
@@ -292,7 +292,7 @@ func _draw_cursor(size: Vector2) -> void:
 func _draw_progress(size: Vector2) -> void:
 	if _dwell.progress <= 0.0:
 		return
-	var centre := HandCursor.to_screen(_cursor, size)
+	var centre := UTFKctHandCursor.to_screen(_cursor, size)
 	draw_arc(
 		centre,
 		74.0,
@@ -338,7 +338,7 @@ func _advance_step() -> void:
 	# throw away the first one.
 	if axis != _current_axis:
 		_current_axis = axis
-		AccessibilityManager.begin_calibration(axis)
+		UTFKctAccessibilityManager.begin_calibration(axis)
 
 	_prompt_fallback = false
 	if _prompt != null:
@@ -381,7 +381,7 @@ func _snapshot_rearm_origin() -> void:
 	var next := _step_index + 1
 	if next >= STEPS.size():
 		return
-	var sample := AccessibilityManager.calibration_sample(int(STEPS[next]["axis"]), int(STEPS[next]["edge"]))
+	var sample := UTFKctAccessibilityManager.calibration_sample(int(STEPS[next]["axis"]), int(STEPS[next]["edge"]))
 	if bool(sample["ok"]):
 		_previous_capture = sample["offset"]
 		_has_rearm_origin = true
@@ -394,7 +394,7 @@ func _on_confirm() -> void:
 	var sample := _current_sample()
 	if not bool(sample["ok"]):
 		return
-	if not AccessibilityManager.record_calibration_extreme(int(step["axis"]), int(step["edge"])):
+	if not UTFKctAccessibilityManager.record_calibration_extreme(int(step["axis"]), int(step["edge"])):
 		return
 	_snapshot_rearm_origin()
 	AudioManager.play_sfx(&"confirm")
@@ -434,18 +434,18 @@ func _update_status() -> void:
 
 func _skip_calibration() -> void:
 	# A fresh default profile, not whatever half-finished capture is in flight.
-	AccessibilityManager.cancel_calibration()
-	AccessibilityManager.set_profile(AccessibilityProfile.new())
-	_hand_off(AccessibilityManager.get_profile())
+	UTFKctAccessibilityManager.cancel_calibration()
+	UTFKctAccessibilityManager.set_profile(UTFKctAccessibilityProfile.new())
+	_hand_off(UTFKctAccessibilityManager.get_profile())
 
 
 func _complete() -> void:
 	# Widening a too-small range happens here, inside finish_calibration.
-	AccessibilityManager.finish_calibration()
-	_hand_off(AccessibilityManager.get_profile())
+	UTFKctAccessibilityManager.finish_calibration()
+	_hand_off(UTFKctAccessibilityManager.get_profile())
 
 
-func _hand_off(profile: AccessibilityProfile) -> void:
+func _hand_off(profile: UTFKctAccessibilityProfile) -> void:
 	if _finished:
 		return
 	_finished = true

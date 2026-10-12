@@ -8,7 +8,7 @@
 ## starts every filter over.
 extends RefCounted
 
-const HandMotionFilter = preload("res://input/hand_motion_filter.gd")
+const HandMotionFilter = preload("res://addons/utfpr_kinect/core/hand_motion_filter.gd")
 
 ## joint id -> hand_motion_filter.gd instance
 var _filters: Dictionary = {}
@@ -25,20 +25,20 @@ func reset(body_id: int = -1) -> void:
 	_body_id = body_id
 
 
-func apply(state: PlayerInputState, delta: float, strength: float) -> void:
+func apply(state: UTFKctPlayerInputState, delta: float, strength: float) -> void:
 	if state.body_id != _body_id:
 		reset(state.body_id)
 	for id in state.joints.keys():
 		var joint := state.get_joint(int(id))
-		if joint == null or joint.tracking == GenericJoint.Tracking.NOT_TRACKED:
+		if joint == null or joint.tracking == UTFKctGenericJoint.Tracking.NOT_TRACKED:
 			_filters.erase(id)
 			_tracking.erase(id)
 			continue
-		if joint.tracking == GenericJoint.Tracking.TRACKED:
+		if joint.tracking == UTFKctGenericJoint.Tracking.TRACKED:
 			if not _filters.has(id):
 				_filters[id] = HandMotionFilter.new()
 			var filter = _filters[id]
-			if _tracking.get(id, GenericJoint.Tracking.TRACKED) != GenericJoint.Tracking.TRACKED:
+			if _tracking.get(id, UTFKctGenericJoint.Tracking.TRACKED) != UTFKctGenericJoint.Tracking.TRACKED:
 				filter.reset()
 			joint.position = filter.update_joint(joint.position, delta, strength)
 		elif _filters.has(id):

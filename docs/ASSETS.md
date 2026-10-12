@@ -79,11 +79,11 @@ The complete downloads and original licences are under `assets/kenney/`.
 | Pack | Source | Runtime files |
 | --- | --- | --- |
 | Cursor Pack 1.1 | https://kenney.nl/assets/cursor-pack | `assets/ui/kenney/hand_open.svg` |
-| UI Pack 2.0 | https://kenney.nl/assets/ui-pack | `assets/ui/kenney/panel.svg`, `star.svg`, `star_outline.svg` |
+| UI Pack 2.0 | https://kenney.nl/assets/ui-pack | `addons/utfpr_kinect/assets/kenney/panel.svg`, `assets/ui/kenney/star.svg`, `star_outline.svg` |
 
 The hand cursor comes from `Vector/Outline/hand_open.svg`. Its SVG viewport is
 128 by 128 with a 32 by 32 viewBox, so Godot imports it at display size. The
-paths are unchanged. A separate 32-pixel aim mark (`assets/ui/symbols/aim.svg`)
+paths are unchanged. A separate 32-pixel aim mark (`addons/utfpr_kinect/assets/symbols/aim.svg`)
 marks the exact point used for dwell targets, with a white rim, dark centre and
 yellow dot.
 
@@ -95,7 +95,8 @@ to `#F7FAFB`, and its outer border from `#989AAF` to `#172D3B`.
 for each life left and outlined for each lost one.
 
 `assets/ui/kenney/LICENSE-cursor.txt` and `LICENSE-ui.txt` sit beside the
-runtime copies.
+runtime copies. The module's `panel.svg` carries its own copy of
+`LICENSE-ui.txt` in `addons/utfpr_kinect/assets/kenney/`.
 
 ### Game theme
 
@@ -131,8 +132,8 @@ are geometric diagrams, not Kenney artwork. Rebuild with
 
 | Files | Purpose |
 | --- | --- |
-| `assets/ui/dwell/dwell_ring_00..20.svg` | Dwell progress ring with a knob at the head of the arc |
-| `assets/ui/symbols/aim.svg` | Exact cursor centre |
+| `addons/utfpr_kinect/assets/dwell/dwell_ring_00..20.svg` | Dwell progress ring with a knob at the head of the arc |
+| `addons/utfpr_kinect/assets/symbols/aim.svg` | Exact cursor centre |
 
 The dwell frame is `round(progress * 20)`, clamped to 0 through 20. It follows
 progress decay and never runs on its own animation clock. The knob's angle

@@ -2,22 +2,22 @@
 ## runs from the editor with no sensor and no bridge process.
 ##
 ## It does not shortcut the input pipeline. It synthesises a whole plausible
-## upper body in metres and hands that up as an ordinary [PlayerInputState], so
+## upper body in metres and hands that up as an ordinary [UTFKctPlayerInputState], so
 ## normalization, smoothing, dwell, swipe, lean and every consumer above take
 ## the identical code path they take with a real sensor. There is no "if mouse"
 ## branch anywhere above this file, which is the point: what a developer tests
 ## with a mouse is what a player gets with a sensor.
-class_name MouseKeyboardAdapter
-extends InputAdapter
+class_name UTFKctMouseKeyboardAdapter
+extends UTFKctInputAdapter
 
 ## The reach this synthetic body has, in metres from the shoulder centre. These
 ## match the default profile limits, so with an uncalibrated profile the mouse
 ## maps 1:1 onto the full 0..1 cursor span. After calibration the same synthetic
 ## metres run through the player's own limits, exactly as a real hand would.
-const REACH_LEFT: float = AccessibilityProfile.DEFAULT_LEFT_LIMIT
-const REACH_RIGHT: float = AccessibilityProfile.DEFAULT_RIGHT_LIMIT
-const REACH_DOWN: float = AccessibilityProfile.DEFAULT_DOWN_LIMIT
-const REACH_UP: float = AccessibilityProfile.DEFAULT_UP_LIMIT
+const REACH_LEFT: float = UTFKctAccessibilityProfile.DEFAULT_LEFT_LIMIT
+const REACH_RIGHT: float = UTFKctAccessibilityProfile.DEFAULT_RIGHT_LIMIT
+const REACH_DOWN: float = UTFKctAccessibilityProfile.DEFAULT_DOWN_LIMIT
+const REACH_UP: float = UTFKctAccessibilityProfile.DEFAULT_UP_LIMIT
 
 ## Synthetic skeleton, metres, sensor camera space.
 const SHOULDER_HALF_WIDTH: float = 0.19
@@ -106,8 +106,8 @@ func poll(delta: float) -> void:
 	_advance_swipe_impulse(delta)
 
 
-func get_player_state() -> PlayerInputState:
-	var state := PlayerInputState.new()
+func get_player_state() -> UTFKctPlayerInputState:
+	var state := UTFKctPlayerInputState.new()
 	state.source_id = get_source_id()
 	state.player_tracked = true
 	state.body_id = 1
@@ -200,7 +200,7 @@ func trigger_swipe_for_test(direction: int) -> void:
 	_start_impulse(signi(direction))
 
 
-func _build_body(state: PlayerInputState) -> void:
+func _build_body(state: UTFKctPlayerInputState) -> void:
 	var shoulder_left := Vector3(-SHOULDER_HALF_WIDTH, SHOULDER_HEIGHT, STAND_DISTANCE)
 	var shoulder_right := Vector3(SHOULDER_HALF_WIDTH, SHOULDER_HEIGHT, STAND_DISTANCE)
 	var centre := (shoulder_left + shoulder_right) * 0.5
@@ -213,42 +213,42 @@ func _build_body(state: PlayerInputState) -> void:
 	var hand := centre + relative
 	var idle_hand := centre + Vector3(-SHOULDER_HALF_WIDTH * 0.8, REACH_DOWN, -0.05)
 	if _raise_held:
-		# Straight up over the left shoulder. InputManager reads only the right
+		# Straight up over the left shoulder. UTFKctInputManager reads only the right
 		# hand of a mouse body, so this arm never gets a cursor or a press; only
 		# the roster's join rule, which reads both hands, sees it.
 		idle_hand = Vector3(shoulder_left.x, HEAD_HEIGHT + RAISED_HAND_ABOVE_HEAD, STAND_DISTANCE - 0.05)
 
-	var tracked := GenericJoint.Tracking.TRACKED
-	state.set_joint(GenericJoint.Id.HEAD, JointData.create(
+	var tracked := UTFKctGenericJoint.Tracking.TRACKED
+	state.set_joint(UTFKctGenericJoint.Id.HEAD, UTFKctJointData.create(
 		Vector3(0.0, HEAD_HEIGHT, STAND_DISTANCE), tracked))
-	state.set_joint(GenericJoint.Id.TORSO, JointData.create(
+	state.set_joint(UTFKctGenericJoint.Id.TORSO, UTFKctJointData.create(
 		Vector3(0.0, TORSO_HEIGHT, STAND_DISTANCE + 0.02), tracked))
-	state.set_joint(GenericJoint.Id.HIP_CENTER, JointData.create(
+	state.set_joint(UTFKctGenericJoint.Id.HIP_CENTER, UTFKctJointData.create(
 		Vector3(0.0, 0.0, STAND_DISTANCE + 0.03), tracked))
-	state.set_joint(GenericJoint.Id.SHOULDER_LEFT, JointData.create(shoulder_left, tracked))
-	state.set_joint(GenericJoint.Id.SHOULDER_RIGHT, JointData.create(shoulder_right, tracked))
+	state.set_joint(UTFKctGenericJoint.Id.SHOULDER_LEFT, UTFKctJointData.create(shoulder_left, tracked))
+	state.set_joint(UTFKctGenericJoint.Id.SHOULDER_RIGHT, UTFKctJointData.create(shoulder_right, tracked))
 
 	# The acting arm follows the pointer, the resting arm hangs (or is raised
 	# while the join button is held). Which side acts does not matter to
 	# anything downstream: the profile decides that.
 	_build_arm(state, shoulder_right, hand,
-		GenericJoint.Id.ELBOW_RIGHT, GenericJoint.Id.WRIST_RIGHT, GenericJoint.Id.HAND_RIGHT)
+		UTFKctGenericJoint.Id.ELBOW_RIGHT, UTFKctGenericJoint.Id.WRIST_RIGHT, UTFKctGenericJoint.Id.HAND_RIGHT)
 	_build_arm(state, shoulder_left, idle_hand,
-		GenericJoint.Id.ELBOW_LEFT, GenericJoint.Id.WRIST_LEFT, GenericJoint.Id.HAND_LEFT)
+		UTFKctGenericJoint.Id.ELBOW_LEFT, UTFKctGenericJoint.Id.WRIST_LEFT, UTFKctGenericJoint.Id.HAND_LEFT)
 
 
 func _build_arm(
-	state: PlayerInputState,
+	state: UTFKctPlayerInputState,
 	shoulder: Vector3,
 	hand: Vector3,
 	elbow_id: int,
 	wrist_id: int,
 	hand_id: int
 ) -> void:
-	var tracked := GenericJoint.Tracking.TRACKED
+	var tracked := UTFKctGenericJoint.Tracking.TRACKED
 	# A straight-line arm is enough: nothing in the game reads elbow angles, but
 	# leaving the joints out would make a mouse session look like a degraded
 	# sensor session, which is a worse lie than an approximate elbow.
-	state.set_joint(elbow_id, JointData.create(shoulder.lerp(hand, 0.45), tracked))
-	state.set_joint(wrist_id, JointData.create(shoulder.lerp(hand, 0.88), tracked))
-	state.set_joint(hand_id, JointData.create(hand, tracked))
+	state.set_joint(elbow_id, UTFKctJointData.create(shoulder.lerp(hand, 0.45), tracked))
+	state.set_joint(wrist_id, UTFKctJointData.create(shoulder.lerp(hand, 0.88), tracked))
+	state.set_joint(hand_id, UTFKctJointData.create(hand, tracked))

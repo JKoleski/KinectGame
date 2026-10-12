@@ -23,7 +23,7 @@
 ##
 ## Nothing under test is named at compile time. A --script main loop is
 ## compiled before the autoloads are registered, so a static reference to any
-## class that says `InputManager` would fail to compile that class and take
+## class that says `UTFKctInputManager` would fail to compile that class and take
 ## the suite with it. Everything is loaded inside the first process frame.
 extends SceneTree
 
@@ -40,6 +40,7 @@ const AUDIO_EXTENSIONS: PackedStringArray = [".ogg", ".wav", ".mp3"]
 ## in the list: this suite talks about ids, it does not narrate them.
 const SCAN_FOLDERS: PackedStringArray = [
 	"res://autoload", "res://data", "res://minigames", "res://scenes", "res://ui",
+	"res://addons/utfpr_kinect/core", "res://addons/utfpr_kinect/ui",
 ]
 
 var _passed: int = 0
@@ -160,7 +161,7 @@ func _test_narration_table_covers_every_reference() -> void:
 func _test_keys_follow_the_screen_conventions() -> void:
 	_begin("mapped keys follow the conventions the screens read")
 	var mismatches: PackedStringArray = []
-	var steps: Array = load("res://ui/calibration_ui.gd").get_script_constant_map()["STEPS"]
+	var steps: Array = load("res://addons/utfpr_kinect/ui/calibration_ui.gd").get_script_constant_map()["STEPS"]
 	var calibration_ok := true
 	for step: Dictionary in steps:
 		var id := String(step["audio"])

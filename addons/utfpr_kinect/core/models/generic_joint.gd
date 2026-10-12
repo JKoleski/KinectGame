@@ -2,7 +2,7 @@
 ##
 ## This is the intersection of what both supported sensor generations track
 ## reliably. Gameplay code may not ask for anything outside this list.
-class_name GenericJoint
+class_name UTFKctGenericJoint
 extends RefCounted
 
 enum Id {

@@ -3,7 +3,7 @@
 ## Limits are metres measured relative to the player's own shoulder centre, so
 ## a 10 cm reach and an 80 cm reach both map to the full 0..1 cursor span and the
 ## numbers mean the same thing on every sensor generation.
-class_name AccessibilityProfile
+class_name UTFKctAccessibilityProfile
 extends Resource
 
 ## How many hand trail looks and playfield backgrounds exist. Saved values
@@ -61,7 +61,7 @@ func vertical_span() -> float:
 ## centre and through this profile's limits. x grows to the player's right, y
 ## up. Returns (-1, -1) when the body is not tracked or the joint is unusable.
 ## Every metres-to-cursor conversion in the project goes through here.
-func normalize_joint(state: PlayerInputState, id: int) -> Vector2:
+func normalize_joint(state: UTFKctPlayerInputState, id: int) -> Vector2:
 	if state == null or not state.player_tracked:
 		return Vector2(-1.0, -1.0)
 	var joint := state.get_joint(id)

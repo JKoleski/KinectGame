@@ -7,7 +7,7 @@
 ## Exits 0 when everything passes, 1 otherwise.
 extends SceneTree
 
-const Supervisor = preload("res://input/bridge_supervisor.gd")
+const Supervisor = preload("res://addons/utfpr_kinect/core/bridge_supervisor.gd")
 const CONFIG_PATH := "user://bridge_supervisor_test.cfg"
 
 
@@ -76,7 +76,7 @@ func _process(_delta: float) -> bool:
 	print("")
 	print("=== Bridge supervisor tests ===")
 	print("")
-	var script: GDScript = load("res://input/bridge_supervisor.gd")
+	var script: GDScript = load("res://addons/utfpr_kinect/core/bridge_supervisor.gd")
 	if not script.can_instantiate():
 		print("FAIL bridge_supervisor.gd did not compile")
 		quit(1)
@@ -129,9 +129,9 @@ func _make(existing: Array = []) -> Array:
 func _sim_paths() -> Array:
 	var project := ProjectSettings.globalize_path("res://").trim_suffix("/")
 	return [
-		"%s/bridge/SimBridge/bin/Release/net7.0/SimBridge.exe" % project,
-		"%s/bridge/KinectV2Bridge/bin/Release/net48/KinectV2Bridge.exe" % project,
-		"%s/bridge/KinectV1Bridge/bin/Release/net48/KinectV1Bridge.exe" % project,
+		"%s/addons/utfpr_kinect/bridge/SimBridge/bin/Release/net7.0/SimBridge.exe" % project,
+		"%s/addons/utfpr_kinect/bridge/KinectV2Bridge/bin/Release/net48/KinectV2Bridge.exe" % project,
+		"%s/addons/utfpr_kinect/bridge/KinectV1Bridge/bin/Release/net48/KinectV1Bridge.exe" % project,
 	]
 
 
@@ -184,10 +184,10 @@ func _test_stall_rule() -> void:
 func _test_candidate_paths() -> void:
 	_section("candidate paths")
 	var editor := Supervisor.candidate_paths("v2", true, "C:/game/", "C:/godot")
-	_expect(editor[0] == "C:/game/bridge/KinectV2Bridge/bin/Release/net48/KinectV2Bridge.exe", "editor tries the Release build first")
-	_expect(editor.has("C:/game/bridge/KinectV2Bridge/bin/Debug/net48/KinectV2Bridge.exe"), "editor also tries Debug")
+	_expect(editor[0] == "C:/game/addons/utfpr_kinect/bridge/KinectV2Bridge/bin/Release/net48/KinectV2Bridge.exe", "editor tries the Release build first")
+	_expect(editor.has("C:/game/addons/utfpr_kinect/bridge/KinectV2Bridge/bin/Debug/net48/KinectV2Bridge.exe"), "editor also tries Debug")
 	var sim := Supervisor.candidate_paths("sim", true, "C:/game", "C:/godot")
-	_expect(sim[0].ends_with("bridge/SimBridge/bin/Release/net7.0/SimBridge.exe"), "sim uses the net7.0 output")
+	_expect(sim[0].ends_with("addons/utfpr_kinect/bridge/SimBridge/bin/Release/net7.0/SimBridge.exe"), "sim uses the net7.0 output")
 	var exported := Supervisor.candidate_paths("v1", false, "res://", "D:/City Power")
 	_expect(exported[0] == "D:/City Power/bridge/KinectV1Bridge/KinectV1Bridge.exe", "export looks in bridge/<Name>/ beside the game")
 	_expect(exported.has("D:/City Power/bridge/KinectV1Bridge.exe"), "export also accepts bridge/<Name>.exe")
@@ -198,9 +198,9 @@ func _test_candidate_paths() -> void:
 
 func _test_resolve_exe() -> void:
 	_section("exe resolution")
-	var have := {"C:/game/bridge/SimBridge/bin/Debug/net7.0/SimBridge.exe": true, "D:/tools/Sim.exe": true, "E:/g/custom/Sim.exe": true}
+	var have := {"C:/game/addons/utfpr_kinect/bridge/SimBridge/bin/Debug/net7.0/SimBridge.exe": true, "D:/tools/Sim.exe": true, "E:/g/custom/Sim.exe": true}
 	var exists := func(p: String) -> bool: return have.has(p)
-	_expect(Supervisor.resolve_exe("sim", "", true, "C:/game", "C:/godot", exists) == "C:/game/bridge/SimBridge/bin/Debug/net7.0/SimBridge.exe", "falls through to the first existing candidate")
+	_expect(Supervisor.resolve_exe("sim", "", true, "C:/game", "C:/godot", exists) == "C:/game/addons/utfpr_kinect/bridge/SimBridge/bin/Debug/net7.0/SimBridge.exe", "falls through to the first existing candidate")
 	_expect(Supervisor.resolve_exe("v2", "", true, "C:/game", "C:/godot", exists) == "", "no build means no exe")
 	_expect(Supervisor.resolve_exe("v2", "D:\\tools\\Sim.exe", true, "C:/game", "C:/godot", exists) == "D:/tools/Sim.exe", "absolute override wins, backslashes accepted")
 	_expect(Supervisor.resolve_exe("v2", "custom/Sim.exe", false, "res://", "E:/g", exists) == "E:/g/custom/Sim.exe", "relative override resolves beside the exported game")
@@ -660,16 +660,16 @@ func _test_settings_persist() -> void:
 
 func _test_debug_overlay_controls() -> void:
 	_section("debug overlay controls")
-	var input := root.get_node_or_null(^"InputManager")
+	var input := root.get_node_or_null(^"UTFKctInputManager")
 	var sup = input.get_bridge_supervisor() if input != null else null
-	_expect(sup != null, "InputManager owns a supervisor")
+	_expect(sup != null, "UTFKctInputManager owns a supervisor")
 	if sup == null:
 		return
 	_expect(sup.get_state() == &"disabled", "headless test runs never launch a bridge")
 	sup.config_path = CONFIG_PATH
 	# Loaded at run time: compiling it with this file would happen before the
 	# autoload names it uses are registered.
-	var overlay_script: GDScript = load("res://ui/debug_overlay.gd")
+	var overlay_script: GDScript = load("res://addons/utfpr_kinect/ui/debug_overlay.gd")
 	var overlay: Node = overlay_script.new()
 	root.add_child(overlay)
 	var text: String = overlay.compose_bridge()
@@ -704,14 +704,14 @@ func _test_debug_overlay_controls() -> void:
 	alt.alt_pressed = true
 	_expect(overlay.command_for_key(alt).is_empty(), "Alt+F11 does nothing")
 	_expect(overlay.command_for_key(_key(KEY_F12)).is_empty(), "F12 does nothing")
-	_expect(input.DEFAULT_JOIN_MODE == PlayerRoster.JOIN_RAISE_HAND, "players join by raising a hand unless a setting says otherwise")
+	_expect(input.DEFAULT_JOIN_MODE == UTFKctPlayerRoster.JOIN_RAISE_HAND, "players join by raising a hand unless a setting says otherwise")
 	var mp_before: bool = input.is_multiplayer_enabled()
 	var mode_before: StringName = input.get_join_mode()
 	_expect(overlay.run_bridge_command(&"toggle_multiplayer"), "multiplayer command runs")
 	_expect(input.is_multiplayer_enabled() != mp_before and sup.multi == input.is_multiplayer_enabled(), "multiplayer toggled and passed to the supervisor")
 	_expect(overlay.compose_multiplayer().contains("MULTIPLAYER"), "overlay has a multiplayer section")
 	_expect(overlay.run_bridge_command(&"cycle_join_mode"), "join mode command runs")
-	_expect(input.get_join_mode() == PlayerRoster.next_join_mode(mode_before), "join mode cycles")
+	_expect(input.get_join_mode() == UTFKctPlayerRoster.next_join_mode(mode_before), "join mode cycles")
 	var saved := ConfigFile.new()
 	saved.load(CONFIG_PATH)
 	_expect(bool(saved.get_value("multiplayer", "enabled", mp_before)) == input.is_multiplayer_enabled()
@@ -724,7 +724,7 @@ func _test_debug_overlay_controls() -> void:
 	seeded.set_value("multiplayer", "join_mode", "raise_hand")
 	seeded.save(CONFIG_PATH)
 	input._apply_multiplayer_cmdline(PackedStringArray(["--join-mode=stand_still", "--multiplayer"]))
-	_expect(input.get_join_mode() == PlayerRoster.JOIN_STAND_STILL, "--join-mode overrides the live mode")
+	_expect(input.get_join_mode() == UTFKctPlayerRoster.JOIN_STAND_STILL, "--join-mode overrides the live mode")
 	overlay.run_bridge_command(&"toggle_multiplayer")
 	saved = ConfigFile.new()
 	saved.load(CONFIG_PATH)

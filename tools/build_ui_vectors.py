@@ -2,7 +2,7 @@
 from pathlib import Path
 from math import cos, sin, pi
 
-ROOT = Path(__file__).resolve().parents[1] / "assets/ui"
+ROOT = Path(__file__).resolve().parents[1] / "addons/utfpr_kinect/assets"
 INK = "#172d3b"
 GOLD = "#ffcc00"
 

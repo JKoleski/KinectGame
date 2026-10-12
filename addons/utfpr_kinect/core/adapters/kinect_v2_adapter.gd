@@ -2,8 +2,8 @@
 ## closer, so it needs less smoothing.
 ##
 ## This declaration is the whole of the generation difference on the game side.
-class_name KinectV2Adapter
-extends KinectBridgeAdapter
+class_name UTFKctKinectV2Adapter
+extends UTFKctKinectBridgeAdapter
 
 
 func get_expected_dev() -> StringName:

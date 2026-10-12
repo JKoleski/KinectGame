@@ -4,7 +4,7 @@
 ## seated player with 10 cm of reach clears exactly the same threshold as a big
 ## arm sweep. A swipe is one event: it never scales by speed or distance, and
 ## whatever receives it decides how far anything moves.
-class_name SwipeDetector
+class_name UTFKctSwipeDetector
 extends Node
 
 signal swiped(direction: int)
@@ -25,16 +25,16 @@ var _cooldown_left: float = 0.0
 
 func _ready() -> void:
 	_refresh_thresholds()
-	AccessibilityManager.profile_changed.connect(_on_profile_changed)
+	UTFKctAccessibilityManager.profile_changed.connect(_on_profile_changed)
 
 
-func _on_profile_changed(_profile: AccessibilityProfile) -> void:
+func _on_profile_changed(_profile: UTFKctAccessibilityProfile) -> void:
 	_refresh_thresholds()
 
 
 func _refresh_thresholds() -> void:
-	_threshold = maxf(0.02, AccessibilityManager.get_swipe_threshold())
-	_max_duration = maxf(0.05, AccessibilityManager.get_swipe_max_duration())
+	_threshold = maxf(0.02, UTFKctAccessibilityManager.get_swipe_threshold())
+	_max_duration = maxf(0.05, UTFKctAccessibilityManager.get_swipe_max_duration())
 
 
 func feed(normalized: Vector2, delta: float) -> void:

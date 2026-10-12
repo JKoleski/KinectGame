@@ -4,7 +4,7 @@
 ## The screen asks for one seat at a time, always the lowest free one: "Player
 ## 1, raise your hand", then "Player 2, ..." up to the number of bodies the
 ## sensor tracks. The roster does the seating (a held raised hand, see
-## [PlayerRoster]); this screen only says whose turn it is and shows who is in.
+## [UTFKctPlayerRoster]); this screen only says whose turn it is and shows who is in.
 ## Two players raising together both get seats and the prompt moves past them.
 ## A player who leaves frees their seat after the roster's grace time, and the
 ## prompt goes back to that seat.
@@ -15,13 +15,13 @@
 ## the same words as on screen. A newer prompt cuts off an older one that has
 ## not finished, so the voice never lags behind the screen.
 ##
-## Opening the screen opens a lobby session on InputManager: multiplayer on
+## Opening the screen opens a lobby session on UTFKctInputManager: multiplayer on
 ## for this run only and joins allowed. Start keeps the seats, Back frees them
 ## and puts multiplayer back the way it was. Both go to Energy Slice.
 ##
 ## No tile sits in the top 15% of the screen, because with a mouse that strip
 ## is where the synthetic hand counts as raised.
-class_name PlayLobby
+class_name UTFKctPlayLobby
 extends Control
 
 const ICONS := "res://assets/ui/theme/icons/"
@@ -30,7 +30,7 @@ const CHECK_ICON := preload("res://assets/ui/theme/icons/gi_checkmark.png")
 
 ## The source id of the always-available mouse adapter. It tracks one body,
 ## so the lobby has one seat and says how the mouse raises a hand.
-const MOUSE_SOURCE: StringName = InputAdapter.SOURCE_MOUSE
+const MOUSE_SOURCE: StringName = UTFKctInputAdapter.SOURCE_MOUSE
 ## Bridge supervisor states in which the sensor is (re)starting. Turning
 ## multiplayer on restarts a bridge the game launched, and for a moment the
 ## mouse stands in for it.
@@ -79,8 +79,8 @@ var _join_bar: ProgressBar
 var _seats: GridContainer
 var _actions: VBoxContainer
 
-var _start_tile: DwellTile
-var _back_tile: DwellTile
+var _start_tile: UTFKctDwellTile
+var _back_tile: UTFKctDwellTile
 ## One card per seat, in slot order.
 var _cards: Array[PanelContainer] = []
 ## Slot index -> occupied on the last refresh, to spot new joins.
@@ -111,20 +111,20 @@ func _ready() -> void:
 	_actions = get_node_or_null(actions_path) as VBoxContainer
 
 	# The profile decides whether prompts are spoken, as on every screen.
-	AudioManager.set_narration_enabled(AccessibilityManager.get_profile().voice_instructions)
+	AudioManager.set_narration_enabled(UTFKctAccessibilityManager.get_profile().voice_instructions)
 
 	_build_actions()
 	resized.connect(_keep_top_clear)
 	_keep_top_clear()
-	InputManager.open_lobby_session()
+	UTFKctInputManager.open_lobby_session()
 	refresh()
 
 
 func _exit_tree() -> void:
 	# Leaving by any other route (a recalibration key, a scene change from
 	# code) keeps the seats, like Start does.
-	if not _leaving and InputManager.is_lobby_open():
-		InputManager.close_lobby_session(true)
+	if not _leaving and UTFKctInputManager.is_lobby_open():
+		UTFKctInputManager.close_lobby_session(true)
 
 
 func _process(_delta: float) -> void:
@@ -177,7 +177,7 @@ func get_seat_cards() -> Array[PanelContainer]:
 ## Re-reads the roster and redraws the screen. Runs every frame; a test can
 ## call it straight after stepping the roster.
 func refresh() -> void:
-	var roster := InputManager.get_roster()
+	var roster := UTFKctInputManager.get_roster()
 	if roster == null:
 		return
 	var count := roster.get_max_players()
@@ -210,21 +210,21 @@ func refresh() -> void:
 func _build_actions() -> void:
 	if _actions == null:
 		return
-	_start_tile = _make_tile(START_ID, DwellTile.Kind.PRIMARY, "gi_right.png",
+	_start_tile = _make_tile(START_ID, UTFKctDwellTile.Kind.PRIMARY, "gi_right.png",
 		"ui.lobby.start", &"PrimaryLabel")
 	_start_tile.size_flags_stretch_ratio = 1.6
 	_start_tile.activated.connect(_on_start)
 	_actions.add_child(_start_tile)
-	_back_tile = _make_tile(BACK_ID, DwellTile.Kind.NAV, "gi_arrowLeft.png",
+	_back_tile = _make_tile(BACK_ID, UTFKctDwellTile.Kind.NAV, "gi_arrowLeft.png",
 		"ui.lobby.back", &"NavLabel")
 	_back_tile.activated.connect(_on_back)
 	_actions.add_child(_back_tile)
 	_update_start(false)
 
 
-func _make_tile(id: StringName, kind: DwellTile.Kind, icon_file: String,
-		key: String, variation: StringName) -> DwellTile:
-	var tile := DwellTile.new()
+func _make_tile(id: StringName, kind: UTFKctDwellTile.Kind, icon_file: String,
+		key: String, variation: StringName) -> UTFKctDwellTile:
+	var tile := UTFKctDwellTile.new()
 	tile.name = "Tile_%s" % String(id)
 	tile.target_id = id
 	tile.kind = kind
@@ -236,7 +236,7 @@ func _make_tile(id: StringName, kind: DwellTile.Kind, icon_file: String,
 	column.add_theme_constant_override(&"separation", 12)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tile.add_child(column)
-	var dark := kind == DwellTile.Kind.PRIMARY
+	var dark := kind == UTFKctDwellTile.Kind.PRIMARY
 	column.add_child(_icon_rect(load(ICONS + icon_file), 76.0,
 		_color(&"text_dark" if dark else &"text_soft")))
 	var title := _label("Title", LocalizationManager.text(key), variation)
@@ -345,7 +345,7 @@ func _card_box(index: int, occupied: bool, asked: bool) -> StyleBoxFlat:
 # --- Per frame ---------------------------------------------------------------
 
 
-func _update_card(index: int, slot: PlayerSlot) -> void:
+func _update_card(index: int, slot: UTFKctPlayerSlot) -> void:
 	if index >= _cards.size():
 		return
 	var card := _cards[index]
@@ -368,7 +368,7 @@ func _update_card(index: int, slot: PlayerSlot) -> void:
 	(card.get_node(^"Column/StateRow/Check") as CanvasItem).visible = occupied and not lost
 
 
-func _update_prompt(roster: PlayerRoster) -> void:
+func _update_prompt(roster: UTFKctPlayerRoster) -> void:
 	if _title != null:
 		_title.text = LocalizationManager.text("ui.lobby.title")
 	if _subtitle != null:
@@ -386,7 +386,7 @@ func _update_prompt(roster: PlayerRoster) -> void:
 		var hints: PackedStringArray = []
 		# The roster's source, not the cursor's: while the mouse overrides a
 		# sensor the mouse cannot join, so the hint would be wrong.
-		if not _waiting and InputManager.get_roster_source() == MOUSE_SOURCE:
+		if not _waiting and UTFKctInputManager.get_roster_source() == MOUSE_SOURCE:
 			hints.append(LocalizationManager.text("ui.lobby.mouse_hint"))
 		if not _waiting and _prompt_slot >= 0 and roster.occupied_count() >= 1:
 			hints.append(LocalizationManager.text("ui.lobby.ready"))
@@ -407,7 +407,7 @@ func _update_start(enabled: bool) -> void:
 	if _start_tile.enabled != enabled:
 		_start_tile.set_enabled(enabled)
 	_start_tile.modulate.a = 1.0 if enabled else DISABLED_ALPHA
-	for tile: DwellTile in [_start_tile, _back_tile]:
+	for tile: UTFKctDwellTile in [_start_tile, _back_tile]:
 		if tile == null:
 			continue
 		var title := tile.get_node_or_null(^"Column/Title") as Label
@@ -459,9 +459,9 @@ func _keep_top_clear() -> void:
 
 
 func _sensor_starting() -> bool:
-	if String(InputManager.get_active_source()).is_empty():
+	if String(UTFKctInputManager.get_active_source()).is_empty():
 		return true
-	var supervisor := InputManager.get_bridge_supervisor()
+	var supervisor := UTFKctInputManager.get_bridge_supervisor()
 	if is_instance_valid(supervisor):
 		return SENSOR_STARTING_STATES.has(supervisor.get_state())
 	return false
@@ -475,7 +475,7 @@ func _on_start() -> void:
 		return
 	_leaving = true
 	AudioManager.stop_instruction()
-	InputManager.close_lobby_session(true)
+	UTFKctInputManager.close_lobby_session(true)
 	SceneManager.open_energy_slice()
 	_leaving = false
 
@@ -485,7 +485,7 @@ func _on_back() -> void:
 		return
 	_leaving = true
 	AudioManager.stop_instruction()
-	InputManager.close_lobby_session(false)
+	UTFKctInputManager.close_lobby_session(false)
 	SceneManager.open_energy_slice()
 	_leaving = false
 
@@ -494,7 +494,7 @@ func _on_back() -> void:
 
 
 func _slot_color(index: int) -> Color:
-	return PlayerSlot.COLORS[index % PlayerSlot.COLORS.size()]
+	return UTFKctPlayerSlot.COLORS[index % UTFKctPlayerSlot.COLORS.size()]
 
 
 ## "P1".."P6", the same tag the roster and the cursors use.

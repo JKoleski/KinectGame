@@ -180,11 +180,11 @@ func _check(condition: bool, description: String = "") -> void:
 	print("    FAIL  %s%s" % [description if not description.is_empty() else "check", where])
 
 
-## A Kinect body stays "tracked" with an inferred hand, but InputManager
+## A Kinect body stays "tracked" with an inferred hand, but UTFKctInputManager
 ## freezes the cursor on it. A frozen cursor must not finish an overlay or
 ## pause hold, and it must not count as the player being ready.
 func _check_inferred_hand(packed: PackedScene) -> void:
-	var im := root.get_node(^"InputManager")
+	var im := root.get_node(^"UTFKctInputManager")
 	var saved_active = im.get("_active")
 	var saved_state = im.get("_state")
 	var game := packed.instantiate() as Control
@@ -192,10 +192,10 @@ func _check_inferred_hand(packed: PackedScene) -> void:
 	await process_frame
 	await process_frame
 	im.set("_active", null)
-	var state := PlayerInputState.new()
+	var state := UTFKctPlayerInputState.new()
 	state.player_tracked = true
-	state.set_joint(GenericJoint.Id.HAND_RIGHT,
-		JointData.create(Vector3(0.2, 0.4, 1.8), GenericJoint.Tracking.INFERRED))
+	state.set_joint(UTFKctGenericJoint.Id.HAND_RIGHT,
+		UTFKctJointData.create(Vector3(0.2, 0.4, 1.8), UTFKctGenericJoint.Tracking.INFERRED))
 	im.set("_state", state)
 	im.set("_tracked", true)
 	_check(im.is_player_tracked() and not im.is_hand_tracked(&"right"),
@@ -232,7 +232,7 @@ func _check_inferred_hand(packed: PackedScene) -> void:
 		_dwell_tick(game, 0.1)
 	_check(not game._paused, "an inferred hand does not complete the pause hold")
 
-	state.get_joint(GenericJoint.Id.HAND_RIGHT).tracking = GenericJoint.Tracking.TRACKED
+	state.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT).tracking = UTFKctGenericJoint.Tracking.TRACKED
 	for i in 60:
 		game._hand_speeds = {&"right": 0.0}
 		_dwell_tick(game, 0.1)
@@ -250,7 +250,7 @@ func _check_inferred_hand(packed: PackedScene) -> void:
 ## drops to INFERRED for one frame. The hold pauses on those frames instead of
 ## restarting or passing to the left hand, and still completes.
 func _check_frozen_holder_keeps_the_hold(packed: PackedScene) -> void:
-	var im := root.get_node(^"InputManager")
+	var im := root.get_node(^"UTFKctInputManager")
 	var saved_active = im.get("_active")
 	var saved_state = im.get("_state")
 	var game := packed.instantiate() as Control
@@ -261,14 +261,14 @@ func _check_frozen_holder_keeps_the_hold(packed: PackedScene) -> void:
 	await process_frame
 	await process_frame
 	im.set("_active", null)
-	var state := PlayerInputState.new()
+	var state := UTFKctPlayerInputState.new()
 	state.player_tracked = true
-	var tracked := GenericJoint.Tracking.TRACKED
+	var tracked := UTFKctGenericJoint.Tracking.TRACKED
 	var centre := Vector3(0.0, 0.45, 2.1)
-	state.set_joint(GenericJoint.Id.SHOULDER_LEFT, JointData.create(centre + Vector3(-0.19, 0, 0), tracked))
-	state.set_joint(GenericJoint.Id.SHOULDER_RIGHT, JointData.create(centre + Vector3(0.19, 0, 0), tracked))
-	state.set_joint(GenericJoint.Id.HAND_LEFT, JointData.create(centre + Vector3(-0.1, 0.0, -0.3), tracked))
-	state.set_joint(GenericJoint.Id.HAND_RIGHT, JointData.create(centre + Vector3(0.1, 0.0, -0.3), tracked))
+	state.set_joint(UTFKctGenericJoint.Id.SHOULDER_LEFT, UTFKctJointData.create(centre + Vector3(-0.19, 0, 0), tracked))
+	state.set_joint(UTFKctGenericJoint.Id.SHOULDER_RIGHT, UTFKctJointData.create(centre + Vector3(0.19, 0, 0), tracked))
+	state.set_joint(UTFKctGenericJoint.Id.HAND_LEFT, UTFKctJointData.create(centre + Vector3(-0.1, 0.0, -0.3), tracked))
+	state.set_joint(UTFKctGenericJoint.Id.HAND_RIGHT, UTFKctJointData.create(centre + Vector3(0.1, 0.0, -0.3), tracked))
 	im.set("_state", state)
 	im.set("_tracked", true)
 	im.call("_reset_hands")
@@ -281,10 +281,10 @@ func _check_frozen_holder_keeps_the_hold(packed: PackedScene) -> void:
 	game._dwell_capture = false
 	game._dwell_age = 10.0
 	game._dwell_blocked.clear()
-	var right := state.get_joint(GenericJoint.Id.HAND_RIGHT)
+	var right := state.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT)
 	var holders: Array = []
 	for i in 80:
-		right.tracking = GenericJoint.Tracking.INFERRED if i % 4 == 3 else tracked
+		right.tracking = UTFKctGenericJoint.Tracking.INFERRED if i % 4 == 3 else tracked
 		im.call("_update_hands", 0.05)
 		game._pointers = {&"left": on_start, &"right": on_start}
 		_dwell_tick(game, 0.05)
@@ -342,7 +342,7 @@ func _check_spawn_and_look(packed: PackedScene) -> void:
 	game._free_target(fossil)
 	_check(orb.is_queued_for_deletion(), "freeing a target frees its orb")
 
-	var profile := AccessibilityProfile.new()
+	var profile := UTFKctAccessibilityProfile.new()
 	profile.trail_style = 2
 	profile.background_style = 1
 	profile.reduced_motion = true
@@ -471,7 +471,7 @@ func _point(game: Control, point: Vector2) -> void:
 
 
 func _dwell_tick(game: Control, delta: float) -> void:
-	# A headless run has no tracker. InputManager recomputes this flag on its
+	# A headless run has no tracker. UTFKctInputManager recomputes this flag on its
 	# own next frame, so setting it only lasts for this call.
-	root.get_node(^"InputManager").set("_tracked", true)
+	root.get_node(^"UTFKctInputManager").set("_tracked", true)
 	game._update_dwell(delta)

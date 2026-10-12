@@ -16,14 +16,14 @@ func _process(_delta: float) -> bool:
 	if _ran:
 		return true
 	_ran = true
-	var scene := load("res://scenes/calibration.tscn") as PackedScene
+	var scene := load("res://addons/utfpr_kinect/ui/calibration.tscn") as PackedScene
 	if scene == null:
 		push_error("calibration scene did not load")
 		quit(1)
 		return true
 	_screen = scene.instantiate()
 	root.add_child(_screen)
-	_access = root.get_node(^"AccessibilityManager")
+	_access = root.get_node(^"UTFKctAccessibilityManager")
 	# The capture rule is under test; an in-flight sound is irrelevant and keeps
 	# an Ogg playback resource alive during this short headless process.
 	var audio := root.get_node(^"AudioManager")
@@ -98,9 +98,9 @@ func _process(_delta: float) -> bool:
 	_screen.free()
 	_screen = null
 
-	# The rest drives the screen's own _process and its real DwellDetector,
+	# The rest drives the screen's own _process and its real UTFKctDwellDetector,
 	# the way a player completes a step: hold still until the hold fills.
-	root.get_node(^"InputManager").set("_tracked", true)
+	root.get_node(^"UTFKctInputManager").set("_tracked", true)
 	if not _up_step_survives_two_equal_hands():
 		return true
 	if not _down_step_ignores_a_frozen_lower_hand():
@@ -177,7 +177,7 @@ func _one_arm_prompt_follows_the_hand_in_use() -> bool:
 
 ## A fresh calibration screen already on [param step], armed and not paused.
 func _open_step(step: int) -> void:
-	_screen = (load("res://scenes/calibration.tscn") as PackedScene).instantiate()
+	_screen = (load("res://addons/utfpr_kinect/ui/calibration.tscn") as PackedScene).instantiate()
 	root.add_child(_screen)
 	for i in step:
 		_screen.call("_advance_step")
@@ -203,33 +203,33 @@ func _hold_until(key: String, pose: Callable) -> int:
 
 
 func _observe(left: Vector3, right: Vector3, left_tracked: bool, right_tracked: bool) -> void:
-	var state := PlayerInputState.new()
+	var state := UTFKctPlayerInputState.new()
 	state.player_tracked = true
-	var tracked := GenericJoint.Tracking.TRACKED
-	var inferred := GenericJoint.Tracking.INFERRED
+	var tracked := UTFKctGenericJoint.Tracking.TRACKED
+	var inferred := UTFKctGenericJoint.Tracking.INFERRED
 	var centre := Vector3(0.0, 0.45, 2.1)
-	state.set_joint(GenericJoint.Id.SHOULDER_LEFT, JointData.create(centre + Vector3(-0.19, 0, 0), tracked))
-	state.set_joint(GenericJoint.Id.SHOULDER_RIGHT, JointData.create(centre + Vector3(0.19, 0, 0), tracked))
+	state.set_joint(UTFKctGenericJoint.Id.SHOULDER_LEFT, UTFKctJointData.create(centre + Vector3(-0.19, 0, 0), tracked))
+	state.set_joint(UTFKctGenericJoint.Id.SHOULDER_RIGHT, UTFKctJointData.create(centre + Vector3(0.19, 0, 0), tracked))
 	if left_tracked or left != Vector3.ZERO:
-		state.set_joint(GenericJoint.Id.HAND_LEFT,
-			JointData.create(centre + left, tracked if left_tracked else inferred))
-	state.set_joint(GenericJoint.Id.HAND_RIGHT,
-		JointData.create(centre + right, tracked if right_tracked else inferred))
+		state.set_joint(UTFKctGenericJoint.Id.HAND_LEFT,
+			UTFKctJointData.create(centre + left, tracked if left_tracked else inferred))
+	state.set_joint(UTFKctGenericJoint.Id.HAND_RIGHT,
+		UTFKctJointData.create(centre + right, tracked if right_tracked else inferred))
 	_access.observe_hands(state)
 
 
-## Shows AccessibilityManager a body with both hands at these shoulder-relative
-## offsets, the way InputManager does every frame.
-func _see(left: Vector3, right: Vector3, left_inferred := false) -> PlayerInputState:
-	var state := PlayerInputState.new()
+## Shows UTFKctAccessibilityManager a body with both hands at these shoulder-relative
+## offsets, the way UTFKctInputManager does every frame.
+func _see(left: Vector3, right: Vector3, left_inferred := false) -> UTFKctPlayerInputState:
+	var state := UTFKctPlayerInputState.new()
 	state.player_tracked = true
-	var tracked := GenericJoint.Tracking.TRACKED
+	var tracked := UTFKctGenericJoint.Tracking.TRACKED
 	var centre := Vector3(0.0, 0.45, 2.1)
-	state.set_joint(GenericJoint.Id.SHOULDER_LEFT, JointData.create(centre + Vector3(-0.19, 0, 0), tracked))
-	state.set_joint(GenericJoint.Id.SHOULDER_RIGHT, JointData.create(centre + Vector3(0.19, 0, 0), tracked))
-	state.set_joint(GenericJoint.Id.HAND_LEFT, JointData.create(centre + left,
-		GenericJoint.Tracking.INFERRED if left_inferred else tracked))
-	state.set_joint(GenericJoint.Id.HAND_RIGHT, JointData.create(centre + right, tracked))
+	state.set_joint(UTFKctGenericJoint.Id.SHOULDER_LEFT, UTFKctJointData.create(centre + Vector3(-0.19, 0, 0), tracked))
+	state.set_joint(UTFKctGenericJoint.Id.SHOULDER_RIGHT, UTFKctJointData.create(centre + Vector3(0.19, 0, 0), tracked))
+	state.set_joint(UTFKctGenericJoint.Id.HAND_LEFT, UTFKctJointData.create(centre + left,
+		UTFKctGenericJoint.Tracking.INFERRED if left_inferred else tracked))
+	state.set_joint(UTFKctGenericJoint.Id.HAND_RIGHT, UTFKctJointData.create(centre + right, tracked))
 	_access.observe_hands(state)
 	return state
 

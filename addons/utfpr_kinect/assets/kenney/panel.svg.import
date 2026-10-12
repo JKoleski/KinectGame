@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://kb2w2yio6dqc"
-path="res://.godot/imported/panel.svg-a2bbcb730a0554d99f6e6b7c8245a8a8.ctex"
+path="res://.godot/imported/panel.svg-740227124cc3a91faea77b115b22b99f.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/kenney/panel.svg"
-dest_files=["res://.godot/imported/panel.svg-a2bbcb730a0554d99f6e6b7c8245a8a8.ctex"]
+source_file="res://addons/utfpr_kinect/assets/kenney/panel.svg"
+dest_files=["res://.godot/imported/panel.svg-740227124cc3a91faea77b115b22b99f.ctex"]
 
 [params]
 

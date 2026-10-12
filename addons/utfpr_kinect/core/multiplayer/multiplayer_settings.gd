@@ -1,4 +1,4 @@
-## The multiplayer settings InputManager persists, and its command-line flags.
+## The multiplayer settings UTFKctInputManager persists, and its command-line flags.
 ##
 ## They live beside the bridge debug settings, in their own [multiplayer]
 ## section of the supervisor's config file (user://bridge.cfg). Only the keys
@@ -16,7 +16,7 @@ const CURSOR_MODES: Array[StringName] = [CURSOR_MODE_FOLLOW, CURSOR_MODE_BOTH_HA
 const DEFAULT_CURSOR_MODE: StringName = CURSOR_MODE_FOLLOW
 ## Raising a hand is the default because nobody does it by accident.
 ## stand_still and either stay available as an explicit setting.
-const DEFAULT_JOIN_MODE: StringName = PlayerRoster.JOIN_RAISE_HAND
+const DEFAULT_JOIN_MODE: StringName = UTFKctPlayerRoster.JOIN_RAISE_HAND
 
 
 ## The saved settings as {enabled, join_mode, cursor_mode}, or an empty
@@ -64,8 +64,8 @@ static func parse_cmdline(args: PackedStringArray) -> Dictionary:
 				found["cursor_mode"] = cursor_mode
 		elif arg.begins_with("--join-mode="):
 			var join_mode := StringName(arg.get_slice("=", 1))
-			if PlayerRoster.JOIN_MODES.has(join_mode):
+			if UTFKctPlayerRoster.JOIN_MODES.has(join_mode):
 				found["join_mode"] = join_mode
 		elif arg.begins_with("--max-players="):
-			found["max_players"] = clampi(int(arg.get_slice("=", 1)), 1, PlayerRoster.HARD_MAX_PLAYERS)
+			found["max_players"] = clampi(int(arg.get_slice("=", 1)), 1, UTFKctPlayerRoster.HARD_MAX_PLAYERS)
 	return found

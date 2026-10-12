@@ -9,8 +9,8 @@ screen, so the game itself never asks for a big reach.
 Engine: Godot 4.7.2, GDScript. Energy Slice renders Kenney 3D props in a
 SubViewport beneath a 2D blade trail, labels and HUD.
 
-Read `CONTRACTS.md` before writing code. Read `PROTOCOL.md` before touching
-anything under `input/adapters/` or `bridge/`.
+Read `CONTRACTS.md` before writing code. Read `addons/utfpr_kinect/docs/PROTOCOL.md` before touching
+anything under `addons/utfpr_kinect/core/adapters/` or `addons/utfpr_kinect/bridge/`.
 
 ## History
 
@@ -26,48 +26,53 @@ still "City Power" so existing profiles keep loading.
 
 | Layer | Folder | Knows about |
 | --- | --- | --- |
-| Device input | `input/adapters`, `input/models`, `input/bridge_supervisor.gd` | UDP, JSON, Kinect generations, bridge processes |
-| Normalized input | `autoload/input_manager.gd`, `autoload/accessibility_manager.gd`, `input/gestures`, `input/hand_motion_filter.gd` | metres, 0..1 ranges, gesture thresholds |
+| Device input | `addons/utfpr_kinect/core/adapters`, `addons/utfpr_kinect/core/models`, `addons/utfpr_kinect/core/bridge_supervisor.gd` | UDP, JSON, Kinect generations, bridge processes |
+| Normalized input | `addons/utfpr_kinect/core/input_manager.gd`, `addons/utfpr_kinect/core/accessibility_manager.gd`, `addons/utfpr_kinect/core/gestures`, `addons/utfpr_kinect/core/hand_motion_filter.gd` | metres, 0..1 ranges, gesture thresholds |
 | Game | `minigames/energy_slice/` | targets, cuts, score, lives |
 | Session state | `autoload/game_manager.gd`, `autoload/scene_manager.gd`, `autoload/save_manager.gd` | rounds played, best score, which screen is open, the profile on disk |
-| Presentation | `ui/`, `autoload/audio_manager.gd`, `autoload/localization_manager.gd` | how it looks, sounds and reads |
+| Presentation | `ui/`, `addons/utfpr_kinect/ui/`, `autoload/audio_manager.gd`, `autoload/localization_manager.gd` | how it looks, sounds and reads |
 
-Hardware-specific code stops at `input/adapters/`. If the game script mentions
+Hardware-specific code stops at `addons/utfpr_kinect/core/adapters/`. If the game script mentions
 a Kinect, that is a bug.
 
 ## Folder map
 
 ```
-/autoload      AccessibilityManager InputManager AudioManager SaveManager
-               LocalizationManager GameManager SceneManager
-/input         bridge_supervisor.gd hand_motion_filter.gd
-  /adapters    input_adapter.gd kinect_bridge_adapter.gd
+/autoload      AudioManager SaveManager LocalizationManager GameManager SceneManager
+/addons/utfpr_kinect   the Kinect module (UTFKct* globals)
+  /core        accessibility_manager.gd (UTFKctAccessibilityManager)
+               input_manager.gd (UTFKctInputManager) accessibility_profile.gd
+               bridge_supervisor.gd hand_motion_filter.gd pointer_holds.gd
+               control_handoff.gd joint_smoother.gd
+    /adapters  input_adapter.gd kinect_bridge_adapter.gd
                kinect_v1_adapter.gd kinect_v2_adapter.gd mouse_keyboard_adapter.gd
-  /models      generic_joint.gd joint_data.gd player_input_state.gd
-  /gestures    swipe_detector.gd dwell_detector.gd movement_detector.gd lean_detector.gd
-  /multiplayer player_roster.gd player_slot.gd   (opt-in, see MULTIPLAYER.md)
+    /models    generic_joint.gd joint_data.gd player_input_state.gd
+    /gestures  swipe_detector.gd dwell_detector.gd movement_detector.gd lean_detector.gd
+    /multiplayer player_roster.gd player_slot.gd multiplayer_settings.gd
+               (opt-in, see addons/utfpr_kinect/docs/MULTIPLAYER.md)
+  /ui          calibration_ui accessibility_ui cursor dwell_progress dwell_tile
+               debug_overlay lobby, with calibration.tscn lobby.tscn
+               cursor.tscn accessibility_ui.tscn beside their scripts
+  /assets      dwell ring, aim mark and cursor hint panel
+  /bridge      KinectV1Bridge/ KinectV2Bridge/ SimBridge/ Shared/ Tests/
+               (C#, outside the game; .gdignore keeps Godot out)
+  /docs        PROTOCOL.md KINECT_INTEGRATION.md MULTIPLAYER.md
+  /examples    four_corners/ (worked example for KINECT_INTEGRATION.md)
 /minigames
   /energy_slice energy_slice.gd energy_slice_rules.gd energy_slice_visuals.gd
                hand_trail.gd shaders/
-/examples      four_corners/ (worked example for KINECT_INTEGRATION.md)
-/ui            boot calibration_ui settings_host accessibility_ui cursor
-               dwell_progress dwell_tile debug_overlay lobby
-/data          accessibility_profile.gd narration_texts.gd
+/ui            boot settings_host
+/data          narration_texts.gd
 /locales       en.json (authoritative), de.json, pt-br.json
-/scenes        main.tscn calibration.tscn settings.tscn lobby.tscn
-               minigames/energy_slice.tscn ui/accessibility_ui.tscn ui/cursor.tscn
+/scenes        main.tscn settings.tscn minigames/energy_slice.tscn
 /assets
   /models      Kenney GLBs (industrial, nature), each with Textures/colormap.png
   /kenney      raw downloaded packs, carries .gdignore so Godot skips them
-  /ui          Kenney cursor and UI copies, the game theme, backgrounds, and
-               the aim mark and dwell ring built by tools/build_ui_vectors.py
+  /ui          Kenney cursor and UI copies, the game theme and backgrounds
   /audio       sfx/ and narration/
 /tools         build_audio.py build_ui_vectors.py build_ui_theme.gd
 /tests         headless SceneTree suites plus fixtures/
-/bridge        KinectV1Bridge/ KinectV2Bridge/ SimBridge/ Shared/ Tests/
-               (C#, outside the game)
-/docs          this file, CONTRACTS.md, PROTOCOL.md, KINECT_INTEGRATION.md,
-               MULTIPLAYER.md, ASSETS.md
+/docs          this file, CONTRACTS.md, ASSETS.md
 ```
 
 ## Scene flow
@@ -91,7 +96,7 @@ ends at zero lives, the overlay shows the score with Play again and Settings, an
 Play again starts a fresh round in the same scene. There is no menu to navigate.
 The start panel's Play together button opens the lobby, which seats players
 one at a time and returns to Energy Slice on Start or Back; see
-`docs/MULTIPLAYER.md`.
+`addons/utfpr_kinect/docs/MULTIPLAYER.md`.
 
 `energy_slice.gd` calls `GameManager.start_round()` when a round begins and
 `GameManager.finish_round(score)` at game over. `GameManager` keeps rounds
@@ -125,17 +130,17 @@ only, so the protocol leaves it out and dwell does that job everywhere.
 
 ## Two hands
 
-InputManager keeps a left and a right hand, each with its own cursor, filter,
+UTFKctInputManager keeps a left and a right hand, each with its own cursor, filter,
 dwell and claimed target. A hand's cursor moves only on TRACKED samples, so an
 INFERRED frame freezes that hand alone and can never move the other cursor or
 swap them. A hand below 10 percent of the calibrated height is resting and is
 ignored until it rises past 16 percent. Menus, calibration and the Energy
 Slice overlays take either hand; a target is held by one hand at a time, so
 two hands on one tile fire it once. There is no single-cursor API. Swipes and
-the movement detector read one hand InputManager picks internally. The mouse
+the movement detector read one hand UTFKctInputManager picks internally. The mouse
 is the right hand.
 
-Menus loop over `InputManager.get_pointer_ids()` rather than naming the two
+Menus loop over `UTFKctInputManager.get_pointer_ids()` rather than naming the two
 hands. With nobody seated that list is the left and right hand. After Play
 together seats players, it holds one pointer per seat (two in the
 `both_hands` cursor mode), each tinted in its seat colour with a "P1" badge,
@@ -188,9 +193,9 @@ button draws a blade, and holding the cursor still performs dwell like a hand.
 
 With a Kinect connected, the mouse is hidden and ignored while Kinect hands
 are on screen. Moving it well or clicking takes control back. The handover is
-described in `docs/KINECT_INTEGRATION.md`.
+described in `addons/utfpr_kinect/docs/KINECT_INTEGRATION.md`.
 
-`bridge/SimBridge` replays synthetic skeletons over the real UDP protocol and
+`addons/utfpr_kinect/bridge/SimBridge` replays synthetic skeletons over the real UDP protocol and
 announces itself as `kinect_v1` or `kinect_v2`. That is how adapter switching
 and device compensation get tested without hardware.
 
@@ -208,7 +213,7 @@ and the licence.
 
 - `godot --headless --path . --quit` must import with no script errors.
 - A round must be playable start to game over with mouse and keyboard alone.
-- `bridge/SimBridge` must drive the game with the sensor adapters selected,
+- `addons/utfpr_kinect/bridge/SimBridge` must drive the game with the sensor adapters selected,
   proving the adapter switch and the protocol without hardware.
 - Every suite listed in the README's Tests section exits 0, including
   `tests/test_lobby.gd` and `tests/test_player_cursors.gd`.

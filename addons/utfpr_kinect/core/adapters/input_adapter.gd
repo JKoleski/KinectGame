@@ -1,9 +1,9 @@
-## Base class for everything that can produce a [PlayerInputState].
+## Base class for everything that can produce a [UTFKctPlayerInputState].
 ##
-## This file and its siblings in input/adapters/ are the only place in the
+## This file and its siblings in addons/utfpr_kinect/core/adapters/ are the only place in the
 ## project allowed to know about transports, wire formats or device families.
 ## Everything above this layer sees metres and normalized numbers.
-class_name InputAdapter
+class_name UTFKctInputAdapter
 extends RefCounted
 
 ## Carries the device description an adapter learned about its source.
@@ -17,38 +17,38 @@ const SOURCE_MOUSE: StringName = &"mouse_keyboard"
 const SOURCE_KINECT_V1: StringName = &"kinect_v1"
 const SOURCE_KINECT_V2: StringName = &"kinect_v2"
 
-## Adapters InputManager should register, in no particular order. Loaded by path
+## Adapters UTFKctInputManager should register, in no particular order. Loaded by path
 ## at runtime so the base class does not compile-depend on its own subclasses,
 ## and so nothing outside this folder has to name a device.
 const REGISTRY: Array[String] = [
-	"res://input/adapters/mouse_keyboard_adapter.gd",
-	"res://input/adapters/kinect_v1_adapter.gd",
-	"res://input/adapters/kinect_v2_adapter.gd",
+	"res://addons/utfpr_kinect/core/adapters/mouse_keyboard_adapter.gd",
+	"res://addons/utfpr_kinect/core/adapters/kinect_v1_adapter.gd",
+	"res://addons/utfpr_kinect/core/adapters/kinect_v2_adapter.gd",
 ]
 
 
-## Builds one instance of every registered adapter. InputManager calls this so
+## Builds one instance of every registered adapter. UTFKctInputManager calls this so
 ## it never has to mention a device name.
-static func create_all() -> Array[InputAdapter]:
-	var built: Array[InputAdapter] = []
+static func create_all() -> Array[UTFKctInputAdapter]:
+	var built: Array[UTFKctInputAdapter] = []
 	for path: String in REGISTRY:
 		if not ResourceLoader.exists(path):
-			push_warning("InputAdapter: registered adapter missing at %s" % path)
+			push_warning("UTFKctInputAdapter: registered adapter missing at %s" % path)
 			continue
 		var script := load(path) as GDScript
 		if script == null:
-			push_warning("InputAdapter: %s is not a script" % path)
+			push_warning("UTFKctInputAdapter: %s is not a script" % path)
 			continue
 		var made: Variant = script.new()
-		if made is InputAdapter:
+		if made is UTFKctInputAdapter:
 			built.append(made)
 		else:
-			push_warning("InputAdapter: %s does not extend InputAdapter" % path)
+			push_warning("UTFKctInputAdapter: %s does not extend UTFKctInputAdapter" % path)
 	return built
 
 
 ## Acquire whatever the adapter needs. Returning false means "not usable on this
-## machine", never "fatal"; InputManager just skips it.
+## machine", never "fatal"; UTFKctInputManager just skips it.
 func initialize() -> bool:
 	return true
 
@@ -62,15 +62,15 @@ func is_available() -> bool:
 	return false
 
 
-## Called once per frame by InputManager, for every registered adapter, so an
+## Called once per frame by UTFKctInputManager, for every registered adapter, so an
 ## adapter can notice a source appearing while a different one is active.
 @warning_ignore("unused_parameter")
 func poll(delta: float) -> void:
 	pass
 
 
-func get_player_state() -> PlayerInputState:
-	var state := PlayerInputState.new()
+func get_player_state() -> UTFKctPlayerInputState:
+	var state := UTFKctPlayerInputState.new()
 	state.source_id = get_source_id()
 	return state
 
@@ -78,8 +78,8 @@ func get_player_state() -> PlayerInputState:
 ## Every body this source tracks right now, one fresh state each, for the
 ## multiplayer roster. Single-body sources return their one tracked state, so
 ## the roster also runs on a desk with the mouse.
-func get_all_player_states() -> Array[PlayerInputState]:
-	var out: Array[PlayerInputState] = []
+func get_all_player_states() -> Array[UTFKctPlayerInputState]:
+	var out: Array[UTFKctPlayerInputState] = []
 	var state := get_player_state()
 	if state != null and state.player_tracked:
 		out.append(state)
@@ -87,13 +87,13 @@ func get_all_player_states() -> Array[PlayerInputState]:
 
 
 ## Most recent player mask for the tracked body, or an empty dictionary when
-## this source has none. See KinectBridgeAdapter for the format.
+## this source has none. See UTFKctKinectBridgeAdapter for the format.
 func get_player_silhouette() -> Dictionary:
 	return {}
 
 
 ## True for the always-available fallback that arbitration ends on when no
-## sensor is live. InputManager hands control to it when the mouse is used
+## sensor is live. UTFKctInputManager hands control to it when the mouse is used
 ## over a connected Kinect.
 func is_fallback() -> bool:
 	return false

@@ -16,8 +16,8 @@ extends SceneTree
 const TIMEOUT_SECONDS: float = 6.0
 
 var _expected_dev: StringName = &"kinect_v1"
-var _v1: InputAdapter
-var _v2: InputAdapter
+var _v1: UTFKctInputAdapter
+var _v2: UTFKctInputAdapter
 var _elapsed: float = 0.0
 var _saw_hello: bool = false
 var _saw_tracked: bool = false
@@ -34,8 +34,8 @@ func _initialize() -> void:
 
 	print("Listening for a bridge announcing '%s' ..." % _expected_dev)
 
-	var adapters := InputAdapter.create_all()
-	for adapter: InputAdapter in adapters:
+	var adapters := UTFKctInputAdapter.create_all()
+	for adapter: UTFKctInputAdapter in adapters:
 		match adapter.get_source_id():
 			&"kinect_v1":
 				_v1 = adapter
@@ -62,8 +62,8 @@ func _process(delta: float) -> bool:
 	_v1.poll(delta)
 	_v2.poll(delta)
 
-	var active: InputAdapter = _v1 if _expected_dev == &"kinect_v1" else _v2
-	var other: InputAdapter = _v2 if _expected_dev == &"kinect_v1" else _v1
+	var active: UTFKctInputAdapter = _v1 if _expected_dev == &"kinect_v1" else _v2
+	var other: UTFKctInputAdapter = _v2 if _expected_dev == &"kinect_v1" else _v1
 
 	var info: Dictionary = active.get_device_info()
 	if not _saw_hello and not info.is_empty():
@@ -72,12 +72,12 @@ func _process(delta: float) -> bool:
 		print("  heard hello: %s" % info)
 
 	if active.is_available():
-		var state: PlayerInputState = active.get_player_state()
+		var state: UTFKctPlayerInputState = active.get_player_state()
 		if state != null and state.player_tracked:
 			if not _saw_tracked:
 				_saw_tracked = true
 				for key: int in state.joints.keys():
-					_joint_names.append(GenericJoint.wire_from_id(key))
+					_joint_names.append(UTFKctGenericJoint.wire_from_id(key))
 				_joint_names.sort()
 				print("  first tracked body after %.2fs" % _elapsed)
 
@@ -103,7 +103,7 @@ func _process(delta: float) -> bool:
 	return false
 
 
-func _evaluate_state(state: PlayerInputState) -> void:
+func _evaluate_state(state: UTFKctPlayerInputState) -> void:
 	_check(_saw_hello, "the bridge announced itself before any body arrived")
 
 	# The protocol's eleven generic joints, and nothing outside them.
@@ -114,7 +114,7 @@ func _evaluate_state(state: PlayerInputState) -> void:
 		"all eleven generic joints arrived and nothing else (got %d)" % _joint_names.size())
 
 	# The values have to be plausible metres, not parse garbage.
-	var head: JointData = state.get_joint(GenericJoint.Id.HEAD)
+	var head: UTFKctJointData = state.get_joint(UTFKctGenericJoint.Id.HEAD)
 	_check(head != null and head.is_usable(), "the head joint is usable")
 	if head != null:
 		_check(head.position.z > 0.3 and head.position.z < 6.0,
@@ -125,22 +125,22 @@ func _evaluate_state(state: PlayerInputState) -> void:
 	var centre: Vector3 = state.shoulder_center()
 	_check(centre.length() > 0.0, "a shoulder centre could be derived")
 
-	var hand: JointData = state.get_joint(GenericJoint.Id.HAND_RIGHT)
+	var hand: UTFKctJointData = state.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT)
 	if hand == null or not hand.is_usable():
-		hand = state.get_joint(GenericJoint.Id.HAND_LEFT)
+		hand = state.get_joint(UTFKctGenericJoint.Id.HAND_LEFT)
 	_check(hand != null and hand.is_usable(), "a usable hand was selected")
 
 	# The whole point of the abstraction: a normalized cursor comes out the far
 	# end, from a real datagram, with no gameplay code touching a joint.
 	# Autoload names do not resolve at compile time inside a --script main loop,
 	# so reach it through the tree instead.
-	var access: Node = root.get_node_or_null("/root/AccessibilityManager")
-	_check(access != null, "AccessibilityManager is reachable")
+	var access: Node = root.get_node_or_null("/root/UTFKctAccessibilityManager")
+	_check(access != null, "UTFKctAccessibilityManager is reachable")
 	if access != null:
 		access.observe_hands(state)
-		var normalized: Vector2 = access.normalize_joint(state, GenericJoint.Id.HAND_RIGHT)
+		var normalized: Vector2 = access.normalize_joint(state, UTFKctGenericJoint.Id.HAND_RIGHT)
 		if normalized.x < 0.0:
-			normalized = access.normalize_joint(state, GenericJoint.Id.HAND_LEFT)
+			normalized = access.normalize_joint(state, UTFKctGenericJoint.Id.HAND_LEFT)
 		_check(normalized.x >= 0.0 and normalized.x <= 1.0
 				and normalized.y >= 0.0 and normalized.y <= 1.0,
 			"normalized cursor %s is inside 0..1" % normalized)

@@ -1,6 +1,6 @@
 [gd_scene load_steps=2 format=3]
 
-[ext_resource type="Script" path="res://ui/calibration_ui.gd" id="1_calib"]
+[ext_resource type="Script" path="res://addons/utfpr_kinect/ui/calibration_ui.gd" id="1_calib"]
 
 [node name="Calibration" type="Control"]
 layout_mode = 3

@@ -17,8 +17,8 @@ config/features=PackedStringArray("4.7", "GL Compatibility")
 
 [autoload]
 
-AccessibilityManager="*res://autoload/accessibility_manager.gd"
-InputManager="*res://autoload/input_manager.gd"
+UTFKctAccessibilityManager="*res://addons/utfpr_kinect/core/accessibility_manager.gd"
+UTFKctInputManager="*res://addons/utfpr_kinect/core/input_manager.gd"
 AudioManager="*res://autoload/audio_manager.gd"
 SaveManager="*res://autoload/save_manager.gd"
 LocalizationManager="*res://autoload/localization_manager.gd"

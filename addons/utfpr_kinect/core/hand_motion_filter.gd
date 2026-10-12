@@ -31,12 +31,12 @@ func reset() -> void:
 ## Inferred joints are predictions from the sensor, not new measured positions.
 ## Keep the last trusted result until a tracked sample arrives.
 func update(raw: Vector2, delta: float, strength: float,
-		tracking: int = GenericJoint.Tracking.TRACKED) -> Vector2:
+		tracking: int = UTFKctGenericJoint.Tracking.TRACKED) -> Vector2:
 	if not _initialized:
 		_position = raw
 		_initialized = true
 		return raw
-	if tracking != GenericJoint.Tracking.TRACKED:
+	if tracking != UTFKctGenericJoint.Tracking.TRACKED:
 		return _position
 	if strength <= 0.0:
 		_position = raw

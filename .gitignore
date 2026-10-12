@@ -5,8 +5,8 @@
 .vscode/
 
 # .NET build output for the bridges and their tests
-bin/
-obj/
+addons/utfpr_kinect/bridge/**/bin/
+addons/utfpr_kinect/bridge/**/obj/
 
 # Exported game builds (export_presets.cfg writes them to the project root)
 /*.exe

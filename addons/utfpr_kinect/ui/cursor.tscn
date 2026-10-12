@@ -1,12 +1,12 @@
 [gd_scene load_steps=7 format=3]
 
-[ext_resource type="Script" path="res://ui/cursor.gd" id="1_cursor"]
-[ext_resource type="Script" path="res://ui/dwell_progress.gd" id="2_dwell"]
+[ext_resource type="Script" path="res://addons/utfpr_kinect/ui/cursor.gd" id="1_cursor"]
+[ext_resource type="Script" path="res://addons/utfpr_kinect/ui/dwell_progress.gd" id="2_dwell"]
 [ext_resource type="Texture2D" path="res://assets/ui/kenney/hand_open.svg" id="3_hand"]
-[ext_resource type="Texture2D" path="res://assets/ui/kenney/panel.svg" id="4_panel"]
-[ext_resource type="Texture2D" path="res://assets/ui/dwell/dwell_ring_00.svg" id="5_ring"]
+[ext_resource type="Texture2D" path="res://addons/utfpr_kinect/assets/kenney/panel.svg" id="4_panel"]
+[ext_resource type="Texture2D" path="res://addons/utfpr_kinect/assets/dwell/dwell_ring_00.svg" id="5_ring"]
 
-[ext_resource type="Texture2D" path="res://assets/ui/symbols/aim.svg" id="6_aim"]
+[ext_resource type="Texture2D" path="res://addons/utfpr_kinect/assets/symbols/aim.svg" id="6_aim"]
 
 [node name="Cursor" type="CanvasLayer"]
 layer = 80

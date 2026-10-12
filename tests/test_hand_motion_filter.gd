@@ -1,6 +1,6 @@
 extends SceneTree
 
-const FilterScript = preload("res://input/hand_motion_filter.gd")
+const FilterScript = preload("res://addons/utfpr_kinect/core/hand_motion_filter.gd")
 
 
 func _initialize() -> void:
@@ -80,7 +80,7 @@ func _initialize() -> void:
 	filter.reset()
 	var trusted := filter.update(Vector2(0.4, 0.5), 1.0 / 30.0, 0.35)
 	assert(filter.update(Vector2(0.9, 0.5), 1.0 / 30.0, 0.35,
-		GenericJoint.Tracking.INFERRED).is_equal_approx(trusted),
+		UTFKctGenericJoint.Tracking.INFERRED).is_equal_approx(trusted),
 		"An inferred hand must not move the trusted cursor")
 	filter.reset()
 	var torso := filter.update_joint(Vector3(0.0, 1.0, 2.0), 1.0 / 30.0, 0.35)
@@ -91,17 +91,17 @@ func _initialize() -> void:
 
 
 func _test_inferred_dwell() -> void:
-	var manager := root.get_node(^"InputManager")
-	var prior_state: PlayerInputState = manager._state
+	var manager := root.get_node(^"UTFKctInputManager")
+	var prior_state: UTFKctPlayerInputState = manager._state
 	var prior_tracked: bool = manager._tracked
 	var prior_owner: StringName = manager.get_hand_owner(&"right")
-	var state := PlayerInputState.new()
+	var state := UTFKctPlayerInputState.new()
 	state.player_tracked = true
 	state.body_id = 71
-	state.set_joint(GenericJoint.Id.HAND_LEFT,
-		JointData.create(Vector3.ZERO, GenericJoint.Tracking.TRACKED))
-	state.set_joint(GenericJoint.Id.HAND_RIGHT,
-		JointData.create(Vector3.ZERO, GenericJoint.Tracking.TRACKED))
+	state.set_joint(UTFKctGenericJoint.Id.HAND_LEFT,
+		UTFKctJointData.create(Vector3.ZERO, UTFKctGenericJoint.Tracking.TRACKED))
+	state.set_joint(UTFKctGenericJoint.Id.HAND_RIGHT,
+		UTFKctJointData.create(Vector3.ZERO, UTFKctGenericJoint.Tracking.TRACKED))
 	manager._state = state
 	manager._tracked = true
 	manager.set_hand_owner(&"right", &"filter_test")
@@ -109,8 +109,8 @@ func _test_inferred_dwell() -> void:
 	manager._feed_gestures(0.1)
 	var before: float = manager.get_hand_dwell_progress(&"right")
 	assert(before > 0.0)
-	state.get_joint(GenericJoint.Id.HAND_LEFT).tracking = GenericJoint.Tracking.INFERRED
-	state.get_joint(GenericJoint.Id.HAND_RIGHT).tracking = GenericJoint.Tracking.INFERRED
+	state.get_joint(UTFKctGenericJoint.Id.HAND_LEFT).tracking = UTFKctGenericJoint.Tracking.INFERRED
+	state.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT).tracking = UTFKctGenericJoint.Tracking.INFERRED
 	manager._feed_gestures(0.1)
 	assert(manager.get_hand_dwell_progress(&"right") < before,
 		"Dwell must drain while only inferred hands are available")

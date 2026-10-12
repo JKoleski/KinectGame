@@ -9,22 +9,22 @@ Engine: Godot 4.7, GDScript. Typed signals and `class_name` throughout.
 ## Layer rule
 
 ```
-bridge process -> input/adapters -> InputManager -> AccessibilityManager
-    -> input/gestures -> minigames/energy_slice -> GameManager
+bridge process -> addons/utfpr_kinect/core/adapters -> UTFKctInputManager -> UTFKctAccessibilityManager
+    -> addons/utfpr_kinect/core/gestures -> minigames/energy_slice -> GameManager
     -> ui + AudioManager
 ```
 
 An arrow is the only permitted direction of dependency. Concretely:
 
-- Nothing outside `input/adapters/` may mention UDP, JSON, `kinect_v1`, or `kinect_v2`.
+- Nothing outside `addons/utfpr_kinect/core/adapters/` may mention UDP, JSON, `kinect_v1`, or `kinect_v2`.
 - Nothing in `minigames/` or `ui/` may read raw joints. They consume normalized
   values and signals.
 - No script may use `get_node("../../..")`. Wire with `@export`, groups, or signals.
 
-## input/models/generic_joint.gd
+## addons/utfpr_kinect/core/models/generic_joint.gd
 
 ```gdscript
-class_name GenericJoint
+class_name UTFKctGenericJoint
 enum Id { HEAD, TORSO, HIP_CENTER, SHOULDER_LEFT, SHOULDER_RIGHT,
           ELBOW_LEFT, ELBOW_RIGHT, WRIST_LEFT, WRIST_RIGHT,
           HAND_LEFT, HAND_RIGHT }
@@ -34,39 +34,39 @@ static func id_from_wire(key: String) -> int      # "hand_left" -> Id.HAND_LEFT,
 static func wire_from_id(id: int) -> String
 ```
 
-## input/models/joint_data.gd
+## addons/utfpr_kinect/core/models/joint_data.gd
 
 ```gdscript
-class_name JointData
+class_name UTFKctJointData
 var position: Vector3          # metres, sensor space
-var tracking: int              # GenericJoint.Tracking
+var tracking: int              # UTFKctGenericJoint.Tracking
 func is_usable() -> bool       # tracking >= INFERRED
 ```
 
-## input/models/player_input_state.gd
+## addons/utfpr_kinect/core/models/player_input_state.gd
 
 The single value object every adapter produces and every consumer reads.
 
 ```gdscript
-class_name PlayerInputState
+class_name UTFKctPlayerInputState
 var player_tracked: bool
-var joints: Dictionary            # int (GenericJoint.Id) -> JointData
+var joints: Dictionary            # int (UTFKctGenericJoint.Id) -> UTFKctJointData
 var source_id: StringName         # &"kinect_v1" | &"kinect_v2" | &"mouse_keyboard"
 var body_id: int
 var timestamp_ms: int
 
-func get_joint(id: int) -> JointData          # null when absent
+func get_joint(id: int) -> UTFKctJointData          # null when absent
 func shoulder_center() -> Vector3             # midpoint; falls back to torso, then origin
-func duplicate_state() -> PlayerInputState
+func duplicate_state() -> UTFKctPlayerInputState
 ```
 
-`PlayerInputState` carries raw metres only. Normalization is AccessibilityManager's
+`UTFKctPlayerInputState` carries raw metres only. Normalization is UTFKctAccessibilityManager's
 job, never an adapter's.
 
-## input/adapters/input_adapter.gd
+## addons/utfpr_kinect/core/adapters/input_adapter.gd
 
 ```gdscript
-class_name InputAdapter extends RefCounted
+class_name UTFKctInputAdapter extends RefCounted
 
 signal device_announced(info: Dictionary)   # the hello payload
 signal device_lost()
@@ -74,9 +74,9 @@ signal device_lost()
 func initialize() -> bool
 func shutdown() -> void
 func is_available() -> bool
-func poll(delta: float) -> void             # called once per frame by InputManager
-func get_player_state() -> PlayerInputState
-func get_all_player_states() -> Array[PlayerInputState]  # every tracked body, fresh objects; base returns the one tracked state
+func poll(delta: float) -> void             # called once per frame by UTFKctInputManager
+func get_player_state() -> UTFKctPlayerInputState
+func get_all_player_states() -> Array[UTFKctPlayerInputState]  # every tracked body, fresh objects; base returns the one tracked state
 func get_max_bodies() -> int                # bodies tracked at once; base 1, bridges read hello "bodies"
 func get_priority() -> int                  # kinect 100, mouse_keyboard 0
 func get_source_id() -> StringName
@@ -105,7 +105,7 @@ func get_expected_dev() -> StringName
 That is the whole of the v1/v2 difference on the game side. Joint counts, SDK
 calls, FOV, and depth resolution are absorbed by the bridge and the protocol.
 
-## autoload/input_manager.gd  (autoload name `InputManager`)
+## addons/utfpr_kinect/core/input_manager.gd  (autoload name `UTFKctInputManager`)
 
 ```gdscript
 signal player_detected()
@@ -126,12 +126,12 @@ const REST_ENTER_Y := 0.10     # normalized height below which a hand is resting
 const REST_EXIT_Y := 0.16      # it must rise above this to point again
 
 func is_player_tracked() -> bool
-func get_player_state() -> PlayerInputState
+func get_player_state() -> UTFKctPlayerInputState
 func get_active_source() -> StringName          # the source driving the cursors
 func get_roster_source() -> StringName          # the arbitration winner; the roster reads it
 func get_device_info() -> Dictionary
 
-# Kinect / mouse hand-off. See docs/KINECT_INTEGRATION.md.
+# Kinect / mouse hand-off. See addons/utfpr_kinect/docs/KINECT_INTEGRATION.md.
 const CONTROL_KINECT := &"kinect"               # Kinect hands on screen: OS cursor hidden, mouse ignored
 const CONTROL_MOUSE := &"mouse"                 # everything else; always this with no Kinect
 signal control_state_changed(state: StringName)
@@ -152,16 +152,16 @@ func get_hand_owner(hand) -> StringName
 func get_target_hand(target_id) -> StringName     # which hand holds a target, or &""
 func get_hand_dwell_progress(hand) -> float
 
-# Multiplayer roster (opt-in, off by default). See docs/MULTIPLAYER.md.
-signal roster_player_joined(slot: PlayerSlot)
-signal roster_player_left(slot: PlayerSlot)
-signal roster_slot_changed(slot: PlayerSlot, old_body_id: int)
-signal roster_player_lost(slot: PlayerSlot)
-signal roster_player_restored(slot: PlayerSlot)
+# Multiplayer roster (opt-in, off by default). See addons/utfpr_kinect/docs/MULTIPLAYER.md.
+signal roster_player_joined(slot: UTFKctPlayerSlot)
+signal roster_player_left(slot: UTFKctPlayerSlot)
+signal roster_slot_changed(slot: UTFKctPlayerSlot, old_body_id: int)
+signal roster_player_lost(slot: UTFKctPlayerSlot)
+signal roster_player_restored(slot: UTFKctPlayerSlot)
 signal multiplayer_changed(enabled: bool)
 signal join_mode_changed(mode: StringName)
 
-func get_roster() -> PlayerRoster                 # always exists; idle while multiplayer is off
+func get_roster() -> UTFKctPlayerRoster                 # always exists; idle while multiplayer is off
 func is_multiplayer_enabled() -> bool
 func set_multiplayer_enabled(enabled: bool, persist := false) -> void
 func get_join_mode() -> StringName                # &"raise_hand", &"stand_still" or &"either"
@@ -171,7 +171,7 @@ func set_max_players(count: int) -> void          # 1..6, further capped by the 
 func get_max_players() -> int
 func get_device_max_bodies() -> int
 
-# Per-player pointers and the Play together session. See docs/MULTIPLAYER.md.
+# Per-player pointers and the Play together session. See addons/utfpr_kinect/docs/MULTIPLAYER.md.
 const CURSOR_MODE_FOLLOW := &"follow"
 const CURSOR_MODE_BOTH_HANDS := &"both_hands"
 signal cursor_mode_changed(mode: StringName)
@@ -197,7 +197,7 @@ Every per-hand call above also takes a pointer id from `get_pointer_ids()`.
 
 Without a seated player, multiplayer never changes the single-player path.
 `get_player_state()`, both hand cursors, dwell, gestures and Energy Slice read
-the locked body exactly as before, and InputManager feeds the roster after that
+the locked body exactly as before, and UTFKctInputManager feeds the roster after that
 work each frame from `get_all_player_states()`, which builds separate state
 objects. Once a seat is taken, the roster runs first and the lead seat's body
 feeds the single-player path, so gameplay follows the lead player.
@@ -215,32 +215,32 @@ present or pointing, so an arm hanging at the player's side cannot charge
 targets along the bottom edge. The mouse never rests.
 
 Swipes and the movement detector read one hand, the primary, which is internal
-to InputManager. It starts as the right hand and moves to the left hand only
+to UTFKctInputManager. It starts as the right hand and moves to the left hand only
 after the right hand has been unable to point for 0.4 s while the left hand
 can. There is no single-cursor API any more; scenes use the per-hand calls.
 
-InputManager is a facade. Its rules live in helpers beside it in `input/`:
+UTFKctInputManager is a facade. Its rules live in helpers beside it in `addons/utfpr_kinect/core/`:
 `pointer_holds.gd` (every pointer's record, claim and dwell hold),
 `control_handoff.gd` (Kinect and mouse hand-off timing), `joint_smoother.gd`
 (per-joint filtering) and `multiplayer/multiplayer_settings.gd` (saved
 multiplayer settings and command-line flags). None of them has a
-`class_name`; only InputManager's own calls are the contract.
+`class_name`; only UTFKctInputManager's own calls are the contract.
 
-InputManager owns adapter selection and arbitration: it polls every registered
+UTFKctInputManager owns adapter selection and arbitration: it polls every registered
 adapter, and the available adapter with the highest `get_priority()` wins. The
 mouse/keyboard adapter is always registered and always available, so the game
 runs with no sensor attached. A sensor appearing mid-session takes over; a sensor
 disappearing hands control straight back to mouse/keyboard.
 
-## autoload/accessibility_manager.gd  (`AccessibilityManager`)
+## addons/utfpr_kinect/core/accessibility_manager.gd  (`UTFKctAccessibilityManager`)
 
 ```gdscript
-signal profile_changed(profile: AccessibilityProfile)
-signal calibration_completed(profile: AccessibilityProfile)
+signal profile_changed(profile: UTFKctAccessibilityProfile)
+signal calibration_completed(profile: UTFKctAccessibilityProfile)
 
-func get_profile() -> AccessibilityProfile
-func observe_hands(state: PlayerInputState) -> void   # records both hands for calibration; InputManager calls it each frame
-func normalize_joint(state: PlayerInputState, id: int) -> Vector2  # clamped 0..1; -1,-1 if absent
+func get_profile() -> UTFKctAccessibilityProfile
+func observe_hands(state: UTFKctPlayerInputState) -> void   # records both hands for calibration; UTFKctInputManager calls it each frame
+func normalize_joint(state: UTFKctPlayerInputState, id: int) -> Vector2  # clamped 0..1; -1,-1 if absent
 func get_dwell_duration() -> float
 func get_swipe_threshold() -> float      # normalized units, not metres
 func get_swipe_max_duration() -> float
@@ -259,8 +259,8 @@ func apply_device_defaults(info: Dictionary) -> void  # called on adapter_change
 ```
 
 Normalization is body-relative, never sensor-absolute. It lives in one place,
-`AccessibilityProfile.normalize_joint`, and the AccessibilityManager and
-`PlayerSlot` calls both go through it:
+`UTFKctAccessibilityProfile.normalize_joint`, and the UTFKctAccessibilityManager and
+`UTFKctPlayerSlot` calls both go through it:
 
 ```gdscript
 var rel := hand.position - state.shoulder_center()
@@ -285,10 +285,10 @@ and an 80 cm reach both map to the full 0..1 span, and the result is identical o
 v1 and v2. Calibration must also enforce a minimum span (about 6 cm) so a player
 who barely moves during calibration does not end up with a hair-trigger cursor.
 
-## data/accessibility_profile.gd
+## addons/utfpr_kinect/core/accessibility_profile.gd
 
 ```gdscript
-class_name AccessibilityProfile extends Resource
+class_name UTFKctAccessibilityProfile extends Resource
 const DEFAULT_LEFT_LIMIT := -0.35          # metres, relative to shoulder centre
 const DEFAULT_RIGHT_LIMIT := 0.35
 const DEFAULT_DOWN_LIMIT := -0.30
@@ -312,26 +312,26 @@ const MINIMUM_SPAN := 0.06                  # calibration and save repair keep a
 @export var trail_style: int = 0            # hand trail colour: 0 blue, 1 orange, 2 green, 3 purple
 @export var background_style: int = 0       # playfield tile: 0 dark, 1 mid, 2 light green
 
-func normalize_joint(state: PlayerInputState, id: int) -> Vector2   # clamped 0..1; -1,-1 if absent
+func normalize_joint(state: UTFKctPlayerInputState, id: int) -> Vector2   # clamped 0..1; -1,-1 if absent
 ```
 
 Older saves also hold `preferred_hand` and `auto_hand`. SaveManager ignores
 both keys on load and removes them on the next save.
 
-## input/gestures
+## addons/utfpr_kinect/core/gestures
 
-Plain `Node`s. Each reads its thresholds from AccessibilityManager on `_ready()`
+Plain `Node`s. Each reads its thresholds from UTFKctAccessibilityManager on `_ready()`
 and again on `profile_changed`. None of them know what a minigame is.
 
 ```gdscript
-class_name SwipeDetector extends Node
+class_name UTFKctSwipeDetector extends Node
 signal swiped(direction: int)                  # -1 left, +1 right
 @export var cooldown: float = 0.6
 func feed(normalized: Vector2, delta: float) -> void
 ```
 
 ```gdscript
-class_name DwellDetector extends Node
+class_name UTFKctDwellDetector extends Node
 signal dwell_started()
 signal dwell_progress_changed(progress: float)
 signal dwell_completed()
@@ -343,7 +343,7 @@ var progress: float
 ```
 
 ```gdscript
-class_name MovementDetector extends Node
+class_name UTFKctMovementDetector extends Node
 signal moved(normalized_delta: Vector2)
 func feed(normalized: Vector2, delta: float) -> void
 var horizontal_direction: int
@@ -352,9 +352,9 @@ var normalized_delta: Vector2
 ```
 
 ```gdscript
-class_name LeanDetector extends Node
+class_name UTFKctLeanDetector extends Node
 signal lean_changed(direction: int)
-func feed(state: PlayerInputState, delta: float) -> void
+func feed(state: UTFKctPlayerInputState, delta: float) -> void
 ```
 
 Swipe uses normalized, calibrated, body-relative displacement, so a small gesture
@@ -405,7 +405,7 @@ static func create_fragment(kind: StringName, side: int) -> Node3D   # side -1 o
 `scenes/minigames/energy_slice.tscn`. It exposes no API to other scripts. It
 calls out to:
 
-- `InputManager.get_hand_ids()`, `is_hand_tracked()` and `get_hand_cursor()`
+- `UTFKctInputManager.get_hand_ids()`, `is_hand_tracked()` and `get_hand_cursor()`
   every frame, and `is_player_tracked()` to freeze play when tracking drops.
 - `GameManager.start_round()` when a round starts and
   `GameManager.finish_round(score)` at game over.
@@ -554,10 +554,10 @@ signal transition_started(to: StringName)
 signal transition_finished(to: StringName)
 signal scene_unavailable(id: StringName, path: String)
 
-const CALIBRATION_SCENE := "res://scenes/calibration.tscn"
+const CALIBRATION_SCENE := "res://addons/utfpr_kinect/ui/calibration.tscn"
 const SETTINGS_SCENE := "res://scenes/settings.tscn"
 const ENERGY_SLICE_SCENE := "res://scenes/minigames/energy_slice.tscn"
-const LOBBY_SCENE := "res://scenes/lobby.tscn"
+const LOBBY_SCENE := "res://addons/utfpr_kinect/ui/lobby.tscn"
 
 func register_scene(id: StringName, path: String) -> void
 func open_calibration() -> void
@@ -573,8 +573,8 @@ A missing scene file shows a developer notice with the path and emits
 ## autoload/save_manager.gd  (`SaveManager`)
 
 ```gdscript
-func load_profile() -> AccessibilityProfile       # never null
-func save_profile(p: AccessibilityProfile) -> void
+func load_profile() -> UTFKctAccessibilityProfile       # never null
+func save_profile(p: UTFKctAccessibilityProfile) -> void
 func has_profile() -> bool                        # a calibrated profile is on disk
 func last_load_used_defaults() -> bool
 func get_saved_locale() -> String                 # "" when none was saved
@@ -593,7 +593,7 @@ read is type checked, and `_repair` fixes inverted or zero-width limits.
 ```
 
 ```gdscript
-class_name HandCursor extends CanvasLayer
+class_name UTFKctHandCursor extends CanvasLayer
 static func to_screen(normalized: Vector2, viewport_size: Vector2) -> Vector2
 static func to_normalized(point: Vector2, viewport_size: Vector2) -> Vector2
 func is_hint_visible() -> bool
@@ -602,7 +602,7 @@ func is_hint_visible() -> bool
 ```
 
 ```gdscript
-class_name AccessibilityUI            # the settings panel
+class_name UTFKctAccessibilityUI            # the settings panel
 signal closed()
 @export var allow_calibration: bool = true
 func get_page() -> int
@@ -611,11 +611,11 @@ func get_visible_target_ids() -> Array[StringName]
 
 ```gdscript
 class_name SettingsHost extends Control   # root of scenes/settings.tscn
-# Hosts AccessibilityUI and calls SceneManager.open_energy_slice() on closed.
+# Hosts UTFKctAccessibilityUI and calls SceneManager.open_energy_slice() on closed.
 ```
 
 ```gdscript
-class_name PlayLobby extends Control     # root of scenes/lobby.tscn
+class_name UTFKctPlayLobby extends Control     # root of addons/utfpr_kinect/ui/lobby.tscn
 func get_prompt_slot() -> int            # seat being asked for, -1 when full
 func is_start_enabled() -> bool          # at least one seat taken
 func is_waiting_for_sensor() -> bool
@@ -629,7 +629,7 @@ func refresh() -> void                   # re-read the roster; runs every frame
 ```
 
 ```gdscript
-class_name DwellTile extends PanelContainer
+class_name UTFKctDwellTile extends PanelContainer
 signal activated()
 signal focus_changed(focused: bool)
 @export var target_id: StringName
@@ -647,8 +647,8 @@ cannot take a free tile from a hand that is really there. A second hand over
 the same tile only lights the focus ring. If the charging hand leaves, the other hand starts its own hold.
 A tile fires once per hold and re-arms only after every hand has left it.
 
-`DwellProgress` (a `Sprite2D`) draws the dwell ring; `only_hand` limits it to
-one hand's holds. `ui/calibration_ui.gd` runs the four-step calibration (left
+`UTFKctDwellProgress` (a `Sprite2D`) draws the dwell ring; `only_hand` limits it to
+one hand's holds. `addons/utfpr_kinect/ui/calibration_ui.gd` runs the four-step calibration (left
 hand left, right hand right, both hands up, both hands down) and calls
 `SceneManager.open_energy_slice()` when it finishes or is skipped.
 

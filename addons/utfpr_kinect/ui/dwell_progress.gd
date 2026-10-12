@@ -3,14 +3,14 @@
 ## 21 frames, picked by progress rather than played on a clock. docs/ASSETS.md is
 ## explicit about this and the reason is worth keeping in the file: dwell
 ## progress goes down as well as up. A tremor drifts the hand off target,
-## DwellDetector bleeds progress back rather than snapping to zero, and a timed
+## UTFKctDwellDetector bleeds progress back rather than snapping to zero, and a timed
 ## animation would keep marching forward while the real hold was slipping away.
 ## Frame from progress always tells the truth.
 ##
 ## The ring also has to say its progress without colour, so the art carries a
 ## knob at the head of the arc and a complete circle at 100%. Reading the
 ## angle of the knob is enough.
-class_name DwellProgress
+class_name UTFKctDwellProgress
 extends Sprite2D
 
 const FRAME_COUNT: int = 21
@@ -21,27 +21,27 @@ const LAST_FRAME: int = FRAME_COUNT - 1
 const HOLD_AFTER_COMPLETE: float = 0.35
 
 const FRAMES: Array = [
-	preload("res://assets/ui/dwell/dwell_ring_00.svg"),
-	preload("res://assets/ui/dwell/dwell_ring_01.svg"),
-	preload("res://assets/ui/dwell/dwell_ring_02.svg"),
-	preload("res://assets/ui/dwell/dwell_ring_03.svg"),
-	preload("res://assets/ui/dwell/dwell_ring_04.svg"),
-	preload("res://assets/ui/dwell/dwell_ring_05.svg"),
-	preload("res://assets/ui/dwell/dwell_ring_06.svg"),
-	preload("res://assets/ui/dwell/dwell_ring_07.svg"),
-	preload("res://assets/ui/dwell/dwell_ring_08.svg"),
-	preload("res://assets/ui/dwell/dwell_ring_09.svg"),
-	preload("res://assets/ui/dwell/dwell_ring_10.svg"),
-	preload("res://assets/ui/dwell/dwell_ring_11.svg"),
-	preload("res://assets/ui/dwell/dwell_ring_12.svg"),
-	preload("res://assets/ui/dwell/dwell_ring_13.svg"),
-	preload("res://assets/ui/dwell/dwell_ring_14.svg"),
-	preload("res://assets/ui/dwell/dwell_ring_15.svg"),
-	preload("res://assets/ui/dwell/dwell_ring_16.svg"),
-	preload("res://assets/ui/dwell/dwell_ring_17.svg"),
-	preload("res://assets/ui/dwell/dwell_ring_18.svg"),
-	preload("res://assets/ui/dwell/dwell_ring_19.svg"),
-	preload("res://assets/ui/dwell/dwell_ring_20.svg"),
+	preload("res://addons/utfpr_kinect/assets/dwell/dwell_ring_00.svg"),
+	preload("res://addons/utfpr_kinect/assets/dwell/dwell_ring_01.svg"),
+	preload("res://addons/utfpr_kinect/assets/dwell/dwell_ring_02.svg"),
+	preload("res://addons/utfpr_kinect/assets/dwell/dwell_ring_03.svg"),
+	preload("res://addons/utfpr_kinect/assets/dwell/dwell_ring_04.svg"),
+	preload("res://addons/utfpr_kinect/assets/dwell/dwell_ring_05.svg"),
+	preload("res://addons/utfpr_kinect/assets/dwell/dwell_ring_06.svg"),
+	preload("res://addons/utfpr_kinect/assets/dwell/dwell_ring_07.svg"),
+	preload("res://addons/utfpr_kinect/assets/dwell/dwell_ring_08.svg"),
+	preload("res://addons/utfpr_kinect/assets/dwell/dwell_ring_09.svg"),
+	preload("res://addons/utfpr_kinect/assets/dwell/dwell_ring_10.svg"),
+	preload("res://addons/utfpr_kinect/assets/dwell/dwell_ring_11.svg"),
+	preload("res://addons/utfpr_kinect/assets/dwell/dwell_ring_12.svg"),
+	preload("res://addons/utfpr_kinect/assets/dwell/dwell_ring_13.svg"),
+	preload("res://addons/utfpr_kinect/assets/dwell/dwell_ring_14.svg"),
+	preload("res://addons/utfpr_kinect/assets/dwell/dwell_ring_15.svg"),
+	preload("res://addons/utfpr_kinect/assets/dwell/dwell_ring_16.svg"),
+	preload("res://addons/utfpr_kinect/assets/dwell/dwell_ring_17.svg"),
+	preload("res://addons/utfpr_kinect/assets/dwell/dwell_ring_18.svg"),
+	preload("res://addons/utfpr_kinect/assets/dwell/dwell_ring_19.svg"),
+	preload("res://addons/utfpr_kinect/assets/dwell/dwell_ring_20.svg"),
 ]
 
 ## Leave empty to follow whichever target the cursor is dwelling on. Set it to
@@ -62,10 +62,10 @@ func _ready() -> void:
 	visible = false
 	set_frame_index(0)
 
-	InputManager.hand_dwell_started.connect(_on_hand_started)
-	InputManager.hand_dwell_progress_changed.connect(_on_hand_progress)
-	InputManager.hand_dwell_completed.connect(_on_hand_completed)
-	InputManager.hand_dwell_cancelled.connect(_on_hand_cancelled)
+	UTFKctInputManager.hand_dwell_started.connect(_on_hand_started)
+	UTFKctInputManager.hand_dwell_progress_changed.connect(_on_hand_progress)
+	UTFKctInputManager.hand_dwell_completed.connect(_on_hand_completed)
+	UTFKctInputManager.hand_dwell_cancelled.connect(_on_hand_cancelled)
 
 
 func _process(delta: float) -> void:

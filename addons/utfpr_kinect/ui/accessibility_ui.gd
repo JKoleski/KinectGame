@@ -17,7 +17,7 @@
 ## There is no "hand to play with" setting. Both hands always have their own
 ## cursor and either can operate every tile, so no choice here can take the
 ## cursor away from the player.
-class_name AccessibilityUI
+class_name UTFKctAccessibilityUI
 extends Control
 
 const PAGE_SETTINGS: int = 0
@@ -192,13 +192,13 @@ func _ready() -> void:
 	# means a profile loaded from disk and a narration switch cannot disagree.
 	AudioManager.set_narration_enabled(_profile().voice_instructions)
 
-	AccessibilityManager.profile_changed.connect(_on_profile_changed)
+	UTFKctAccessibilityManager.profile_changed.connect(_on_profile_changed)
 	# Every label on this panel comes from the locale tables, so a language
 	# switch re-renders whatever is on screen.
 	LocalizationManager.locale_changed.connect(_on_locale_changed)
 	# The cursor tile comes and goes with multiplayer.
-	InputManager.multiplayer_changed.connect(_on_group_play_changed)
-	InputManager.cursor_mode_changed.connect(_on_group_play_changed)
+	UTFKctInputManager.multiplayer_changed.connect(_on_group_play_changed)
+	UTFKctInputManager.cursor_mode_changed.connect(_on_group_play_changed)
 	_show_page(PAGE_SETTINGS)
 
 
@@ -259,7 +259,7 @@ func _page_entries() -> Array:
 	for entry: Dictionary in source:
 		if (entry["id"] as StringName) == &"acc_calibrate" and not allow_calibration:
 			continue
-		if (entry["id"] as StringName) == &"acc_cursors" and not InputManager.is_multiplayer_enabled():
+		if (entry["id"] as StringName) == &"acc_cursors" and not UTFKctInputManager.is_multiplayer_enabled():
 			continue
 		entries.append(entry)
 	return entries
@@ -330,7 +330,7 @@ func _tile_title(id: StringName) -> String:
 	return LocalizationManager.text(key) if LocalizationManager.has(key) else String(id)
 
 
-func _make_tile(entry: Dictionary) -> DwellTile:
+func _make_tile(entry: Dictionary) -> UTFKctDwellTile:
 	var id := entry["id"] as StringName
 	var role := entry["role"] as StringName
 
@@ -381,19 +381,19 @@ func _make_tile(entry: Dictionary) -> DwellTile:
 
 ## An empty tile of the right kind with a centred column, named Tile_<id> so
 ## tests and hosts can find it.
-func _new_tile(id: StringName, role: StringName) -> DwellTile:
-	var tile := DwellTile.new()
+func _new_tile(id: StringName, role: StringName) -> UTFKctDwellTile:
+	var tile := UTFKctDwellTile.new()
 	tile.name = "Tile_%s" % String(id)
 	tile.target_id = id
 	match role:
 		&"nav":
-			tile.kind = DwellTile.Kind.NAV
+			tile.kind = UTFKctDwellTile.Kind.NAV
 		&"primary":
-			tile.kind = DwellTile.Kind.PRIMARY
+			tile.kind = UTFKctDwellTile.Kind.PRIMARY
 		&"choice":
-			tile.kind = DwellTile.Kind.CHOICE
+			tile.kind = UTFKctDwellTile.Kind.CHOICE
 		_:
-			tile.kind = DwellTile.Kind.SETTING
+			tile.kind = UTFKctDwellTile.Kind.SETTING
 	tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tile.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
@@ -465,15 +465,15 @@ func _set_chip(chip: PanelContainer, active: bool) -> void:
 # --- Values ------------------------------------------------------------------
 
 
-func _profile() -> AccessibilityProfile:
-	return AccessibilityManager.get_profile()
+func _profile() -> UTFKctAccessibilityProfile:
+	return UTFKctAccessibilityManager.get_profile()
 
 
 func _refresh_values() -> void:
 	if _view != View.PAGE:
 		return
 	for id: Variant in _tiles:
-		var tile := _tiles[id] as DwellTile
+		var tile := _tiles[id] as UTFKctDwellTile
 		var value := tile.get_node_or_null(^"Column/Value") as Label
 		if value != null:
 			var state := _state_for(id as StringName)
@@ -517,7 +517,7 @@ func _state_for(id: StringName) -> Dictionary:
 		&"acc_timers":
 			return _toggle_state(id, profile.timers_enabled)
 		&"acc_cursors":
-			return _toggle_state(id, InputManager.get_cursor_mode() == InputManager.CURSOR_MODE_FOLLOW)
+			return _toggle_state(id, UTFKctInputManager.get_cursor_mode() == UTFKctInputManager.CURSOR_MODE_FOLLOW)
 		&"acc_trail":
 			var index := clampi(profile.trail_style, 0, TRAIL_KEYS.size() - 1)
 			return {"label": LocalizationManager.text(TRAIL_KEYS[index]), "index": index, "count": TRAIL_KEYS.size()}
@@ -675,7 +675,7 @@ func _render_picker() -> void:
 ## A nav tile alone in the action column: one row tall and centred beside the
 ## choices, rather than a full-height strip along the screen edge where a
 ## resting arm might drift onto it.
-func _lone_nav_tile(id: StringName) -> DwellTile:
+func _lone_nav_tile(id: StringName) -> UTFKctDwellTile:
 	var tile := _new_tile(id, &"nav")
 	tile.custom_minimum_size = Vector2(0.0, 380.0)
 	tile.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_CENTER
@@ -706,7 +706,7 @@ func _background_visual(index: int) -> Control:
 	return sample
 
 
-func _back_tile(id: StringName, key: StringName) -> DwellTile:
+func _back_tile(id: StringName, key: StringName) -> UTFKctDwellTile:
 	var tile := _lone_nav_tile(id)
 	var column := tile.get_node(^"Column") as VBoxContainer
 	column.add_child(_icon_rect(ICONS + "gi_arrowLeft.png", 76.0))
@@ -721,20 +721,20 @@ func _on_choice_activated(id: StringName, index: int) -> void:
 	match id:
 		&"acc_dwell":
 			profile.dwell_duration = float(DWELL_VALUES[index])
-			AccessibilityManager.set_profile(profile)
+			UTFKctAccessibilityManager.set_profile(profile)
 		&"acc_swipe":
 			profile.swipe_threshold = float(SWIPE_VALUES[index])
-			AccessibilityManager.set_profile(profile)
+			UTFKctAccessibilityManager.set_profile(profile)
 		&"acc_smoothing":
 			# Goes through the manager rather than the field, so a sensor
 			# plugged in later cannot quietly overwrite what the player chose.
-			AccessibilityManager.set_player_smoothing(float(SMOOTHING_VALUES[index]))
+			UTFKctAccessibilityManager.set_player_smoothing(float(SMOOTHING_VALUES[index]))
 		&"acc_trail":
 			profile.trail_style = clampi(index, 0, TRAIL_KEYS.size() - 1)
-			AccessibilityManager.set_profile(profile)
+			UTFKctAccessibilityManager.set_profile(profile)
 		&"acc_background":
 			profile.background_style = clampi(index, 0, BACKGROUND_KEYS.size() - 1)
-			AccessibilityManager.set_profile(profile)
+			UTFKctAccessibilityManager.set_profile(profile)
 		&"acc_lang":
 			var locales := LocalizationManager.get_available_locales()
 			_persist()
@@ -777,9 +777,9 @@ func _on_tile_activated(id: StringName) -> void:
 		&"acc_cursors":
 			# A group-play setting, saved in the bridge config next to the join
 			# mode, not in the comfort profile. Reset leaves it alone.
-			var follow := InputManager.get_cursor_mode() == InputManager.CURSOR_MODE_FOLLOW
-			InputManager.set_cursor_mode(
-				InputManager.CURSOR_MODE_BOTH_HANDS if follow else InputManager.CURSOR_MODE_FOLLOW, true)
+			var follow := UTFKctInputManager.get_cursor_mode() == UTFKctInputManager.CURSOR_MODE_FOLLOW
+			UTFKctInputManager.set_cursor_mode(
+				UTFKctInputManager.CURSOR_MODE_BOTH_HANDS if follow else UTFKctInputManager.CURSOR_MODE_FOLLOW, true)
 			_refresh_values()
 		_:
 			_toggle_setting(id)
@@ -801,7 +801,7 @@ func _toggle_setting(id: StringName) -> void:
 			profile.timers_enabled = not profile.timers_enabled
 		_:
 			return
-	AccessibilityManager.set_profile(profile)
+	UTFKctAccessibilityManager.set_profile(profile)
 
 
 ## "en" -> "EN", "pt-br" -> "PT": the language part of the locale code,
@@ -818,13 +818,13 @@ static func _short_code(code: String) -> String:
 ## quietly make the cursor wrong for them. Undoing it has its own tile.
 func _reset_to_defaults() -> void:
 	var current := _profile()
-	var fresh := AccessibilityProfile.new()
+	var fresh := UTFKctAccessibilityProfile.new()
 	fresh.left_limit = current.left_limit
 	fresh.right_limit = current.right_limit
 	fresh.down_limit = current.down_limit
 	fresh.up_limit = current.up_limit
 
-	AccessibilityManager.set_profile(fresh)
+	UTFKctAccessibilityManager.set_profile(fresh)
 	AudioManager.set_narration_enabled(fresh.voice_instructions)
 	_persist()
 	_show_page(PAGE_SETTINGS)
@@ -834,14 +834,14 @@ func _persist() -> void:
 	SaveManager.save_profile(_profile())
 
 
-func _on_profile_changed(_profile_value: AccessibilityProfile) -> void:
+func _on_profile_changed(_profile_value: UTFKctAccessibilityProfile) -> void:
 	_refresh_values()
 
 
 func _on_group_play_changed(_value: Variant) -> void:
 	if _view != View.PAGE:
 		return
-	if _page == PAGE_SETTINGS and _tiles.has(&"acc_cursors") != InputManager.is_multiplayer_enabled():
+	if _page == PAGE_SETTINGS and _tiles.has(&"acc_cursors") != UTFKctInputManager.is_multiplayer_enabled():
 		_render()
 	else:
 		_refresh_values()

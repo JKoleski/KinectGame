@@ -4,7 +4,7 @@ const Rules = preload("res://minigames/energy_slice/energy_slice_rules.gd")
 const Visuals = preload("res://minigames/energy_slice/energy_slice_visuals.gd")
 const HandTrail = preload("res://minigames/energy_slice/hand_trail.gd")
 const ORB_SHADER := preload("res://minigames/energy_slice/shaders/energy_orb.gdshader")
-## Tiled playfield backgrounds, in the order of AccessibilityProfile.background_style.
+## Tiled playfield backgrounds, in the order of UTFKctAccessibilityProfile.background_style.
 const BACKGROUNDS: Array[Texture2D] = [
 	preload("res://assets/ui/backgrounds/leaves_dark.webp"),
 	preload("res://assets/ui/backgrounds/leaves_mid.webp"),
@@ -88,7 +88,7 @@ const ICONS := "res://assets/ui/theme/icons/"
 const HAND_ART := preload("res://assets/ui/kenney/hand_open.svg")
 const STAR := preload("res://assets/ui/kenney/star.svg")
 const STAR_EMPTY := preload("res://assets/ui/kenney/star_outline.svg")
-const PLAYER_CURSORS := preload("res://scenes/ui/cursor.tscn")
+const PLAYER_CURSORS := preload("res://addons/utfpr_kinect/ui/cursor.tscn")
 
 var rules = Rules.new()
 var _rng := RandomNumberGenerator.new()
@@ -170,11 +170,11 @@ func _ready() -> void:
 	_rng.randomize()
 	_build_3d_stage()
 	_build_hud()
-	_apply_look(AccessibilityManager.get_profile())
-	AccessibilityManager.profile_changed.connect(_apply_look)
+	_apply_look(UTFKctAccessibilityManager.get_profile())
+	UTFKctAccessibilityManager.profile_changed.connect(_apply_look)
 	_on_resized()
 	LocalizationManager.locale_changed.connect(_on_locale_changed)
-	InputManager.pointers_changed.connect(_on_pointers_changed)
+	UTFKctInputManager.pointers_changed.connect(_on_pointers_changed)
 	resized.connect(_on_resized)
 	_show_title()
 	_update_hud()
@@ -189,10 +189,10 @@ func _process(delta: float) -> void:
 	if not _running or _paused:
 		_hold_frame()
 		return
-	var tracked := InputManager.is_player_tracked()
+	var tracked := UTFKctInputManager.is_player_tracked()
 	if _phase != Phase.PLAY:
 		# Readiness waits for a TRACKED hand, not just a body in view.
-		_advance_readiness(delta, InputManager.is_any_hand_tracked())
+		_advance_readiness(delta, UTFKctInputManager.is_any_hand_tracked())
 		_hold_frame()
 		return
 	# A lost sensor must not silently spend lives while the player cannot act.
@@ -257,10 +257,10 @@ func _track_hand_speed(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	# Scene _input runs before InputManager's, so check here that the mouse is
+	# Scene _input runs before UTFKctInputManager's, so check here that the mouse is
 	# not being ignored while Kinect hands have control. A release always ends
 	# a drag, so no drag outlives a hand-off.
-	var ignored := event.is_pressed() and InputManager.is_mouse_ignored()
+	var ignored := event.is_pressed() and UTFKctInputManager.is_mouse_ignored()
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not ignored:
 		_mouse_dragging = event.pressed
 		_anchors[&"right"] = event.position
@@ -332,18 +332,18 @@ func _read_hands(delta: float) -> void:
 	var pointers: Dictionary = {}
 	# Menu pointers: both hands alone, or every seated player's pointer while
 	# playing together. Slicing reads _hands below and stays the lead player's.
-	for hand: StringName in InputManager.get_pointer_ids():
-		var cursor := InputManager.get_hand_cursor(hand)
+	for hand: StringName in UTFKctInputManager.get_pointer_ids():
+		var cursor := UTFKctInputManager.get_hand_cursor(hand)
 		pointers[hand] = Vector2(cursor.x * size.x, (1.0 - cursor.y) * size.y)
 	_pointers = pointers
 	var next: Dictionary = {}
 	# Every TRACKED hand cuts. The mouse drives the right hand only, so its
 	# synthetic resting arm can never cut a target.
-	if InputManager.is_player_tracked():
-		for key: StringName in InputManager.get_hand_ids():
-			if not InputManager.is_hand_tracked(key):
+	if UTFKctInputManager.is_player_tracked():
+		for key: StringName in UTFKctInputManager.get_hand_ids():
+			if not UTFKctInputManager.is_hand_tracked(key):
 				continue
-			var normalized := InputManager.get_hand_cursor(key)
+			var normalized := UTFKctInputManager.get_hand_cursor(key)
 			next[key] = Vector2(normalized.x * size.x, (1.0 - normalized.y) * size.y)
 	_hands = next
 	for key in _anchors.keys():
@@ -369,11 +369,11 @@ func _redraw_stage() -> void:
 
 func _update_silhouette() -> void:
 	_silhouette_visible = false
-	if not _running or _paused or not InputManager.is_player_tracked():
+	if not _running or _paused or not UTFKctInputManager.is_player_tracked():
 		return
-	if InputManager.get_active_source() == InputAdapter.SOURCE_MOUSE:
+	if UTFKctInputManager.get_active_source() == UTFKctInputAdapter.SOURCE_MOUSE:
 		return
-	_apply_silhouette(InputManager.get_player_silhouette())
+	_apply_silhouette(UTFKctInputManager.get_player_silhouette())
 
 
 func _apply_silhouette(silhouette: Dictionary) -> void:
@@ -582,7 +582,7 @@ func _advance_targets(delta: float) -> void:
 
 
 func _handle_cut() -> void:
-	if InputManager.get_active_source() == &"mouse_keyboard" and not _mouse_dragging:
+	if UTFKctInputManager.get_active_source() == &"mouse_keyboard" and not _mouse_dragging:
 		_reset_anchors()
 		return
 	for key in _hands:
@@ -662,7 +662,7 @@ func _advance_fragments(delta: float) -> void:
 
 
 func _emit_burst(point: Vector2, ink: Color) -> void:
-	if AccessibilityManager.is_reduced_motion():
+	if UTFKctAccessibilityManager.is_reduced_motion():
 		return
 	for particle in range(10):
 		var angle := _rng.randf_range(0.0, TAU)
@@ -775,7 +775,7 @@ func _draw_background() -> void:
 
 ## Reads the trail style and background from the profile. Called at start and
 ## whenever the settings change.
-func _apply_look(profile: AccessibilityProfile) -> void:
+func _apply_look(profile: UTFKctAccessibilityProfile) -> void:
 	if profile == null:
 		return
 	var background := profile.background_style
@@ -804,7 +804,7 @@ func get_trail_style() -> int:
 ## check and the countdown too, but not under an overlay, which has its own
 ## hand marker.
 func _update_trails(delta: float) -> void:
-	var show := InputManager.is_player_tracked() and _overlay == null
+	var show := UTFKctInputManager.is_player_tracked() and _overlay == null
 	var width := clampf(26.0 * size.y / 1080.0, 14.0, 34.0)
 	for key in _hand_trails.keys():
 		if not show or not _hands.has(key):
@@ -1058,10 +1058,10 @@ func _update_prep() -> void:
 	_ready_card.visible = checking
 	_countdown.visible = counting
 	if checking:
-		var seen := InputManager.is_any_hand_tracked()
+		var seen := UTFKctInputManager.is_any_hand_tracked()
 		var key := "hand_searching"
 		if seen:
-			key = "mouse_ready" if InputManager.get_active_source() == &"mouse_keyboard" else "hand_found"
+			key = "mouse_ready" if UTFKctInputManager.get_active_source() == &"mouse_keyboard" else "hand_found"
 		_ready_status.text = _t(key)
 		_ready_status.theme_type_variation = &"OkLabel" if seen else &"CaptionLabel"
 		_ready_icon.texture = load(ICONS + ("gi_checkmark.png" if seen else "bgi_hourglass.png"))
@@ -1070,7 +1070,7 @@ func _update_prep() -> void:
 		_ready_hint.text = _t("starts_when_seen")
 		_ready_bar.value = clampf(_seen_for / READY_HOLD_SECONDS, 0.0, 1.0) * 100.0
 	if counting:
-		var calm := AccessibilityManager.is_reduced_motion()
+		var calm := UTFKctAccessibilityManager.is_reduced_motion()
 		# Scale around the ink's centre, which sits _ink_shift left of the
 		# label's own centre.
 		_countdown_number.pivot_offset = _countdown_number.size * 0.5 - Vector2(_ink_shift, 0.0)
@@ -1273,7 +1273,7 @@ func _close_overlay() -> void:
 ## menu: during play the hand trails show the lead player, and other players'
 ## cursors must never cover the targets.
 func _sync_player_cursors() -> void:
-	var wanted := _overlay != null and InputManager.is_together_active()
+	var wanted := _overlay != null and UTFKctInputManager.is_together_active()
 	if wanted and _player_cursors == null:
 		_player_cursors = PLAYER_CURSORS.instantiate()
 		_player_cursors.name = "PlayerCursors"
@@ -1288,7 +1288,7 @@ func _on_pointers_changed(_ids: Array[StringName]) -> void:
 
 
 func _update_dwell(delta: float) -> void:
-	# Only a TRACKED, raised hand charges (InputManager.is_hand_pointing). A
+	# Only a TRACKED, raised hand charges (UTFKctInputManager.is_hand_pointing). A
 	# frozen hand still counts as over its button for the blocking rule, so one
 	# flickering frame cannot unblock a button that just fired.
 	var pointing: Dictionary = {}
@@ -1296,9 +1296,9 @@ func _update_dwell(delta: float) -> void:
 	for hand: StringName in _dwell_hands():
 		if not _pointers.has(hand):
 			continue
-		if InputManager.is_hand_present(hand):
+		if UTFKctInputManager.is_hand_present(hand):
 			present[hand] = _pointers[hand]
-		if InputManager.is_hand_pointing(hand):
+		if UTFKctInputManager.is_hand_pointing(hand):
 			pointing[hand] = _pointers[hand]
 	if _overlay_orb != null:
 		_overlay_orb.visible = not present.is_empty()
@@ -1357,13 +1357,13 @@ func _update_dwell(delta: float) -> void:
 		_dwell_time = 0.0
 	elif hovered != null:
 		if not pointing.has(holder):
-			# Frozen holder: drain like InputManager's dwell does, never reset.
-			_dwell_time = maxf(0.0, _dwell_time - delta * DwellDetector.DECAY_RATE_MULTIPLIER)
+			# Frozen holder: drain like UTFKctInputManager's dwell does, never reset.
+			_dwell_time = maxf(0.0, _dwell_time - delta * UTFKctDwellDetector.DECAY_RATE_MULTIPLIER)
 		elif hovered == _pause_button and float(_hand_speeds.get(holder, 0.0)) > PAUSE_MAX_SPEED:
 			_dwell_time = 0.0
 		else:
 			_dwell_time += delta
-		var duration := maxf(0.2, AccessibilityManager.get_dwell_duration())
+		var duration := maxf(0.2, UTFKctAccessibilityManager.get_dwell_duration())
 		_set_dwell_progress(hovered, minf(_dwell_time / duration, 1.0))
 		if _dwell_time >= duration:
 			_dwell_time = 0.0
@@ -1386,16 +1386,16 @@ func _dwell_hands() -> Array[StringName]:
 	var order := _hand_order()
 	if _overlay != null:
 		return order
-	var lead := InputManager.get_lead_slot()
+	var lead := UTFKctInputManager.get_lead_slot()
 	var hands: Array[StringName] = []
 	for hand: StringName in order:
-		if InputManager.get_pointer_slot(hand) == lead:
+		if UTFKctInputManager.get_pointer_slot(hand) == lead:
 			hands.append(hand)
 	return hands
 
 
 func _hand_order() -> Array[StringName]:
-	var pointers := InputManager.get_pointer_ids()
+	var pointers := UTFKctInputManager.get_pointer_ids()
 	var order: Array[StringName] = []
 	# The right hand first when it is a pointer, so a tie is stable.
 	if &"right" in pointers:

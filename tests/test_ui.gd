@@ -7,13 +7,13 @@
 ##
 ## What is worth testing in a UI layer is the arithmetic and the rules, not the
 ## pixels. So: the frame the dwell ring picks for a given progress, the 140 px
-## target floor, the settings panel writing through AccessibilityManager, and the
+## target floor, the settings panel writing through UTFKctAccessibilityManager, and the
 ## boot and settings scenes leading into Energy Slice. Layout is checked by
 ## looking at it.
 ##
 ## Nothing under test is named at compile time. A --script main loop is compiled
 ## before the autoloads are registered, so a static reference to any class that
-## says `InputManager` would fail to compile that class and take the suite with
+## says `UTFKctInputManager` would fail to compile that class and take the suite with
 ## it. Everything is loaded inside the first process frame instead, by which
 ## point the autoloads exist and the real game's own load order is what runs.
 extends SceneTree
@@ -24,6 +24,9 @@ const BACKUP_PATH: String = "user://profile.cfg.uitestbackup"
 ## docs/ARCHITECTURE.md: every interactive target is at least 140 px radius at
 ## 1920x1080. Restated here so the test fails if the constant in ui/ is lowered.
 const MINIMUM_TARGET_SIDE: float = 280.0
+
+## UI script folders: the game shell and the module's ready-made UI.
+const UI_FOLDERS: PackedStringArray = ["ui", "addons/utfpr_kinect/ui"]
 
 ## Nothing in ui/ may know what produced the numbers it draws.
 const FORBIDDEN_IN_UI_SOURCE: PackedStringArray = [
@@ -45,10 +48,10 @@ func _process(_delta: float) -> bool:
 		return true
 	_ran = true
 
-	_access = root.get_node(^"AccessibilityManager")
+	_access = root.get_node(^"UTFKctAccessibilityManager")
 
-	_dwell_progress = load("res://ui/dwell_progress.gd") as GDScript
-	_dwell_tile = load("res://ui/dwell_tile.gd") as GDScript
+	_dwell_progress = load("res://addons/utfpr_kinect/ui/dwell_progress.gd") as GDScript
+	_dwell_tile = load("res://addons/utfpr_kinect/ui/dwell_tile.gd") as GDScript
 
 	print("")
 	print("=== Energy Slice UI tests ===")
@@ -83,15 +86,16 @@ func _process(_delta: float) -> bool:
 func _test_ui_scripts_compile() -> void:
 	_begin("every script in ui/ compiles")
 
-	var directory := DirAccess.open("res://ui")
-	if directory == null:
-		_expect(false, "ui/ can be read")
-		return
-	for file_name in directory.get_files():
-		if not file_name.ends_with(".gd"):
-			continue
-		var script := load("res://ui/%s" % file_name) as GDScript
-		_expect(script != null and script.can_instantiate(), "ui/%s" % file_name)
+	for folder in UI_FOLDERS:
+		var directory := DirAccess.open("res://" + folder)
+		if directory == null:
+			_expect(false, "%s/ can be read" % folder)
+			return
+		for file_name in directory.get_files():
+			if not file_name.ends_with(".gd"):
+				continue
+			var script := load("res://%s/%s" % [folder, file_name]) as GDScript
+			_expect(script != null and script.can_instantiate(), "%s/%s" % [folder, file_name])
 
 
 # --- Dwell ring --------------------------------------------------------------
@@ -184,11 +188,11 @@ func _test_targets_clear_the_size_floor() -> void:
 
 	_expect(
 		float(_dwell_tile.get_script_constant_map()["MINIMUM_SIDE"]) >= MINIMUM_TARGET_SIDE,
-		"the floor in ui/dwell_tile.gd is still %d px" % int(MINIMUM_TARGET_SIDE)
+		"the floor in addons/utfpr_kinect/ui/dwell_tile.gd is still %d px" % int(MINIMUM_TARGET_SIDE)
 	)
 
 	for path: String in [
-		"res://scenes/ui/accessibility_ui.tscn",
+		"res://addons/utfpr_kinect/ui/accessibility_ui.tscn",
 	]:
 		var screen := _instantiate(path)
 		if screen == null:
@@ -207,9 +211,9 @@ func _test_targets_clear_the_size_floor() -> void:
 
 
 func _test_accessibility_ui_writes_through_the_manager() -> void:
-	_begin("the settings panel writes through AccessibilityManager")
+	_begin("the settings panel writes through UTFKctAccessibilityManager")
 
-	var panel := _instantiate("res://scenes/ui/accessibility_ui.tscn")
+	var panel := _instantiate("res://addons/utfpr_kinect/ui/accessibility_ui.tscn")
 	if panel == null:
 		return
 
@@ -229,7 +233,7 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 	var current := panel.find_child("Tile_acc_dwell_choice_1", true, false)
 	_expect(current != null and bool(current.get("selected")), "the current hold time is marked")
 
-	var profile: AccessibilityProfile = _call(_access, "get_profile", [])
+	var profile: UTFKctAccessibilityProfile = _call(_access, "get_profile", [])
 	_activate(panel, &"acc_dwell_choice_3")
 	profile = _call(_access, "get_profile", [])
 	_expect(is_equal_approx(profile.dwell_duration, 2.6), "choosing the slowest hold time applies it (%.2f)" % profile.dwell_duration)
@@ -320,7 +324,7 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 	)
 	profile = _call(_access, "get_profile", [])
 	_expect(
-		is_equal_approx(profile.dwell_duration, AccessibilityProfile.new().dwell_duration),
+		is_equal_approx(profile.dwell_duration, UTFKctAccessibilityProfile.new().dwell_duration),
 		"reset puts the hold time back to standard"
 	)
 	_expect(
@@ -337,7 +341,7 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 func _test_there_is_no_hand_setting() -> void:
 	_begin("there is no hand setting, and old saves with one still load")
 
-	var panel := _instantiate("res://scenes/ui/accessibility_ui.tscn")
+	var panel := _instantiate("res://addons/utfpr_kinect/ui/accessibility_ui.tscn")
 	if panel == null:
 		return
 	var ids: Array = panel.call("get_visible_target_ids")
@@ -349,10 +353,10 @@ func _test_there_is_no_hand_setting() -> void:
 	# next save drops the retired keys.
 	var old := ConfigFile.new()
 	old.set_value("profile", "left_limit", -0.3)
-	old.set_value("profile", "preferred_hand", GenericJoint.Id.HAND_LEFT)
+	old.set_value("profile", "preferred_hand", UTFKctGenericJoint.Id.HAND_LEFT)
 	old.set_value("profile", "auto_hand", false)
 	old.save("user://profile.cfg")
-	var loaded: AccessibilityProfile = _call(save, "load_profile", [])
+	var loaded: UTFKctAccessibilityProfile = _call(save, "load_profile", [])
 	_expect(loaded != null and is_equal_approx(loaded.left_limit, -0.3),
 		"an old save with hand fields still loads")
 	_call(save, "save_profile", [loaded])
@@ -361,9 +365,9 @@ func _test_there_is_no_hand_setting() -> void:
 	_expect(not resaved.has_section_key("profile", "preferred_hand")
 			and not resaved.has_section_key("profile", "auto_hand"),
 		"saving again drops the retired hand keys")
-	var im := root.get_node(^"InputManager")
+	var im := root.get_node(^"UTFKctInputManager")
 	_expect(im.get_hand_ids() == [&"left", &"right"], "both hands are always available")
-	_call(save, "save_profile", [AccessibilityProfile.new()])
+	_call(save, "save_profile", [UTFKctAccessibilityProfile.new()])
 
 
 ## Two hands on one tile: the tile claims one of them and the other only lights
@@ -372,7 +376,7 @@ func _test_there_is_no_hand_setting() -> void:
 func _test_two_hands_on_one_tile_fire_once() -> void:
 	_begin("two hands on one tile fire it once")
 
-	var im := root.get_node(^"InputManager")
+	var im := root.get_node(^"UTFKctInputManager")
 	for hand: StringName in im.get_hand_ids():
 		im.set_hand_owner(hand, &"")
 	var delay := float(_dwell_tile.get_script_constant_map()["ARM_DELAY"])
@@ -435,13 +439,13 @@ func _test_two_hands_on_one_tile_fire_once() -> void:
 
 ## The primary (right) hand flickers: INFERRED two frames out of three, so it
 ## is present over the tile but rarely TRACKED. The left hand is TRACKED and
-## still. Through the real per-frame path (InputManager hands, the tile's own
+## still. Through the real per-frame path (UTFKctInputManager hands, the tile's own
 ## _process, per-hand dwell), the left hand must claim the tile and fire it;
 ## the frozen hand must not take the claim and starve it.
 func _test_frozen_hand_cannot_lock_out_the_other() -> void:
 	_begin("a flickering hand cannot lock a still hand out of a tile")
 
-	var im := root.get_node(^"InputManager")
+	var im := root.get_node(^"UTFKctInputManager")
 	for hand: StringName in im.get_hand_ids():
 		im.set_hand_owner(hand, &"")
 	var delay := float(_dwell_tile.get_script_constant_map()["ARM_DELAY"])
@@ -470,7 +474,7 @@ func _test_frozen_hand_cannot_lock_out_the_other() -> void:
 			completions.append(hand)
 	im.hand_dwell_completed.connect(on_complete)
 
-	var right := state.get_joint(GenericJoint.Id.HAND_RIGHT)
+	var right := state.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT)
 	var first_holder: StringName = &""
 	var duration: float = _access.get_dwell_duration()
 	var t := 0.0
@@ -478,9 +482,9 @@ func _test_frozen_hand_cannot_lock_out_the_other() -> void:
 	while t < duration * 2.0 and fired[0] == 0:
 		frame += 1
 		if frame % 3 == 0:
-			right.tracking = GenericJoint.Tracking.TRACKED
+			right.tracking = UTFKctGenericJoint.Tracking.TRACKED
 		else:
-			right.tracking = GenericJoint.Tracking.INFERRED
+			right.tracking = UTFKctGenericJoint.Tracking.INFERRED
 		im.call("_update_hands", 0.02)
 		im.call("_update_primary", 0.02)
 		tile.call("_process", 0.02)
@@ -508,15 +512,15 @@ func _release_hands(im: Node) -> void:
 		im.set_hand_owner(hand, &"")
 
 
-func _two_hand_body() -> PlayerInputState:
-	var state := PlayerInputState.new()
+func _two_hand_body() -> UTFKctPlayerInputState:
+	var state := UTFKctPlayerInputState.new()
 	state.player_tracked = true
-	var tracked := GenericJoint.Tracking.TRACKED
+	var tracked := UTFKctGenericJoint.Tracking.TRACKED
 	var centre := Vector3(0.0, 0.45, 2.1)
-	state.set_joint(GenericJoint.Id.SHOULDER_LEFT, JointData.create(centre + Vector3(-0.19, 0, 0), tracked))
-	state.set_joint(GenericJoint.Id.SHOULDER_RIGHT, JointData.create(centre + Vector3(0.19, 0, 0), tracked))
-	state.set_joint(GenericJoint.Id.HAND_LEFT, JointData.create(centre + Vector3(-0.1, 0.0, -0.3), tracked))
-	state.set_joint(GenericJoint.Id.HAND_RIGHT, JointData.create(centre + Vector3(0.1, 0.0, -0.3), tracked))
+	state.set_joint(UTFKctGenericJoint.Id.SHOULDER_LEFT, UTFKctJointData.create(centre + Vector3(-0.19, 0, 0), tracked))
+	state.set_joint(UTFKctGenericJoint.Id.SHOULDER_RIGHT, UTFKctJointData.create(centre + Vector3(0.19, 0, 0), tracked))
+	state.set_joint(UTFKctGenericJoint.Id.HAND_LEFT, UTFKctJointData.create(centre + Vector3(-0.1, 0.0, -0.3), tracked))
+	state.set_joint(UTFKctGenericJoint.Id.HAND_RIGHT, UTFKctJointData.create(centre + Vector3(0.1, 0.0, -0.3), tracked))
 	return state
 
 
@@ -587,7 +591,7 @@ func _test_one_hold_fires_once() -> void:
 func _test_overlap_strip_has_one_owner() -> void:
 	_begin("a hand in the overlap strip between two tiles has one owner")
 
-	var im := root.get_node(^"InputManager")
+	var im := root.get_node(^"UTFKctInputManager")
 	# Earlier tests leave tiles queued for deletion that may still own a hand.
 	_release_hands(im)
 	var delay := float(_dwell_tile.get_script_constant_map()["ARM_DELAY"])
@@ -625,17 +629,17 @@ func _test_overlap_strip_has_one_owner() -> void:
 func _test_tile_charge_clears_when_the_player_leaves() -> void:
 	_begin("a tile's charge clears when the player is lost")
 
-	var im := root.get_node(^"InputManager")
+	var im := root.get_node(^"UTFKctInputManager")
 	# Earlier tests leave tiles queued for deletion that may still own a hand.
 	_release_hands(im)
 	var delay := float(_dwell_tile.get_script_constant_map()["ARM_DELAY"])
 	var saved_active = im.get("_active")
 	var saved_state = im.get("_state")
 	var saved_tracked: bool = im.get("_tracked")
-	var state := PlayerInputState.new()
+	var state := UTFKctPlayerInputState.new()
 	state.player_tracked = true
-	state.set_joint(GenericJoint.Id.HAND_RIGHT,
-		JointData.create(Vector3(0.2, 0.4, 1.8), GenericJoint.Tracking.TRACKED))
+	state.set_joint(UTFKctGenericJoint.Id.HAND_RIGHT,
+		UTFKctJointData.create(Vector3(0.2, 0.4, 1.8), UTFKctGenericJoint.Tracking.TRACKED))
 	im.set("_active", null)
 	im.set("_state", state)
 	im.set("_tracked", true)
@@ -670,12 +674,12 @@ func _test_boot_scene_routes_into_the_game() -> void:
 	_expect(source.contains("open_energy_slice") and source.contains("open_calibration"),
 		"boot.gd opens Energy Slice or calibration")
 	_expect(ResourceLoader.exists("res://scenes/minigames/energy_slice.tscn"), "the Energy Slice scene exists")
-	_expect(ResourceLoader.exists("res://scenes/calibration.tscn"), "the calibration scene exists")
+	_expect(ResourceLoader.exists("res://addons/utfpr_kinect/ui/calibration.tscn"), "the calibration scene exists")
 	_expect(
 		str(ProjectSettings.get_setting("application/run/main_scene")) == "res://scenes/main.tscn",
 		"the project boots through scenes/main.tscn"
 	)
-	var calibration := FileAccess.get_file_as_string("res://ui/calibration_ui.gd")
+	var calibration := FileAccess.get_file_as_string("res://addons/utfpr_kinect/ui/calibration_ui.gd")
 	_expect(calibration.contains("SceneManager.open_energy_slice()"),
 		"finishing or skipping calibration opens Energy Slice")
 
@@ -696,7 +700,7 @@ func _test_settings_scene_comes_back_to_the_game() -> void:
 	_expect(host.contains("SceneManager.open_energy_slice()"), "closing settings returns to Energy Slice")
 
 	# A host can hide the recalibrate tile when recalibrating would be unsafe.
-	var locked_panel := (load("res://scenes/ui/accessibility_ui.tscn") as PackedScene).instantiate()
+	var locked_panel := (load("res://addons/utfpr_kinect/ui/accessibility_ui.tscn") as PackedScene).instantiate()
 	locked_panel.set("allow_calibration", false)
 	root.add_child(locked_panel)
 	var visible_ids: Array = locked_panel.call("get_visible_target_ids")
@@ -709,33 +713,35 @@ func _test_settings_scene_comes_back_to_the_game() -> void:
 func _test_ui_layer_never_mentions_the_device() -> void:
 	_begin("nothing in ui/ knows what produced its numbers")
 
-	var directory := DirAccess.open("res://ui")
-	if directory == null:
-		_expect(false, "ui/ can be read")
-		return
-
 	var checked := 0
-	for file_name in directory.get_files():
-		if not file_name.ends_with(".gd"):
-			continue
-		# The one deliberate exception. The debug overlay exists to show the
-		# whole input chain at once, including how many joints arrived, and is
-		# never on screen during play.
-		if file_name == "debug_overlay.gd":
-			continue
-		checked += 1
-		var source := FileAccess.get_file_as_string("res://ui/%s" % file_name)
-		var offenders := PackedStringArray()
-		for word in FORBIDDEN_IN_UI_SOURCE:
-			if source.find(word) >= 0:
-				offenders.append(word)
-		_expect(
-			offenders.is_empty(),
-			"ui/%s mentions nothing below its layer%s" % [
-				file_name,
-				"" if offenders.is_empty() else ": " + ", ".join(offenders),
-			]
-		)
+	for folder in UI_FOLDERS:
+		var directory := DirAccess.open("res://" + folder)
+		if directory == null:
+			_expect(false, "%s/ can be read" % folder)
+			return
+
+		for file_name in directory.get_files():
+			if not file_name.ends_with(".gd"):
+				continue
+			# The one deliberate exception. The debug overlay exists to show the
+			# whole input chain at once, including how many joints arrived, and is
+			# never on screen during play.
+			if file_name == "debug_overlay.gd":
+				continue
+			checked += 1
+			# The module's own folder name is not a device reference.
+			var source := FileAccess.get_file_as_string("res://%s/%s" % [folder, file_name]) 					.replace("addons/utfpr_kinect/", "")
+			var offenders := PackedStringArray()
+			for word in FORBIDDEN_IN_UI_SOURCE:
+				if source.find(word) >= 0:
+					offenders.append(word)
+			_expect(
+				offenders.is_empty(),
+				"%s/%s mentions nothing below its layer%s" % [
+					folder, file_name,
+					"" if offenders.is_empty() else ": " + ", ".join(offenders),
+				]
+			)
 	_expect(checked >= 5, "%d scripts in ui/ were checked" % checked)
 
 

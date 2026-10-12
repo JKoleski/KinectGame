@@ -2,15 +2,15 @@
 
 This guide is for a Godot developer who wants to build a new scene driven by a
 Kinect. It covers the sensor setup, how the game starts the bridge, how to work
-without a sensor, the `InputManager` calls a scene uses, calibration, and
-debugging. It ends with a walkthrough of `examples/four_corners/`, a small
+without a sensor, the `UTFKctInputManager` calls a scene uses, calibration, and
+debugging. It ends with a walkthrough of `addons/utfpr_kinect/examples/four_corners/`, a small
 scene you can copy from.
 
 The related documents go deeper on single topics:
 
-- `bridge/README.md`: building and running each bridge, per-variant flags,
+- `addons/utfpr_kinect/bridge/README.md`: building and running each bridge, per-variant flags,
   and what has been verified on hardware.
-- `docs/PROTOCOL.md`: the UDP wire format between a bridge and the game.
+- `addons/utfpr_kinect/docs/PROTOCOL.md`: the UDP wire format between a bridge and the game.
 - `docs/ARCHITECTURE.md`: layers and the folder map.
 - `docs/CONTRACTS.md`: every public class, signal, and method.
 
@@ -21,22 +21,22 @@ and sends joints to the game as JSON over loopback UDP, port 27015. On the
 Godot side the chain looks like this:
 
 ```
-bridge process -> input adapter -> InputManager -> AccessibilityManager -> your scene
+bridge process -> input adapter -> UTFKctInputManager -> UTFKctAccessibilityManager -> your scene
 ```
 
-- A bridge (`bridge/KinectV1Bridge`, `bridge/KinectV2Bridge`, or
-  `bridge/SimBridge`) announces which sensor generation it is and streams
+- A bridge (`addons/utfpr_kinect/bridge/KinectV1Bridge`, `addons/utfpr_kinect/bridge/KinectV2Bridge`, or
+  `addons/utfpr_kinect/bridge/SimBridge`) announces which sensor generation it is and streams
   eleven joints in metres.
-- An adapter in `input/adapters/` turns the datagrams into a
-  `PlayerInputState`. `kinect_v1_adapter.gd` and `kinect_v2_adapter.gd` share
+- An adapter in `addons/utfpr_kinect/core/adapters/` turns the datagrams into a
+  `UTFKctPlayerInputState`. `kinect_v1_adapter.gd` and `kinect_v2_adapter.gd` share
   `kinect_bridge_adapter.gd`. `mouse_keyboard_adapter.gd` is the fallback.
-- `InputManager` (`autoload/input_manager.gd`) picks the highest-priority
+- `UTFKctInputManager` (`addons/utfpr_kinect/core/input_manager.gd`) picks the highest-priority
   adapter that has a live source, filters the joints, and runs the gestures.
   A Kinect adapter has priority 100 and the mouse adapter 0.
-- `AccessibilityManager` turns metres into a 0..1 position using the player's
+- `UTFKctAccessibilityManager` turns metres into a 0..1 position using the player's
   calibrated reach.
 
-Your scene talks to `InputManager` only. It gets the same numbers from a v1
+Your scene talks to `UTFKctInputManager` only. It gets the same numbers from a v1
 sensor, a v2 sensor, SimBridge, or the mouse, so you do not write a branch per
 device.
 
@@ -58,19 +58,19 @@ sensor while Device Manager shows it as healthy.
 Build the bridge for your sensor once, in Release:
 
 ```
-dotnet build bridge/KinectV2Bridge -c Release
-dotnet build bridge/KinectV1Bridge -c Release
-dotnet build bridge/SimBridge -c Release
+dotnet build addons/utfpr_kinect/bridge/KinectV2Bridge -c Release
+dotnet build addons/utfpr_kinect/bridge/KinectV1Bridge -c Release
+dotnet build addons/utfpr_kinect/bridge/SimBridge -c Release
 ```
 
 Each sensor project checks for its SDK first and fails with a readable message
-when the SDK is missing. `bridge/README.md` has the full build notes, the
+when the SDK is missing. `addons/utfpr_kinect/bridge/README.md` has the full build notes, the
 export layout, and the list of hardware checks that are still open.
 
 ## How the bridge starts
 
-You do not start a bridge by hand. `InputManager` creates a bridge supervisor
-(`input/bridge_supervisor.gd`) in its `_ready()`. Because `InputManager` is an
+You do not start a bridge by hand. `UTFKctInputManager` creates a bridge supervisor
+(`addons/utfpr_kinect/core/bridge_supervisor.gd`) in its `_ready()`. Because `UTFKctInputManager` is an
 autoload, the supervisor runs for every scene, including a scene you start
 directly with F6 in the editor.
 
@@ -86,8 +86,8 @@ At startup the supervisor:
 4. Stops the bridge when the game quits.
 
 From the editor, the supervisor looks for
-`bridge/<Name>/bin/Release/<framework>/<Name>.exe`, then the `Debug` folder.
-An exported game looks beside its own executable. `bridge/README.md` lists the
+`addons/utfpr_kinect/bridge/<Name>/bin/Release/<framework>/<Name>.exe`, then the `Debug` folder.
+An exported game looks beside its own executable. `addons/utfpr_kinect/bridge/README.md` lists the
 exact search order.
 
 The supervisor is off in a headless run, so tests never launch a bridge.
@@ -111,7 +111,7 @@ Put these game arguments after `--`:
 For example, to run the four corners example with SimBridge:
 
 ```
-godot --path . res://examples/four_corners/four_corners.tscn -- --bridge-variant=sim
+godot --path . res://addons/utfpr_kinect/examples/four_corners/four_corners.tscn -- --bridge-variant=sim
 ```
 
 The debug overlay saves its settings to `user://bridge.cfg` in the `[bridge]`
@@ -126,7 +126,7 @@ command line, for example `--hand left --motion sweep` for SimBridge. Set
 ## Work without a sensor
 
 You have two options, and both reach your scene through the same
-`InputManager` calls.
+`UTFKctInputManager` calls.
 
 ### The mouse and keyboard adapter
 
@@ -156,14 +156,14 @@ Know its limits before you rely on it:
 
 ### The mouse with a Kinect connected
 
-When a Kinect adapter is active, `InputManager` hands control between the
+When a Kinect adapter is active, `UTFKctInputManager` hands control between the
 sensor and the mouse. `get_control_state()` returns `CONTROL_KINECT` or
 `CONTROL_MOUSE`, and `control_state_changed` fires on every change.
 
 - KINECT starts when a tracked body has at least one TRACKED hand and the
   mouse has not moved or clicked for `CONTROL_MOUSE_STILL_SECONDS` (1.5 s).
   The OS cursor is hidden. Every mouse event is swallowed in
-  `InputManager._input`, so no Control and no `_unhandled_input` sees it.
+  `UTFKctInputManager._input`, so no Control and no `_unhandled_input` sees it.
 - KINECT ends when no Kinect hand has been on screen for
   `CONTROL_HANDS_GONE_SECONDS` (1 s), on any mouse button press, or when the
   mouse travels `CONTROL_MOUSE_TRAVEL_FRACTION` (4%) of the viewport diagonal
@@ -185,8 +185,8 @@ sensor and the mouse. `get_control_state()` returns `CONTROL_KINECT` or
 - With no Kinect connected, control is always MOUSE and nothing changes.
 
 `_input` runs in reverse tree order, so a scene's own `_input` sees a mouse
-event before `InputManager` swallows it. If your scene reads mouse buttons in
-`_input`, check `InputManager.is_mouse_ignored()` first. Energy Slice does
+event before `UTFKctInputManager` swallows it. If your scene reads mouse buttons in
+`_input`, check `UTFKctInputManager.is_mouse_ignored()` first. Energy Slice does
 this for its drag blade.
 
 ### SimBridge
@@ -197,9 +197,9 @@ Kinect adapter path runs with no sensor. Start it with
 reads `sim`, or run it yourself before the game:
 
 ```
-dotnet run --project bridge/SimBridge -- --motion sweep
-dotnet run --project bridge/SimBridge -- --hand left --motion dwell
-dotnet run --project bridge/SimBridge -- --dev kinect_v1 --motion lost
+dotnet run --project addons/utfpr_kinect/bridge/SimBridge -- --motion sweep
+dotnet run --project addons/utfpr_kinect/bridge/SimBridge -- --hand left --motion dwell
+dotnet run --project addons/utfpr_kinect/bridge/SimBridge -- --dev kinect_v1 --motion lost
 ```
 
 - `--dev kinect_v2` is the default. `--dev kinect_v1` selects the v1 adapter
@@ -211,11 +211,11 @@ dotnet run --project bridge/SimBridge -- --dev kinect_v1 --motion lost
 - `--reach 0.10` reproduces a player who can move a hand 10 cm.
 
 SimBridge moves one hand at a time and does not send a silhouette. See
-`bridge/README.md` for every motion and flag.
+`addons/utfpr_kinect/bridge/README.md` for every motion and flag.
 
 ## Read input in a scene
 
-Call `InputManager` from `_process()`. It runs with `process_priority = -100`,
+Call `UTFKctInputManager` from `_process()`. It runs with `process_priority = -100`,
 so its values are already updated for the current frame when your scene reads
 them.
 
@@ -227,14 +227,14 @@ The API uses three spaces. Know which one each call returns.
 | --- | --- | --- | --- |
 | Sensor metres | metres | `+X` player's right, `+Y` up, `+Z` away from the sensor | `get_player_state()` |
 | Normalized | 0..1 | x toward the player's right, y **up** | `get_hand_cursor(hand)` |
-| Screen | pixels | x right, y **down** | `HandCursor.to_screen(normalized, size)` |
+| Screen | pixels | x right, y **down** | `UTFKctHandCursor.to_screen(normalized, size)` |
 
-Normalized values are body relative. `AccessibilityManager` measures each hand
+Normalized values are body relative. `UTFKctAccessibilityManager` measures each hand
 from the player's shoulder centre and scales it by the calibrated limits, then
 clamps the result to 0..1. A player with 10 cm of reach and a player with 80 cm
 both cover the whole screen.
 
-`HandCursor.to_screen()` (`ui/cursor.gd`) flips y and nothing else. Do not flip
+`UTFKctHandCursor.to_screen()` (`addons/utfpr_kinect/ui/cursor.gd`) flips y and nothing else. Do not flip
 x. With x unchanged, the screen acts as a mirror: when the player raises the
 right hand, the right cursor moves to the right side of the screen. Energy
 Slice and the hand cursor both map hands this way.
@@ -242,9 +242,9 @@ Slice and the hand cursor both map hands this way.
 ### Hands
 
 ```gdscript
-for hand in InputManager.get_hand_ids():
-	if InputManager.is_hand_tracked(hand):
-		var px := HandCursor.to_screen(InputManager.get_hand_cursor(hand), size)
+for hand in UTFKctInputManager.get_hand_ids():
+	if UTFKctInputManager.is_hand_tracked(hand):
+		var px := UTFKctHandCursor.to_screen(UTFKctInputManager.get_hand_cursor(hand), size)
 ```
 
 - `get_hand_ids()` returns `[&"left", &"right"]`. They name the player's own
@@ -263,35 +263,35 @@ for hand in InputManager.get_hand_ids():
 
 ### Joints
 
-`get_player_state()` returns the current `PlayerInputState`
-(`input/models/player_input_state.gd`). Use it when you need more than hands.
+`get_player_state()` returns the current `UTFKctPlayerInputState`
+(`addons/utfpr_kinect/core/models/player_input_state.gd`). Use it when you need more than hands.
 
 ```gdscript
-var state := InputManager.get_player_state()
-var head := state.get_joint(GenericJoint.Id.HEAD)
-if head != null and head.tracking == GenericJoint.Tracking.TRACKED:
+var state := UTFKctInputManager.get_player_state()
+var head := state.get_joint(UTFKctGenericJoint.Id.HEAD)
+if head != null and head.tracking == UTFKctGenericJoint.Tracking.TRACKED:
 	print(head.position)  # metres, sensor space
 ```
 
-- `GenericJoint.Id` lists the eleven joints the game knows: `HEAD`, `TORSO`,
+- `UTFKctGenericJoint.Id` lists the eleven joints the game knows: `HEAD`, `TORSO`,
   `HIP_CENTER`, the two shoulders, elbows, wrists, and hands. Both sensor
   generations track all of them. Ask for nothing else.
-- `JointData.tracking` is `NOT_TRACKED` (0), `INFERRED` (1), or `TRACKED` (2).
-  `JointData.is_usable()` is true for `INFERRED` and `TRACKED`.
+- `UTFKctJointData.tracking` is `NOT_TRACKED` (0), `INFERRED` (1), or `TRACKED` (2).
+  `UTFKctJointData.is_usable()` is true for `INFERRED` and `TRACKED`.
 - `get_joint()` returns null for an absent joint.
 - `state.player_tracked`, `state.body_id`, and `state.source_id` describe the
   frame. `body_id` changes when the sensor locks onto a different person.
 - `state.shoulder_center()` falls back to one shoulder, then the torso, so you
   never need a null check for it.
 
-Treat the state as read-only. `InputManager` replaces it every frame.
+Treat the state as read-only. `UTFKctInputManager` replaces it every frame.
 
 ### Inferred joints and filtering
 
-With a Kinect source, `InputManager` runs a One Euro filter
-(`input/hand_motion_filter.gd`) on every joint once per frame, before anything
+With a Kinect source, `UTFKctInputManager` runs a One Euro filter
+(`addons/utfpr_kinect/core/hand_motion_filter.gd`) on every joint once per frame, before anything
 reads the state. The filter follows a fast reach closely and smooths a resting
-hand harder. Its strength is `AccessibilityManager.get_smoothing()`. The device
+hand harder. Its strength is `UTFKctAccessibilityManager.get_smoothing()`. The device
 sets the default (0.35 for v1, 0.20 for v2) until the player changes it in
 Settings.
 
@@ -333,7 +333,7 @@ treat the mouse differently.
 
 ### Gestures
 
-`InputManager` runs the swipe and lean detectors on one hand it picks
+`UTFKctInputManager` runs the swipe and lean detectors on one hand it picks
 internally (the right hand, until it has been unable to point for 0.4 s while
 the left one can), and a dwell hold on every hand.
 
@@ -349,19 +349,19 @@ it, and releases it with an empty id. A target belongs to one hand at a time:
 one button cannot press it twice.
 
 ```gdscript
-for hand in InputManager.get_hand_ids():
-	var point := HandCursor.to_screen(InputManager.get_hand_cursor(hand), size)
-	var over := InputManager.is_hand_present(hand) and button_rect.has_point(point)
-	if over and InputManager.get_target_hand(&"my_button").is_empty():
-		InputManager.set_hand_owner(hand, &"my_button")
-	elif not over and InputManager.get_hand_owner(hand) == &"my_button":
-		InputManager.set_hand_owner(hand, &"")
+for hand in UTFKctInputManager.get_hand_ids():
+	var point := UTFKctHandCursor.to_screen(UTFKctInputManager.get_hand_cursor(hand), size)
+	var over := UTFKctInputManager.is_hand_present(hand) and button_rect.has_point(point)
+	if over and UTFKctInputManager.get_target_hand(&"my_button").is_empty():
+		UTFKctInputManager.set_hand_owner(hand, &"my_button")
+	elif not over and UTFKctInputManager.get_hand_owner(hand) == &"my_button":
+		UTFKctInputManager.set_hand_owner(hand, &"")
 ```
 
 While a hand owns the target and points, `get_hand_dwell_progress(hand)` runs
-from 0 to 1 over `AccessibilityManager.get_dwell_duration()` (1.4 s by
+from 0 to 1 over `UTFKctAccessibilityManager.get_dwell_duration()` (1.4 s by
 default), and then `hand_dwell_completed(hand, &"my_button")` fires. Release every hand in
-`_exit_tree()`. `InputManager` outlives your scene. `DwellTile` does all of
+`_exit_tree()`. `UTFKctInputManager` outlives your scene. `UTFKctDwellTile` does all of
 this for you.
 
 For a game rule that needs a specific hand, as in the four corners example,
@@ -386,34 +386,34 @@ than 200 ms old. Handle the empty case every frame. The mask size can change
 while the game runs: press F8 in the debug overlay, or pass `--mask-size` to
 the bridge. Rebuild your texture when `width` or `height` changes.
 `_apply_silhouette()` in `minigames/energy_slice/energy_slice.gd` shows one way
-to turn the bits into a texture. `bridge/README.md` describes how each bridge
+to turn the bits into a texture. `addons/utfpr_kinect/bridge/README.md` describes how each bridge
 builds its mask and which sizes it supports.
 
 ### Several players
 
 Multiplayer is off by default. Turn it on with F11 in the debug overlay,
-`-- --multiplayer`, or `InputManager.set_multiplayer_enabled(true)`. The
+`-- --multiplayer`, or `UTFKctInputManager.set_multiplayer_enabled(true)`. The
 supervisor then relaunches a bridge it started with `--multi`, and SimBridge
 also gets `--players N`. Everything above stays single-player: the calls in
 this guide still follow the one locked body.
 
-The players live in `InputManager.get_roster()`, a `PlayerRoster` of
-`PlayerSlot` seats. Each slot has an `index`, a `label` (`P1`..`P6`), a
+The players live in `UTFKctInputManager.get_roster()`, a `UTFKctPlayerRoster` of
+`UTFKctPlayerSlot` seats. Each slot has an `index`, a `label` (`P1`..`P6`), a
 `color`, a `status` and the bound `body_id`, and `state` holds that body's
-latest `PlayerInputState` in raw metres. The roster is capped by
+latest `UTFKctPlayerInputState` in raw metres. The roster is capped by
 `get_device_max_bodies()` (6 for Kinect v2, 2 for v1, N for SimBridge), which
 the bridge announces in `hello`. With the mouse the one synthetic body joins.
 
 ```gdscript
 func _ready() -> void:
-    InputManager.roster_player_joined.connect(_on_joined)
+    UTFKctInputManager.roster_player_joined.connect(_on_joined)
 
-func _on_joined(slot: PlayerSlot) -> void:
+func _on_joined(slot: UTFKctPlayerSlot) -> void:
     print("%s joined on body %d" % [slot.label, slot.body_id])
 
 func _process(_delta: float) -> void:
-    for slot in InputManager.get_roster().get_active_slots():
-        var cursor := InputManager.get_roster().normalize_joint(slot.index, GenericJoint.Id.HAND_RIGHT)
+    for slot in UTFKctInputManager.get_roster().get_active_slots():
+        var cursor := UTFKctInputManager.get_roster().normalize_joint(slot.index, UTFKctGenericJoint.Id.HAND_RIGHT)
 ```
 
 A new player joins by the route `get_join_mode()` names, cycled with Shift+F11:
@@ -427,25 +427,25 @@ A new player joins by the route `get_join_mode()` names, cycled with Shift+F11:
 `get_roster().get_join_progress()` maps each waiting body id to 0..1 for a join
 ring.
 
-Joins only count while `InputManager.is_accepting_joins()` is true. The Play
-together lobby (`SceneManager.open_lobby()`, `scenes/lobby.tscn`) opens that
+Joins only count while `UTFKctInputManager.is_accepting_joins()` is true. The Play
+together lobby (`SceneManager.open_lobby()`, `addons/utfpr_kinect/ui/lobby.tscn`) opens that
 gate with `open_lobby_session()` and seats players one at a time. Start closes
 it with `close_lobby_session(true)` and keeps the seats; Back calls
 `close_lobby_session(false)`, which frees them. Pass `-- --accept-joins` to
 leave the gate open without the lobby.
 
-Once a seat is taken, `InputManager.get_pointer_ids()` returns one pointer id
+Once a seat is taken, `UTFKctInputManager.get_pointer_ids()` returns one pointer id
 per seated player instead of `[&"left", &"right"]`. Every per-hand call
 (`get_hand_cursor`, `is_hand_present`, dwell) accepts those ids, so a menu
 that loops over `get_pointer_ids()` works for one player or six. The cursor
 mode (`follow` or `both_hands`, the `acc_cursors` tile or `-- --cursor-mode=`)
 decides whether each seat gets one pointer or two. The single-player calls,
 such as `get_player_state()`, follow the lead seat. Energy Slice still plays
-with that player only; see `docs/MULTIPLAYER.md`.
+with that player only; see `addons/utfpr_kinect/docs/MULTIPLAYER.md`.
 
 ## Calibration
 
-A calibration profile (`AccessibilityProfile`, `data/accessibility_profile.gd`)
+A calibration profile (`UTFKctAccessibilityProfile`, `addons/utfpr_kinect/core/accessibility_profile.gd`)
 stores the player's reach as metres from the shoulder centre:
 `left_limit`, `right_limit`, `down_limit`, and `up_limit`. The defaults are
 -0.35, 0.35, -0.30, and 0.25. The same profile holds `dwell_duration`,
@@ -453,10 +453,10 @@ stores the player's reach as metres from the shoulder centre:
 settings. Older saves also hold `preferred_hand` and `auto_hand`. Those keys
 are ignored on load and dropped on the next save, so old profiles still open.
 
-- The calibration screen (`scenes/calibration.tscn`) asks the player to reach
+- The calibration screen (`addons/utfpr_kinect/ui/calibration.tscn`) asks the player to reach
   left with the LEFT hand, right with the RIGHT hand, then up and down with
   both hands, and records each edge from that hand
-  (`AccessibilityManager.calibration_sample`). Up and down take whichever hand
+  (`UTFKctAccessibilityManager.calibration_sample`). Up and down take whichever hand
   went further, preferring a TRACKED hand over a frozen one and sticking with
   the chosen hand unless the other is 2.5 cm further. Only TRACKED samples
   count, so a flickering hand cannot record a wrong edge. If the named hand
@@ -471,7 +471,7 @@ are ignored on load and dropped on the next save, so old profiles still open.
   skips boot, so load the profile yourself:
 
   ```gdscript
-  AccessibilityManager.set_profile(SaveManager.load_profile())
+  UTFKctAccessibilityManager.set_profile(SaveManager.load_profile())
   ```
 
 - Both hands use the one calibrated range, measured from the shoulder centre.
@@ -513,7 +513,7 @@ shows a `multi_body` line with frames completed, dropped and stale.
 `ui/boot.gd` installs the overlay. A scene you run directly must install it:
 
 ```gdscript
-DebugOverlay.install(get_tree())
+UTFKctDebugOverlay.install(get_tree())
 ```
 
 For more output, pass `-- --bridge-verbose` or press F9. The bridge then prints
@@ -524,7 +524,7 @@ console build of Godot to see them.
 
 ## Walkthrough: the four corners example
 
-The example lives in `examples/four_corners/`. Four targets sit near the
+The example lives in `addons/utfpr_kinect/examples/four_corners/`. Four targets sit near the
 corners of the screen. In phase 1 the player holds the left hand on each corner.
 In phase 2 the player does the same with the right hand. The other hand never
 scores. A done screen then shows the time for each phase and offers a restart.
@@ -533,7 +533,7 @@ The steps below build it in the order the script reads.
 Run the finished example first:
 
 ```
-godot --path . res://examples/four_corners/four_corners.tscn
+godot --path . res://addons/utfpr_kinect/examples/four_corners/four_corners.tscn
 ```
 
 With no sensor the mouse plays the right hand. Press Tab to make it play the
@@ -555,20 +555,20 @@ A scene started with F6 skips `ui/boot.gd`. Install the overlay and load the
 profile yourself. Both calls are safe to repeat:
 
 ```gdscript
-DebugOverlay.install(get_tree())
-AccessibilityManager.set_profile(SaveManager.load_profile())
+UTFKctDebugOverlay.install(get_tree())
+UTFKctAccessibilityManager.set_profile(SaveManager.load_profile())
 ```
 
-The bridge needs nothing from you. The supervisor started with `InputManager`.
+The bridge needs nothing from you. The supervisor started with `UTFKctInputManager`.
 
 ### 3. Connect the tracking signals
 
 ```gdscript
-InputManager.player_detected.connect(_on_player_detected)
-InputManager.player_lost.connect(_on_player_lost)
-InputManager.adapter_changed.connect(_on_adapter_changed)
-InputManager.hand_dwell_completed.connect(_on_hand_dwell_completed)
-_tracked = InputManager.is_player_tracked()
+UTFKctInputManager.player_detected.connect(_on_player_detected)
+UTFKctInputManager.player_lost.connect(_on_player_lost)
+UTFKctInputManager.adapter_changed.connect(_on_adapter_changed)
+UTFKctInputManager.hand_dwell_completed.connect(_on_hand_dwell_completed)
+_tracked = UTFKctInputManager.is_player_tracked()
 ```
 
 Keep `_tracked` in a variable that the handlers update. The last line reads the
@@ -578,22 +578,22 @@ starting state, because the signals only report changes.
 
 ```gdscript
 var normalized: Dictionary = {}
-for side in InputManager.get_hand_ids():
-	if InputManager.is_hand_tracked(side):
-		normalized[side] = InputManager.get_hand_cursor(side)
+for side in UTFKctInputManager.get_hand_ids():
+	if UTFKctInputManager.is_hand_tracked(side):
+		normalized[side] = UTFKctInputManager.get_hand_cursor(side)
 var screen: Dictionary = {}
 for side in normalized:
-	screen[side] = HandCursor.to_screen(normalized[side], size)
+	screen[side] = UTFKctHandCursor.to_screen(normalized[side], size)
 ```
 
-`HandCursor.to_screen()` flips y. Leave x alone so the screen mirrors the
+`UTFKctHandCursor.to_screen()` flips y. Leave x alone so the screen mirrors the
 player.
 
 With the mouse, `normalized` holds only `&"right"`. The example relabels it
 with a scene-local variable that Tab toggles:
 
 ```gdscript
-if InputManager.get_active_source() == InputAdapter.SOURCE_MOUSE and normalized.has(&"right"):
+if UTFKctInputManager.get_active_source() == UTFKctInputAdapter.SOURCE_MOUSE and normalized.has(&"right"):
 	normalized = {_mouse_plays: normalized[&"right"]}
 ```
 
@@ -656,21 +656,21 @@ To test it without a sensor, run SimBridge with `--motion lost`.
 
 ### 8. Restart with a dwell or a key
 
-The done screen uses `InputManager`'s per-hand dwell, so either hand can
+The done screen uses `UTFKctInputManager`'s per-hand dwell, so either hand can
 press Restart:
 
 ```gdscript
-for hand in InputManager.get_hand_ids():
-	var cursor := HandCursor.to_screen(InputManager.get_hand_cursor(hand), size)
-	if InputManager.is_hand_visible(hand) and button.has_point(cursor):
-		InputManager.set_hand_owner(hand, RESTART_ID)
-	elif InputManager.get_hand_owner(hand) == RESTART_ID:
-		InputManager.set_hand_owner(hand, &"")
+for hand in UTFKctInputManager.get_hand_ids():
+	var cursor := UTFKctHandCursor.to_screen(UTFKctInputManager.get_hand_cursor(hand), size)
+	if UTFKctInputManager.is_hand_visible(hand) and button.has_point(cursor):
+		UTFKctInputManager.set_hand_owner(hand, RESTART_ID)
+	elif UTFKctInputManager.get_hand_owner(hand) == RESTART_ID:
+		UTFKctInputManager.set_hand_owner(hand, &"")
 ```
 
 `_on_hand_dwell_completed(hand, target_id)` restarts only when `target_id` is
 `RESTART_ID`. Enter and R restart as well. `_exit_tree()` releases whichever
-hand holds the button, found with `InputManager.get_target_hand(RESTART_ID)`.
+hand holds the button, found with `UTFKctInputManager.get_target_hand(RESTART_ID)`.
 
 ### 9. Test it headless
 
@@ -678,14 +678,14 @@ hand holds the button, found with `InputManager.get_target_hand(RESTART_ID)`.
 checks the phase order, that the wrong hand never scores, the short hold, the
 frozen clock while untracked, both restart paths, and the tracking message. It
 then drives the mouse adapter through its `set_normalized_for_test()` hook to
-check the live `InputManager` path.
+check the live `UTFKctInputManager` path.
 
 ```
 godot --headless --path . -s tests/test_four_corners.gd
 ```
 
-A `-s` script compiles before the autoloads exist. Reach `InputManager` with
-`root.get_node(^"InputManager")`, and do not `preload` a script that names an
+A `-s` script compiles before the autoloads exist. Reach `UTFKctInputManager` with
+`root.get_node(^"UTFKctInputManager")`, and do not `preload` a script that names an
 autoload.
 
 ## Troubleshooting
@@ -713,15 +713,15 @@ here right now" rather than as an error.
 
 **The cursor covers only part of the screen, or overshoots.** The profile does
 not match this player. Press F2 to recalibrate. If you run a scene directly,
-check that it calls `AccessibilityManager.set_profile(SaveManager.load_profile())`.
+check that it calls `UTFKctAccessibilityManager.set_profile(SaveManager.load_profile())`.
 
-**Left and right look swapped.** Do not flip x. `HandCursor.to_screen()` and
+**Left and right look swapped.** Do not flip x. `UTFKctHandCursor.to_screen()` and
 the rest of the game draw a mirror image, which is what a player facing the
 screen expects.
 
 **The silhouette is always empty.** It is empty with the mouse and with
 SimBridge. With a sensor, check the overlay for mask packets and see
-`bridge/README.md` for the bridge's mask support.
+`addons/utfpr_kinect/bridge/README.md` for the bridge's mask support.
 
 **F1 does nothing.** The scene was started directly and did not call
-`DebugOverlay.install(get_tree())`.
+`UTFKctDebugOverlay.install(get_tree())`.

@@ -13,7 +13,7 @@
 ## drawn.
 ##
 ## Several players get one cursor each (or two, in both-hands mode), built from
-## the same art when InputManager lists their pointers. A seated player's hand
+## the same art when UTFKctInputManager lists their pointers. A seated player's hand
 ## is filled with their seat colour and carries a "P1".."P6" chip, so who is
 ## who never rests on colour alone. The single-player hands stay white.
 ##
@@ -23,7 +23,7 @@
 ## When nobody is tracked the hand goes away rather than freezing at its last
 ## position, because a frozen cursor looks like a working cursor and the player
 ## keeps trying to move it. A calm hint takes its place.
-class_name HandCursor
+class_name UTFKctHandCursor
 extends CanvasLayer
 
 ## How long the hint waits before appearing. Tracking flickers for a frame or
@@ -67,8 +67,8 @@ func _ready() -> void:
 	_hint = get_node_or_null(hint_path) as Control
 	_hint_label = get_node_or_null(hint_label_path) as Label
 	_build_pointers()
-	InputManager.pointers_changed.connect(_on_pointers_changed)
-	_on_pointers_changed(InputManager.get_pointer_ids())
+	UTFKctInputManager.pointers_changed.connect(_on_pointers_changed)
+	_on_pointers_changed(UTFKctInputManager.get_pointer_ids())
 
 	_apply_hint_text()
 	LocalizationManager.locale_changed.connect(_on_locale_changed)
@@ -132,7 +132,7 @@ func _add_seat_pointer(id: StringName) -> void:
 	var hand := _hand.duplicate() as Sprite2D
 	hand.name = "Hand_%s" % String(id)
 	hand.flip_h = false
-	hand.self_modulate = InputManager.get_pointer_color(id)
+	hand.self_modulate = UTFKctInputManager.get_pointer_color(id)
 	hand.visible = false
 	add_child(hand)
 	var ring: CanvasItem = null
@@ -157,7 +157,7 @@ func _make_badge(id: StringName) -> Control:
 	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	chip.visible = false
 	var style := StyleBoxFlat.new()
-	style.bg_color = InputManager.get_pointer_color(id)
+	style.bg_color = UTFKctInputManager.get_pointer_color(id)
 	style.border_color = BADGE_INK
 	style.set_border_width_all(4)
 	style.set_corner_radius_all(18)
@@ -168,7 +168,7 @@ func _make_badge(id: StringName) -> Control:
 	chip.add_theme_stylebox_override(&"panel", style)
 	var label := Label.new()
 	label.name = "Badge"
-	label.text = InputManager.get_pointer_label(id)
+	label.text = UTFKctInputManager.get_pointer_label(id)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.add_theme_font_size_override(&"font_size", 40)
 	label.add_theme_color_override(&"font_color", BADGE_INK)
@@ -178,7 +178,7 @@ func _make_badge(id: StringName) -> Control:
 
 func _process(delta: float) -> void:
 	var view := _viewport_size()
-	var listed := InputManager.get_pointer_ids()
+	var listed := UTFKctInputManager.get_pointer_ids()
 	for id: StringName in _pointers:
 		var entry: Dictionary = _pointers[id]
 		entry["listed"] = listed.has(id)
@@ -188,10 +188,10 @@ func _process(delta: float) -> void:
 		var ring := entry["ring"] as CanvasItem
 		# Follow mode moves a seat's cursor between hands; the art mirrors to
 		# match the hand it reads.
-		hand.flip_h = InputManager.get_pointer_hand(id) == &"left"
+		hand.flip_h = UTFKctInputManager.get_pointer_hand(id) == &"left"
 		# The same projection every dwell tile uses, so the point under the
 		# drawn hand and the point a tile tests against are one number.
-		var point := to_screen(InputManager.get_hand_cursor(id), view)
+		var point := to_screen(UTFKctInputManager.get_hand_cursor(id), view)
 
 		# The art is kept fully on screen; the aim mark stays on the true point.
 		# Without this the hand is cut in half at the edges of the view,
@@ -218,11 +218,11 @@ func _process(delta: float) -> void:
 ## How strongly a hand is drawn: full while it can choose, faded while frozen,
 ## faint while resting at the player's side, and 0 when it is not shown.
 func hand_alpha(id: StringName) -> float:
-	if not InputManager.is_hand_visible(id):
+	if not UTFKctInputManager.is_hand_visible(id):
 		return 0.0
-	if InputManager.is_hand_resting(id):
+	if UTFKctInputManager.is_hand_resting(id):
 		return ALPHA_RESTING
-	if not InputManager.is_hand_tracked(id):
+	if not UTFKctInputManager.is_hand_tracked(id):
 		return ALPHA_FROZEN
 	return 1.0
 
@@ -278,11 +278,11 @@ func _viewport_size() -> Vector2:
 
 
 func _update_presence(delta: float) -> void:
-	var tracked := InputManager.is_player_tracked()
-	if not tracked and InputManager.is_together_active():
+	var tracked := UTFKctInputManager.is_player_tracked()
+	if not tracked and UTFKctInputManager.is_together_active():
 		# The lead may be lost while another seated player is still there.
-		for id: StringName in InputManager.get_pointer_ids():
-			if InputManager.is_hand_visible(id):
+		for id: StringName in UTFKctInputManager.get_pointer_ids():
+			if UTFKctInputManager.is_hand_visible(id):
 				tracked = true
 				break
 
@@ -297,7 +297,7 @@ func _update_presence(delta: float) -> void:
 
 	for id: StringName in _pointers:
 		var entry: Dictionary = _pointers[id]
-		var shown := want_hand and bool(entry.get("listed", true)) and InputManager.is_hand_visible(id)
+		var shown := want_hand and bool(entry.get("listed", true)) and UTFKctInputManager.is_hand_visible(id)
 		(entry["hand"] as Sprite2D).visible = shown
 		var ring := entry["ring"] as CanvasItem
 		if ring != null and not shown:
@@ -315,7 +315,7 @@ func _update_presence(delta: float) -> void:
 func _fade(control: Control, wanted: bool, delta: float) -> void:
 	if control == null:
 		return
-	if AccessibilityManager.is_reduced_motion():
+	if UTFKctAccessibilityManager.is_reduced_motion():
 		control.modulate.a = 1.0 if wanted else 0.0
 		control.visible = wanted
 		return

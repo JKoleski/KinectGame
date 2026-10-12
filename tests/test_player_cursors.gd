@@ -3,7 +3,7 @@
 ##
 ##     godot --headless --path . -s tests/test_player_cursors.gd
 ##
-## Exits 0 when everything passes, 1 otherwise. Drives InputManager through its
+## Exits 0 when everything passes, 1 otherwise. Drives UTFKctInputManager through its
 ## test hooks (set_test_bodies, set_test_clock, step_roster_for_test) with
 ## synthetic bodies, so no sensor or bridge is needed.
 ##
@@ -39,9 +39,9 @@ func _process(_delta: float) -> bool:
 	if _ran:
 		return true
 	_ran = true
-	_im = root.get_node(^"InputManager")
-	_access = root.get_node(^"AccessibilityManager")
-	_dwell_tile = load("res://ui/dwell_tile.gd") as GDScript
+	_im = root.get_node(^"UTFKctInputManager")
+	_access = root.get_node(^"UTFKctAccessibilityManager")
+	_dwell_tile = load("res://addons/utfpr_kinect/ui/dwell_tile.gd") as GDScript
 
 	print("")
 	print("=== Player cursor tests ===")
@@ -79,29 +79,29 @@ func _process(_delta: float) -> bool:
 ## A standing body at [param x] metres. Each hand sits at an offset from the
 ## shoulder centre; null leaves that hand out.
 func _body(id: int, x: float, right: Variant = Vector3(0.1, 0.0, -0.3),
-		left: Variant = Vector3(-0.1, -0.45, -0.1)) -> PlayerInputState:
-	var s := PlayerInputState.new()
+		left: Variant = Vector3(-0.1, -0.45, -0.1)) -> UTFKctPlayerInputState:
+	var s := UTFKctPlayerInputState.new()
 	s.player_tracked = true
 	s.body_id = id
 	s.source_id = &"test"
-	var T := GenericJoint.Tracking.TRACKED
+	var T := UTFKctGenericJoint.Tracking.TRACKED
 	var centre := Vector3(x, 0.45, 2.2)
-	s.set_joint(GenericJoint.Id.HEAD, JointData.create(centre + Vector3(0, 0.15, 0), T))
-	s.set_joint(GenericJoint.Id.TORSO, JointData.create(centre + Vector3(0, -0.25, 0), T))
-	s.set_joint(GenericJoint.Id.HIP_CENTER, JointData.create(centre + Vector3(0, -0.45, 0), T))
-	s.set_joint(GenericJoint.Id.SHOULDER_LEFT, JointData.create(centre + Vector3(-0.18, 0, 0), T))
-	s.set_joint(GenericJoint.Id.SHOULDER_RIGHT, JointData.create(centre + Vector3(0.18, 0, 0), T))
+	s.set_joint(UTFKctGenericJoint.Id.HEAD, UTFKctJointData.create(centre + Vector3(0, 0.15, 0), T))
+	s.set_joint(UTFKctGenericJoint.Id.TORSO, UTFKctJointData.create(centre + Vector3(0, -0.25, 0), T))
+	s.set_joint(UTFKctGenericJoint.Id.HIP_CENTER, UTFKctJointData.create(centre + Vector3(0, -0.45, 0), T))
+	s.set_joint(UTFKctGenericJoint.Id.SHOULDER_LEFT, UTFKctJointData.create(centre + Vector3(-0.18, 0, 0), T))
+	s.set_joint(UTFKctGenericJoint.Id.SHOULDER_RIGHT, UTFKctJointData.create(centre + Vector3(0.18, 0, 0), T))
 	if right != null:
-		s.set_joint(GenericJoint.Id.HAND_RIGHT, JointData.create(centre + (right as Vector3), T))
+		s.set_joint(UTFKctGenericJoint.Id.HAND_RIGHT, UTFKctJointData.create(centre + (right as Vector3), T))
 	if left != null:
-		s.set_joint(GenericJoint.Id.HAND_LEFT, JointData.create(centre + (left as Vector3), T))
+		s.set_joint(UTFKctGenericJoint.Id.HAND_LEFT, UTFKctJointData.create(centre + (left as Vector3), T))
 	return s
 
 
 ## Moves one hand to an offset from the body's shoulder centre.
-func _place(s: PlayerInputState, joint: int, offset: Vector3,
-		tracking: int = GenericJoint.Tracking.TRACKED) -> void:
-	s.set_joint(joint, JointData.create(s.shoulder_center() + offset, tracking))
+func _place(s: UTFKctPlayerInputState, joint: int, offset: Vector3,
+		tracking: int = UTFKctGenericJoint.Tracking.TRACKED) -> void:
+	s.set_joint(joint, UTFKctJointData.create(s.shoulder_center() + offset, tracking))
 
 
 const RAISED := Vector3(0.1, 0.30, -0.2)
@@ -121,16 +121,16 @@ func _step(bodies: Array, frames: int = 1) -> void:
 ## right hand for longer than the join hold, put the hand back, close the gate.
 func _seat(bodies: Array) -> void:
 	_im.call("set_accepting_joins", true)
-	for body: PlayerInputState in bodies:
-		_place(body, GenericJoint.Id.HAND_RIGHT, RAISED)
+	for body: UTFKctPlayerInputState in bodies:
+		_place(body, UTFKctGenericJoint.Id.HAND_RIGHT, RAISED)
 		_step(bodies, 25)
-		_place(body, GenericJoint.Id.HAND_RIGHT, POINTING)
+		_place(body, UTFKctGenericJoint.Id.HAND_RIGHT, POINTING)
 	_im.call("set_accepting_joins", false)
 	_step(bodies, 2)
 
 
-func _roster() -> PlayerRoster:
-	return _im.call("get_roster") as PlayerRoster
+func _roster() -> UTFKctPlayerRoster:
+	return _im.call("get_roster") as UTFKctPlayerRoster
 
 
 ## Clean slate between tests: multiplayer off, no seats, follow mode.
@@ -155,7 +155,7 @@ func _hold_state() -> void:
 	}
 	if supervisor != null:
 		supervisor.set("config_path", SCRATCH_CONFIG)
-	_access.call("set_profile", AccessibilityProfile.new())
+	_access.call("set_profile", UTFKctAccessibilityProfile.new())
 	_roster().require_join_gesture = true
 
 
@@ -211,7 +211,7 @@ func _test_multiplayer_off_leaves_roster_untouched() -> void:
 	_expect(_roster().get_join_progress().is_empty(), "no join is even in progress")
 	_expect(_roster().get_slot(0).last_seen_ms == -1, "the roster was never updated")
 	_expect(not _im.call("is_together_active"), "together stays off")
-	var state: PlayerInputState = _im.call("get_player_state")
+	var state: UTFKctPlayerInputState = _im.call("get_player_state")
 	_expect(state.body_id == 5, "the single pipeline reads the first body as before")
 	_expect(_im.call("is_hand_tracked", &"right"), "and its right hand is tracked")
 	_reset()
@@ -226,23 +226,23 @@ func _test_gate_spectators_and_lead_feed() -> void:
 	var p1 := _body(11, -0.6)
 	var p2 := _body(12, 0.6)
 	var watcher := _body(13, 1.6)
-	_place(p1, GenericJoint.Id.HAND_RIGHT, RAISED)
+	_place(p1, UTFKctGenericJoint.Id.HAND_RIGHT, RAISED)
 	_step([p1, p2, watcher], 30)
 	_expect(_roster().occupied_count() == 0, "a raised hand with the gate closed does not join")
-	_place(p1, GenericJoint.Id.HAND_RIGHT, POINTING)
+	_place(p1, UTFKctGenericJoint.Id.HAND_RIGHT, POINTING)
 	_seat([p1, p2])
 	var seated: Array[StringName] = [&"p1", &"p2"]
 	_expect(_im.call("get_pointer_ids") == seated, "two seats give [p1, p2] (%s)" % [_im.call("get_pointer_ids")])
 	_expect(_im.call("is_together_active"), "together is on")
 	_expect(_roster().get_slot_for_body(13) == null, "the spectator has no seat")
-	_place(watcher, GenericJoint.Id.HAND_RIGHT, RAISED)
+	_place(watcher, UTFKctGenericJoint.Id.HAND_RIGHT, RAISED)
 	_step([p1, p2, watcher], 40)
 	_expect(_roster().get_slot_for_body(13) == null, "nor after raising a hand with the gate closed")
 	_expect(_im.call("get_pointer_ids") == seated, "so a spectator never gets a pointer")
 	_expect(int(_im.call("get_lead_slot")) == 0, "P1 is the lead")
-	var state: PlayerInputState = _im.call("get_player_state")
+	var state: UTFKctPlayerInputState = _im.call("get_player_state")
 	_expect(state.body_id == 11, "the lead feeds the single pipeline")
-	_expect(_im.call("get_pointer_color", &"p2") == PlayerSlot.COLORS[1] and _im.call("get_pointer_label", &"p2") == "P2",
+	_expect(_im.call("get_pointer_color", &"p2") == UTFKctPlayerSlot.COLORS[1] and _im.call("get_pointer_label", &"p2") == "P2",
 		"P2 has the second colour and its label")
 	_expect(_im.call("is_hand_pointing", &"p1") and _im.call("is_hand_pointing", &"p2"), "both seats point")
 	# P1 walks out: lost (single pipeline untracked), then gone (P2 leads).
@@ -270,11 +270,11 @@ func _test_seat_pointer_is_filtered_once() -> void:
 	_im.call("set_multiplayer_enabled", true)
 	_im.call("set_accepting_joins", true)
 	var p1 := _body(21, 0.0, RAISED)
-	var reference: PlayerSlot = null
+	var reference: UTFKctPlayerSlot = null
 	var expected := Vector2(-1, -1)
-	var profile: AccessibilityProfile = _access.call("get_profile")
+	var profile: UTFKctAccessibilityProfile = _access.call("get_profile")
 	var strength: float = _access.call("get_smoothing")
-	var J := GenericJoint.Id.HAND_RIGHT
+	var J := UTFKctGenericJoint.Id.HAND_RIGHT
 	for f in 60:
 		if f == 30:
 			_place(p1, J, POINTING)
@@ -286,7 +286,7 @@ func _test_seat_pointer_is_filtered_once() -> void:
 		var slot := _roster().get_slot(0)
 		if slot.is_active():
 			if reference == null:
-				reference = PlayerSlot.new(0)
+				reference = UTFKctPlayerSlot.new(0)
 				reference._bind_new(p1.body_id, p1, Vector3.ZERO, _clock)
 			reference.state = p1
 			expected = reference.filter_point(J, reference.normalize_joint(J, profile), FRAME_S, strength)
@@ -296,7 +296,7 @@ func _test_seat_pointer_is_filtered_once() -> void:
 	var raw: Vector3 = p1.get_joint(J).position
 	_expect(raw.is_equal_approx(p1.shoulder_center() + POINTING + Vector3(0.004 * 29, 0.002 * 29, 0.0)),
 		"the seat's raw hand joint was not moved by the joint filter")
-	var lead_state: PlayerInputState = _im.call("get_player_state")
+	var lead_state: UTFKctPlayerInputState = _im.call("get_player_state")
 	_expect(lead_state != p1, "the single pipeline reads a copy of the lead's body")
 	_reset()
 
@@ -313,16 +313,16 @@ func _test_follow_mode_does_not_switch_on_a_flicker() -> void:
 	_im.call("set_hand_owner", &"p1", &"follow_tile")
 	_step([p1], 5)
 	_expect(float(_im.call("get_hand_dwell_progress", &"p1")) > 0.0, "a hold is charging")
-	_place(p1, GenericJoint.Id.HAND_RIGHT, POINTING, GenericJoint.Tracking.INFERRED)
+	_place(p1, UTFKctGenericJoint.Id.HAND_RIGHT, POINTING, UTFKctGenericJoint.Tracking.INFERRED)
 	_step([p1], 1)
-	_place(p1, GenericJoint.Id.HAND_RIGHT, POINTING)
+	_place(p1, UTFKctGenericJoint.Id.HAND_RIGHT, POINTING)
 	_step([p1], 1)
 	_expect(_im.call("get_pointer_hand", &"p1") == &"right", "one INFERRED frame does not switch")
 	_expect(_im.call("get_hand_owner", &"p1") == &"follow_tile", "and keeps the claim")
 	var cancelled: Array = []
 	var on_cancel := func(hand: StringName, id: StringName) -> void: cancelled.append([hand, id])
 	_im.connect("hand_dwell_cancelled", on_cancel)
-	_place(p1, GenericJoint.Id.HAND_RIGHT, RESTING)
+	_place(p1, UTFKctGenericJoint.Id.HAND_RIGHT, RESTING)
 	_step([p1], 6)
 	_expect(_im.call("get_pointer_hand", &"p1") == &"right", "0.2 s down is not enough")
 	_step([p1], 12)
@@ -372,7 +372,7 @@ func _test_two_players_share_one_tile() -> void:
 	var p1 := _body(51, -0.6)
 	var p2 := _body(52, 0.6, RESTING)
 	_seat([p1, p2])
-	_place(p2, GenericJoint.Id.HAND_RIGHT, RESTING)
+	_place(p2, UTFKctGenericJoint.Id.HAND_RIGHT, RESTING)
 	_step([p1, p2], 15)
 	var tile: Control = _dwell_tile.new()
 	tile.set("target_id", &"shared_tile")
@@ -393,7 +393,7 @@ func _test_two_players_share_one_tile() -> void:
 		_step([p1, p2])
 		tile.call("_process", FRAME_S)
 	_expect(_im.call("get_target_hand", &"shared_tile") == &"p1", "P1 claims the tile")
-	_place(p2, GenericJoint.Id.HAND_RIGHT, POINTING)
+	_place(p2, UTFKctGenericJoint.Id.HAND_RIGHT, POINTING)
 	for i in 4:
 		_step([p1, p2])
 		tile.call("_process", FRAME_S)
@@ -401,7 +401,7 @@ func _test_two_players_share_one_tile() -> void:
 	_expect(bool(tile.call("has_hand", &"p2")) and bool(tile.call("is_focused")), "P2 only lights the focus ring")
 	_expect(float(_im.call("get_hand_dwell_progress", &"p1")) > 0.0, "P1's hold charges")
 	_expect(is_zero_approx(float(_im.call("get_hand_dwell_progress", &"p2"))), "P2's does not")
-	_place(p1, GenericJoint.Id.HAND_RIGHT, RESTING)
+	_place(p1, UTFKctGenericJoint.Id.HAND_RIGHT, RESTING)
 	var duration: float = _access.call("get_dwell_duration")
 	var t := 0.0
 	while t < duration * 3.0 and fired[0] == 0:
@@ -420,7 +420,7 @@ func _test_two_players_share_one_tile() -> void:
 func _test_settings_tile_only_with_multiplayer() -> void:
 	_begin("settings page 1 shows the cursor tile only with multiplayer on")
 	_reset()
-	var packed := load("res://scenes/ui/accessibility_ui.tscn") as PackedScene
+	var packed := load("res://addons/utfpr_kinect/ui/accessibility_ui.tscn") as PackedScene
 	var panel := packed.instantiate()
 	root.add_child(panel)
 	var page_one: Array[StringName] = [&"acc_dwell", &"acc_swipe", &"acc_seated", &"acc_smoothing",
@@ -499,7 +499,7 @@ func _test_lobby_session_and_saved_settings() -> void:
 func _test_silhouette_must_match_the_lead() -> void:
 	_begin("the silhouette is withheld when it belongs to another body")
 	var fake := GDScript.new()
-	fake.source_code = "extends KinectBridgeAdapter\n" \
+	fake.source_code = "extends UTFKctKinectBridgeAdapter\n" \
 		+ "func get_source_id() -> StringName:\n\treturn &\"kinect_v2\"\n" \
 		+ "func get_player_silhouette() -> Dictionary:\n\treturn {\"body_id\": 7, \"width\": 1}\n"
 	fake.reload()

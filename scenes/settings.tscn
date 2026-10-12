@@ -4,7 +4,7 @@
 [gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://ui/settings_host.gd" id="1_host"]
-[ext_resource type="PackedScene" path="res://scenes/ui/accessibility_ui.tscn" id="2_panel"]
+[ext_resource type="PackedScene" path="res://addons/utfpr_kinect/ui/accessibility_ui.tscn" id="2_panel"]
 
 [node name="Settings" type="Control"]
 layout_mode = 3

@@ -46,6 +46,7 @@ const SECOND_LOCALE: String = "de"
 ## the list: this suite talks about keys, it does not display them.
 const SCAN_FOLDERS: PackedStringArray = [
 	"res://autoload", "res://data", "res://minigames", "res://scenes", "res://ui",
+	"res://addons/utfpr_kinect/core", "res://addons/utfpr_kinect/ui",
 ]
 
 ## A quoted dotted literal under one of these domains is read as a key
@@ -195,7 +196,7 @@ func _collect_referenced_keys() -> void:
 	for id: String in keys:
 		_referenced[str(keys[id])] = "narration_texts.gd"
 
-	var access: Dictionary = load("res://ui/accessibility_ui.gd").get_script_constant_map()
+	var access: Dictionary = load("res://addons/utfpr_kinect/ui/accessibility_ui.gd").get_script_constant_map()
 	for source: Array in [access["SETTING_TILES"], access["ACTION_TILES"], access["LOOK_TILES"]]:
 		for entry: Dictionary in source:
 			_referenced["ui.accessibility.tiles.%s" % String(entry["id"])] = "accessibility_ui.gd"
@@ -338,7 +339,7 @@ func _test_set_locale_persists_and_signals() -> void:
 ## locale, read from that locale's table.
 func _test_language_tile() -> void:
 	_begin("the settings language picker lists every language, switches, persists and re-renders")
-	var panel := _instantiate("res://scenes/ui/accessibility_ui.tscn")
+	var panel := _instantiate("res://addons/utfpr_kinect/ui/accessibility_ui.tscn")
 	if panel == null:
 		return
 	var locales: PackedStringArray = _lm.call("get_available_locales")

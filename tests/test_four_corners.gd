@@ -2,10 +2,10 @@
 ## godot --headless --path . -s tests/test_four_corners.gd
 ##
 ## Drives synthetic hand positions straight into FourCorners.step(), then checks
-## the real InputManager path once with the mouse adapter's test hook.
+## the real UTFKctInputManager path once with the mouse adapter's test hook.
 extends SceneTree
 
-const SCENE := "res://examples/four_corners/four_corners.tscn"
+const SCENE := "res://addons/utfpr_kinect/examples/four_corners/four_corners.tscn"
 ## FourCorners.Phase values. A preload here would compile the scene script
 ## before the autoloads exist, so the test mirrors the enum instead.
 const LEFT := 0
@@ -13,7 +13,7 @@ const RIGHT := 1
 const DONE := 2
 const FRAME := 0.1
 
-## The InputManager autoload. Autoload names are not globals in a -s script.
+## The UTFKctInputManager autoload. Autoload names are not globals in a -s script.
 var _input: Node
 var _passed := 0
 var _failed := 0
@@ -46,7 +46,7 @@ func _touch_all(game: Node, side: StringName) -> void:
 
 
 func _run() -> void:
-	_input = root.get_node(^"InputManager")
+	_input = root.get_node(^"UTFKctInputManager")
 	var packed := load(SCENE) as PackedScene
 	_check(packed != null, "scene loads")
 	if packed == null:
@@ -137,8 +137,8 @@ func _run() -> void:
 
 	# The scene loads the saved profile, and a real calibration rescales the
 	# mouse. Use default limits so the corner checks match on any machine.
-	root.get_node(^"AccessibilityManager").set_profile(AccessibilityProfile.new())
-	# --- Real InputManager path with the mouse fallback -----------------------
+	root.get_node(^"UTFKctAccessibilityManager").set_profile(UTFKctAccessibilityProfile.new())
+	# --- Real UTFKctInputManager path with the mouse fallback -----------------------
 	_check(_input.get_active_source() == &"mouse_keyboard", "headless run uses the mouse adapter")
 	var mouse = _input.get("_active")
 	mouse.set_normalized_for_test(Vector2(0.9, 0.9))

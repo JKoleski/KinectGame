@@ -1,6 +1,6 @@
 # Multiplayer foundation
 
-Status: the receiver and InputManager are wired behind an opt-in switch (F11,
+Status: the receiver and UTFKctInputManager are wired behind an opt-in switch (F11,
 `--multiplayer`, or `set_multiplayer_enabled`). It is off by default, and with
 it off nothing changes for single-player play. Players take seats in the Play
 together lobby, reached from Energy Slice's title screen. Seated players each
@@ -10,7 +10,7 @@ This page says what exists, what is missing, and the order to connect it.
 
 ## Play together lobby
 
-`scenes/lobby.tscn` with `ui/lobby.gd` (`PlayLobby`). Energy Slice's title
+`addons/utfpr_kinect/ui/lobby.tscn` with `addons/utfpr_kinect/ui/lobby.gd` (`UTFKctPlayLobby`). Energy Slice's title
 card has a Play together button that calls `SceneManager.open_lobby()`.
 
 The lobby asks for one seat at a time, always the lowest free one: "Player 1,
@@ -53,7 +53,7 @@ States the screen handles:
   overrides a Kinect.
 - **Full.** No prompt badge; the line says everyone is here and to hold Start.
 
-The session (`InputManager.open_lobby_session` / `close_lobby_session`):
+The session (`UTFKctInputManager.open_lobby_session` / `close_lobby_session`):
 
 - Opening turns multiplayer on for this run only, remembers the previous
   value, and opens the join gate.
@@ -72,7 +72,7 @@ seats anywhere, but a new body can only join in the lobby, or with
 
 ## Per-player pointers
 
-Menus loop over `InputManager.get_pointer_ids()`. Without seated players that
+Menus loop over `UTFKctInputManager.get_pointer_ids()`. Without seated players that
 is `[&"left", &"right"]`, the single-player hands. With at least one seat
 taken it is each seated player's pointers in slot order, and spectators get
 none. `get_hand_ids()` stays `[left, right]` for gameplay and calibration.
@@ -89,9 +89,9 @@ never saved.
   0.4 s while the other can.
 - `both_hands`: two pointers per player (`&"pN_left"`, `&"pN_right"`).
 
-Seat pointers draw in the slot colour with a `P1` badge (`ui/cursor.gd`).
+Seat pointers draw in the slot colour with a `P1` badge (`addons/utfpr_kinect/ui/cursor.gd`).
 Energy Slice adds those cursors over its menus while players are seated and
-removes them when a round starts, so they never cover targets. DwellTile's
+removes them when a round starts, so they never cover targets. UTFKctDwellTile's
 rules apply unchanged: the first pointer to charge a tile owns it, others only
 highlight it, and another pointer takes over when the owner leaves.
 
@@ -101,22 +101,22 @@ follow the lead. When the lead leaves, the next seat becomes lead.
 
 ## What exists
 
-`input/multiplayer/player_slot.gd` (`PlayerSlot`) is one seat. It holds:
+`addons/utfpr_kinect/core/multiplayer/player_slot.gd` (`UTFKctPlayerSlot`) is one seat. It holds:
 
 - a fixed index, an Okabe-Ito colour and a `P1`..`P6` label
-- the bound bridge body id and that body's latest `PlayerInputState`
+- the bound bridge body id and that body's latest `UTFKctPlayerInputState`
 - status `EMPTY`, `ACTIVE` or `LOST`, plus `joined_ms`, `last_seen_ms`,
   `lost_since_ms`, `left_ms` and a `rebind_count`
 - its own `hand_motion_filter.gd` per joint through `filter_point()`, reset on
   join, leave and whenever the slot moves to a new body id
-- an optional `AccessibilityProfile`. `resolve_profile(shared)` returns the
+- an optional `UTFKctAccessibilityProfile`. `resolve_profile(shared)` returns the
   slot's own profile or the shared one. `normalize_joint(id, shared)` calls
-  `AccessibilityProfile.normalize_joint` on that profile, the same code
-  `AccessibilityManager.normalize_joint` runs.
+  `UTFKctAccessibilityProfile.normalize_joint` on that profile, the same code
+  `UTFKctAccessibilityManager.normalize_joint` runs.
 
-`input/multiplayer/player_roster.gd` (`PlayerRoster`) turns a list of bodies
+`addons/utfpr_kinect/core/multiplayer/player_roster.gd` (`UTFKctPlayerRoster`) turns a list of bodies
 into stable slots. Call `update(bodies, now_ms)` once per frame with every
-tracked `PlayerInputState` and any monotonic clock. It reads no autoload, no
+tracked `UTFKctPlayerInputState` and any monotonic clock. It reads no autoload, no
 socket and no wall time, so tests drive it frame by frame.
 
 Each frame it:
@@ -151,14 +151,14 @@ isolation. Run it with:
 ## What the bridges send today
 
 By default, one body. All three bridges collect every tracked body as a
-candidate, pass them through `BodyLock` in `bridge/Shared/BridgeCore.cs`, and
+candidate, pass them through `BodyLock` in `addons/utfpr_kinect/bridge/Shared/BridgeCore.cs`, and
 emit a single `body` packet for the locked id.
 
 With `--multi`, every body. After the locked body's `body` packet (and its
 silhouette), each bridge sends one `mbody` packet per tracked body, the locked
 one included, all with the body packet's `ts`. A frame with nobody tracked
 carries a single `{"t":"mbody","ts":...,"n":0}` marker. `BridgeCore.cs` builds
-these packets for all three bridges, and `docs/PROTOCOL.md` specifies them.
+these packets for all three bridges, and `addons/utfpr_kinect/docs/PROTOCOL.md` specifies them.
 Frame timestamps now strictly increase, so two frames never share a `ts`.
 
 - Kinect v2 (`KinectV2Bridge/Program.cs`) reads all 6 bodies from
@@ -171,17 +171,17 @@ Frame timestamps now strictly increase, so two frames never share a `ts`.
 - SimBridge simulates one player and an optional intruder with `bid` 2 by
   default. `--players N` (1 to 6) runs a scripted roster instead: a raised
   hand, two players crossing with their ids kept, an occlusion and an exit
-  that both return under new bids. `bridge/README.md` lists the timings.
+  that both return under new bids. `addons/utfpr_kinect/bridge/README.md` lists the timings.
   `hello.bodies` is N.
 - Silhouettes stay single-body. The mask still describes the locked body.
 
 Every `hello` now carries `bodies`, with or without `--multi`.
 
 The sensor bridges' `--multi` path compiles but has not run against a sensor.
-SimBridge's stream is checked on the wire by `bridge/Tests/MultiBodyWire`.
+SimBridge's stream is checked on the wire by `addons/utfpr_kinect/bridge/Tests/MultiBodyWire`.
 
 On the game side, `body` packets still drive the single-player path, and the
-`mbody` receiver is in `input/adapters/kinect_bridge_adapter.gd`. A receiver
+`mbody` receiver is in `addons/utfpr_kinect/core/adapters/kinect_bridge_adapter.gd`. A receiver
 without it ignores `mbody` like any unknown packet kind.
 
 ## Bridge and protocol changes needed
@@ -206,7 +206,7 @@ packet kinds it does not know.
    combined mask.
 5. Done. SimBridge needs a `--players N` option with scripted crossing and
    occlusion, so the roster can be tested end to end without a sensor.
-6. Done. Document the packet in `docs/PROTOCOL.md` when the bridges ship it.
+6. Done. Document the packet in `addons/utfpr_kinect/docs/PROTOCOL.md` when the bridges ship it.
 
 ## Game integration points
 
@@ -221,7 +221,7 @@ packet kinds it does not know.
   player. `get_max_bodies()` reads `hello.bodies`, clamped to 1..8, and is 1
   when absent. The mouse adapter returns its one state. The `body` path is
   untouched. Tests: `tests/test_multiplayer_receiver.gd`.
-- **InputManager. Done.** It owns one `PlayerRoster`, fed at the end of each
+- **UTFKctInputManager. Done.** It owns one `UTFKctPlayerRoster`, fed at the end of each
   `_process` only while multiplayer is on. `_state` and every existing call
   still follow the locked body, and the roster gets separate state objects.
   API: `get_roster()`, `set_multiplayer_enabled()`, `set_join_mode()`,
@@ -238,15 +238,15 @@ packet kinds it does not know.
   single-body for the session and the overlay says so. If it fails too, the
   flag was not the cause and the next launch tries `--multi` again. The debug
   overlay shows every slot and each waiting body's join progress.
-- **Calibration.** `AccessibilityManager` holds one profile and records
+- **Calibration.** `UTFKctAccessibilityManager` holds one profile and records
   calibration from the per-hand offsets it observes on the locked body. Normalizing against any profile is
-  already one call, `AccessibilityProfile.normalize_joint(state, id)`. What
+  already one call, `UTFKctAccessibilityProfile.normalize_joint(state, id)`. What
   per-player calibration still needs is a capture that reads a chosen slot's
   state. Saving
   profiles per player needs an identity that survives a session, which the
   sensor does not give. A "who is playing" picker at join time is the simple
   answer.
-- **Filters.** `PlayerSlot.filter_point` replaces the single cursor filter per
+- **Filters.** `UTFKctPlayerSlot.filter_point` replaces the single cursor filter per
   player. Smoothing strength comes from the resolved profile.
 - **UI. Menus done.** One cursor per seated player in the slot colour with a
   `P1` badge, and the Play together lobby above. Dwell targets record which
@@ -263,7 +263,7 @@ packet kinds it does not know.
   still body never queues for a full roster, and when a seat frees it earns
   the full 2 s from zero. A raised hand still queues, because nobody raises a
   hand by accident.
-  InputManager defaults to `raise_hand`. `stand_still` and `either` (first
+  UTFKctInputManager defaults to `raise_hand`. `stand_still` and `either` (first
   route to finish wins) are explicit choices: Shift+F11 in the debug overlay,
   `--join-mode=`, or `join_mode` in `[multiplayer]`. Still open: a join button
   a helper can press for someone else.
@@ -282,7 +282,7 @@ packet kinds it does not know.
 - Re-acquire uses position only. A newcomer who steps into a lost player's
   spot inside the grace period takes that seat. Shorter grace or requiring
   the join gesture for rebinding after a long loss would tighten this.
-- The roster keeps the caller's `PlayerInputState` objects rather than copying
+- The roster keeps the caller's `UTFKctPlayerInputState` objects rather than copying
   them, which is fine while adapters build a fresh state each frame.
 - The lobby always says "raise your hand". With `join_mode` set to
   `stand_still` the roster seats a player who holds a hand out in front, and
@@ -291,7 +291,7 @@ packet kinds it does not know.
   the menus but do not slice.
 
 Tests: `tests/test_lobby.gd` drives the lobby with synthetic bodies through
-InputManager's test hooks: seating order, simultaneous joins, leave and
+UTFKctInputManager's test hooks: seating order, simultaneous joins, leave and
 re-prompt, narration order, the session's Start and Back, the sensor wait,
 the top-15% rule at three screen shapes, and Energy Slice's title button and
 cursor layer.

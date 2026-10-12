@@ -19,12 +19,12 @@ extends RefCounted
 
 ## Narration id -> localization key.
 const KEYS: Dictionary = {
-	# Calibration, mirroring ui/calibration_ui.gd STEPS.
+	# Calibration, mirroring addons/utfpr_kinect/ui/calibration_ui.gd STEPS.
 	&"calibrate_left": "calibration.left.prompt",
 	&"calibrate_right": "calibration.right.prompt",
 	&"calibrate_up": "calibration.up.prompt",
 	&"calibrate_down": "calibration.down.prompt",
-	# The Play together lobby, mirroring ui/lobby.gd. One prompt per seat,
+	# The Play together lobby, mirroring addons/utfpr_kinect/ui/lobby.gd. One prompt per seat,
 	# because "Player 2" is a different sentence in every language.
 	&"lobby_intro": "ui.lobby.instruction",
 	&"lobby_raise_p1": "ui.lobby.raise_hand.p1",

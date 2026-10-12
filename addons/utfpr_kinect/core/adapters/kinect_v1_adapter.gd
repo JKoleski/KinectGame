@@ -4,8 +4,8 @@
 ## This declaration is the whole of the generation difference on the game side.
 ## Joint counts, SDK calls, field of view and depth resolution are absorbed by
 ## the bridge process and the wire protocol.
-class_name KinectV1Adapter
-extends KinectBridgeAdapter
+class_name UTFKctKinectV1Adapter
+extends UTFKctKinectBridgeAdapter
 
 
 func get_expected_dev() -> StringName:

@@ -5,7 +5,7 @@
 ## has to be ignorable by everyone else. The lean is measured against the hips,
 ## so it reads the same whether the player is seated, standing or off centre in
 ## front of the sensor.
-class_name LeanDetector
+class_name UTFKctLeanDetector
 extends Node
 
 signal lean_changed(direction: int)
@@ -27,18 +27,18 @@ var _seated: bool = true
 
 func _ready() -> void:
 	_refresh_settings()
-	AccessibilityManager.profile_changed.connect(_on_profile_changed)
+	UTFKctAccessibilityManager.profile_changed.connect(_on_profile_changed)
 
 
-func _on_profile_changed(_profile: AccessibilityProfile) -> void:
+func _on_profile_changed(_profile: UTFKctAccessibilityProfile) -> void:
 	_refresh_settings()
 
 
 func _refresh_settings() -> void:
-	_seated = AccessibilityManager.is_seated_mode()
+	_seated = UTFKctAccessibilityManager.is_seated_mode()
 
 
-func feed(state: PlayerInputState, delta: float) -> void:
+func feed(state: UTFKctPlayerInputState, delta: float) -> void:
 	if state == null or not state.player_tracked:
 		_set_candidate(0, delta)
 		return
@@ -67,13 +67,13 @@ func feed(state: PlayerInputState, delta: float) -> void:
 
 ## Sideways distance between the upper body and the hips. Returns NAN when the
 ## joints needed are not being tracked.
-func _lateral_offset(state: PlayerInputState) -> float:
-	var hips := state.get_joint(GenericJoint.Id.HIP_CENTER)
+func _lateral_offset(state: UTFKctPlayerInputState) -> float:
+	var hips := state.get_joint(UTFKctGenericJoint.Id.HIP_CENTER)
 	if hips == null or not hips.is_usable():
 		return NAN
-	var upper := state.get_joint(GenericJoint.Id.TORSO)
+	var upper := state.get_joint(UTFKctGenericJoint.Id.TORSO)
 	if upper == null or not upper.is_usable():
-		upper = state.get_joint(GenericJoint.Id.HEAD)
+		upper = state.get_joint(UTFKctGenericJoint.Id.HEAD)
 	if upper == null or not upper.is_usable():
 		return NAN
 	return upper.position.x - hips.position.x
