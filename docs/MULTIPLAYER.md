@@ -2,9 +2,102 @@
 
 Status: the receiver and InputManager are wired behind an opt-in switch (F11,
 `--multiplayer`, or `set_multiplayer_enabled`). It is off by default, and with
-it off nothing changes for single-player play. Only the debug overlay reads the
-roster so far; no game scene does.
+it off nothing changes for single-player play. Players take seats in the Play
+together lobby, reached from Energy Slice's title screen. Seated players each
+get their own menu cursor. Energy Slice gameplay still follows one player, the
+lowest seat.
 This page says what exists, what is missing, and the order to connect it.
+
+## Play together lobby
+
+`scenes/lobby.tscn` with `ui/lobby.gd` (`PlayLobby`). Energy Slice's title
+card has a Play together button that calls `SceneManager.open_lobby()`.
+
+The lobby asks for one seat at a time, always the lowest free one: "Player 1,
+raise your hand", then "Player 2, ..." up to the seats the sensor allows
+(6 on Kinect v2, 2 on v1, 1 with the mouse). The roster seats a player who
+holds a raised hand for 600 ms. Two players raising at once both get seats and
+the prompt moves past them. A seat whose player walks away stays reserved for
+the roster's 1.5 s grace time and shows "Come back". After that the seat is
+free and the prompt returns to it, so if Player 1 leaves the lobby asks for
+Player 1 again.
+
+Each seat has a card with the slot colour, a `P1` badge, "Player 1" and a
+state word (free, joined, come back). The badge text carries identity, so no
+one has to tell colours apart. The seat being asked for has a yellow border
+and the prompt repeats its badge.
+
+Every prompt is spoken through `AudioManager` with the words on screen
+(`lobby_intro`, `lobby_raise_p1`..`p6`, `lobby_joined_p1`..`p6`,
+`lobby_ready`, `lobby_full` in `data/narration_texts.gd`). The narration queue
+never interrupts, so the lobby calls `AudioManager.stop_instruction()` before
+a newer announcement. The voice never asks for a seat that is already gone.
+A new player hears "Hello, Player 1!", the Start hint once, then the next
+prompt.
+
+Start (primary tile) is enabled once one seat is taken; any seated player can
+hold it. Back (nav tile) and Escape leave. No tile sits in the top 15% of the
+screen; the header grows on screens taller than 16:9 to keep it that way.
+
+States the screen handles:
+
+- **Sensor starting.** While no source is active, or the bridge supervisor is
+  `probing`, `starting` or `stopping`, the prompt says the camera is getting
+  ready and nothing is spoken. Turning multiplayer on restarts a bridge the
+  game launched, so this shows for a moment on entry.
+- **Mouse.** The mouse tracks one body, so the lobby has one seat. Holding the
+  left mouse button raises the synthetic body's left hand above its head, and
+  the normal `raise_hand` hold seats Player 1. The pointing hand never counts
+  as raised, wherever the pointer is. The hint says so. It shows only when the
+  roster reads the mouse (`get_roster_source()`), not while the mouse
+  overrides a Kinect.
+- **Full.** No prompt badge; the line says everyone is here and to hold Start.
+
+The session (`InputManager.open_lobby_session` / `close_lobby_session`):
+
+- Opening turns multiplayer on for this run only, remembers the previous
+  value, and opens the join gate.
+- Start closes the gate, keeps the seats and multiplayer, and opens Energy
+  Slice.
+- Back closes the gate, frees every seat, restores the previous multiplayer
+  value, and opens Energy Slice.
+- Leaving the scene any other way while the session is open counts as Start.
+- The lobby never writes `user://bridge.cfg`. Seats never survive a restart.
+  Reopening the lobby keeps the current seats and greets nobody twice.
+
+Joins only happen while the lobby is open. With multiplayer turned on through
+F11 or `--multiplayer`, seated players still keep, re-find and lose their
+seats anywhere, but a new body can only join in the lobby, or with
+`--accept-joins` for development.
+
+## Per-player pointers
+
+Menus loop over `InputManager.get_pointer_ids()`. Without seated players that
+is `[&"left", &"right"]`, the single-player hands. With at least one seat
+taken it is each seated player's pointers in slot order, and spectators get
+none. `get_hand_ids()` stays `[left, right]` for gameplay and calibration.
+During Energy Slice play only the lead player's pointer can press pause, since
+the other players have no cursor on screen then.
+
+There are two cursor modes. The `acc_cursors` settings tile (shown only with
+multiplayer on) switches them and saves the choice as `[multiplayer]
+cursor_mode`. `--cursor-mode=follow|both_hands` overrides it for one run and is
+never saved.
+
+- `follow` (default): one pointer per player (`&"p1"`..`&"p6"`). It follows
+  one hand and switches only after that hand has been unable to point for
+  0.4 s while the other can.
+- `both_hands`: two pointers per player (`&"pN_left"`, `&"pN_right"`).
+
+Seat pointers draw in the slot colour with a `P1` badge (`ui/cursor.gd`).
+Energy Slice adds those cursors over its menus while players are seated and
+removes them when a round starts, so they never cover targets. DwellTile's
+rules apply unchanged: the first pointer to charge a tile owns it, others only
+highlight it, and another pointer takes over when the owner leaves.
+
+The lowest occupied seat is the lead. While players are seated the lead's body
+feeds the single-player pipeline, so Energy Slice and every `get_hand_*` call
+follow the lead. When the lead leaves, the next seat becomes lead.
 
 ## What exists
 
@@ -153,11 +246,11 @@ packet kinds it does not know.
   answer.
 - **Filters.** `PlayerSlot.filter_point` replaces the single cursor filter per
   player. Smoothing strength comes from the resolved profile.
-- **UI.** One cursor per active slot in the slot colour with its label drawn
-  next to it, since colour alone is not enough. A join ring from
-  `get_join_progress()` over each waiting body. A "step back in" prompt on
-  `player_lost`. Dwell targets must record which slot is dwelling, so two
-  players cannot finish one hold together.
+- **UI. Menus done.** One cursor per seated player in the slot colour with a
+  `P1` badge, and the Play together lobby above. Dwell targets record which
+  pointer holds them, so two players cannot finish one hold together. The
+  lobby shows the furthest join hold as a bar under its prompt. Still open: a
+  join ring over each waiting body, and a "step back in" prompt during play.
 - **Accessibility. Second route done.** Raising a hand above the head is hard
   for some players. `stand_still` joins a body that stays inside the play area
   (1.0 to 3.5 m from the sensor, within 1 m of centre) without its root moving
@@ -191,3 +284,14 @@ packet kinds it does not know.
   them, which is fine while adapters build a fresh state each frame.
 - `PlayerSlot.normalize_joint` duplicates the maths in `AccessibilityManager`.
   When that manager gains a profile-taking variant, the slot should call it.
+- The lobby always says "raise your hand". With `join_mode` set to
+  `stand_still` the roster seats a player who holds a hand out in front, and
+  the prompt does not say that yet.
+- Energy Slice plays with the lead seat only. Other seated players can use
+  the menus but do not slice.
+
+Tests: `tests/test_lobby.gd` drives the lobby with synthetic bodies through
+InputManager's test hooks: seating order, simultaneous joins, leave and
+re-prompt, narration order, the session's Start and Back, the sensor wait,
+the top-15% rule at three screen shapes, and Energy Slice's title button and
+cursor layer.

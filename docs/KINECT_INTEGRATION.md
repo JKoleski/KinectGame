@@ -137,15 +137,56 @@ dwell, and swipes all run on it.
 
 Know its limits before you rely on it:
 
-- The pointer drives the right arm only. The left arm hangs at the side.
-  `get_normalized_hands()` therefore returns only `&"right"` with the mouse.
+- The pointer drives the right arm only. The left arm hangs at the side, and
+  rises above the head while the left mouse button is held. That raise exists
+  only for the multiplayer join rule. `get_normalized_hands()` returns only
+  `&"right"` with the mouse, and the left hand never gets a cursor.
+- The synthetic head sits 6 cm above the highest point the pointing hand
+  reaches (`HEAD_CLEARANCE`), so the pointer never counts as a raised hand,
+  even in the top strip of the window.
   A scene that needs a left hand has to offer its own stand-in. The four
   corners example uses Tab for that.
-- The player is always tracked, so `player_lost` never fires.
+- With no Kinect connected the player is always tracked, so `player_lost`
+  never fires.
 - `A` or Left arrow and `D` or Right arrow (the `debug_swipe_left` and
   `debug_swipe_right` actions) move the synthetic hand sideways fast enough to
   fire a swipe.
 - There is no silhouette.
+
+### The mouse with a Kinect connected
+
+When a Kinect adapter is active, `InputManager` hands control between the
+sensor and the mouse. `get_control_state()` returns `CONTROL_KINECT` or
+`CONTROL_MOUSE`, and `control_state_changed` fires on every change.
+
+- KINECT starts when a tracked body has at least one TRACKED hand and the
+  mouse has not moved or clicked for `CONTROL_MOUSE_STILL_SECONDS` (1.5 s).
+  The OS cursor is hidden. Every mouse event is swallowed in
+  `InputManager._input`, so no Control and no `_unhandled_input` sees it.
+- KINECT ends when no Kinect hand has been on screen for
+  `CONTROL_HANDS_GONE_SECONDS` (1 s), on any mouse button press, or when the
+  mouse travels `CONTROL_MOUSE_TRAVEL_FRACTION` (4%) of the viewport diagonal
+  within `CONTROL_MOUSE_TRAVEL_WINDOW_SECONDS` (0.5 s). A desk bump moves a
+  few pixels and does not count. The click that takes control is swallowed.
+- In MOUSE the mouse adapter drives the cursors and `get_active_source()`
+  returns `&"mouse_keyboard"`. The Kinect adapter stays active, so the roster
+  keeps reading Kinect bodies and `get_roster_source()` still names the
+  sensor. Seats survive a hand-off in both directions. A seat drops only
+  through the roster's own lost-player timing, or when the bridge goes away.
+- If control falls to the mouse without anyone touching it, nobody is
+  tracked until the mouse moves or clicks. That happens when the Kinect player
+  has been gone for 1 s, or when a Kinect has just connected. Any motion
+  counts here, with no travel threshold. Until then `is_player_tracked()` is
+  false, no cursor is drawn, nothing can be pressed, and calibration takes no
+  sample. This matches a Kinect with nobody in front of it. Taking control on
+  purpose (a click, or real travel while hands are on screen) tracks the mouse
+  at once.
+- With no Kinect connected, control is always MOUSE and nothing changes.
+
+`_input` runs in reverse tree order, so a scene's own `_input` sees a mouse
+event before `InputManager` swallows it. If your scene reads mouse buttons in
+`_input`, check `InputManager.is_mouse_ignored()` first. Energy Slice does
+this for its drag blade.
 
 ### SimBridge
 
@@ -291,7 +332,9 @@ scoring and timers while nobody is tracked, and tell the player. A frozen
 cursor looks like a working one.
 
 `get_active_source()` returns `&"kinect_v2"`, `&"kinect_v1"`, or
-`&"mouse_keyboard"`. SimBridge reports as one of the Kinect sources.
+`&"mouse_keyboard"`. SimBridge reports as one of the Kinect sources. While the
+mouse has control over a connected Kinect, it returns `&"mouse_keyboard"` and
+`get_roster_source()` returns the Kinect source.
 `get_device_info()` returns the bridge's `hello` fields plus the adapter's
 `smoothing_default`, for example `dev`, `rate`, `fov`, `min_dist`, and
 `seated`. Gameplay rarely needs either. Energy Slice uses the source only to
@@ -394,8 +437,23 @@ A new player joins by the route `get_join_mode()` names, cycled with Shift+F11:
 | `either` | Whichever finishes first. |
 
 `get_roster().get_join_progress()` maps each waiting body id to 0..1 for a join
-ring. Per-slot cursors, per-slot dwell and multiplayer Energy Slice modes are
-not built yet; see `docs/MULTIPLAYER.md`.
+ring.
+
+Joins only count while `InputManager.is_accepting_joins()` is true. The Play
+together lobby (`SceneManager.open_lobby()`, `scenes/lobby.tscn`) opens that
+gate with `open_lobby_session()` and seats players one at a time. Start closes
+it with `close_lobby_session(true)` and keeps the seats; Back calls
+`close_lobby_session(false)`, which frees them. Pass `-- --accept-joins` to
+leave the gate open without the lobby.
+
+Once a seat is taken, `InputManager.get_pointer_ids()` returns one pointer id
+per seated player instead of `[&"left", &"right"]`. Every per-hand call
+(`get_hand_position`, `get_hand_confidence`, dwell) accepts those ids, so a menu
+that loops over `get_pointer_ids()` works for one player or six. The cursor
+mode (`follow` or `both_hands`, the `acc_cursors` tile or `-- --cursor-mode=`)
+decides whether each seat gets one pointer or two. The single-player calls,
+such as `get_player_state()`, follow the lead seat. Energy Slice still plays
+with that player only; see `docs/MULTIPLAYER.md`.
 
 ## Calibration
 

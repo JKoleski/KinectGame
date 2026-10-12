@@ -71,6 +71,11 @@ returns to Energy Slice.
 There is no setting for which hand plays. Both hands always have their own
 cursor.
 
+The start panel also has a Play together button. It opens a lobby that asks
+each player in turn to raise a hand: Player 1 first, then Player 2, up to six
+with Kinect v2. Each seated player gets a coloured cursor on the menus, and any
+of them can hold Start. The round itself still follows Player 1.
+
 To test with a simulated sensor, start the simulator bridge first:
 
 ```bash
@@ -101,8 +106,8 @@ bridge process -> input adapter -> InputManager -> AccessibilityManager
 - `docs/PROTOCOL.md` is the Kinect bridge wire format.
 - `docs/KINECT_INTEGRATION.md` shows how to build a new Kinect-driven scene,
   with a worked example in `examples/four_corners/`.
-- `docs/MULTIPLAYER.md` covers the opt-in player roster and what is still
-  missing for several players.
+- `docs/MULTIPLAYER.md` covers the player roster, the Play together lobby,
+  per-player pointers and what is still missing for several players.
 - `docs/ASSETS.md` says where each asset came from and its licence.
 
 ## Tests
@@ -121,6 +126,8 @@ godot --headless --path . --script tests/test_four_corners.gd
 godot --headless --path . --script tests/test_bridge_supervisor.gd
 godot --headless --path . --script tests/test_multiplayer.gd
 godot --headless --path . --script tests/test_multiplayer_receiver.gd
+godot --headless --path . --script tests/test_player_cursors.gd
+godot --headless --path . --script tests/test_lobby.gd
 ```
 
 `tests/test_bridge_integration.gd` needs SimBridge running first.

@@ -129,8 +129,16 @@ const REST_EXIT_Y := 0.16      # it must rise above this to point again
 func is_player_tracked() -> bool
 func get_player_state() -> PlayerInputState
 func get_torso_position() -> Vector3
-func get_active_source() -> StringName
+func get_active_source() -> StringName          # the source driving the cursors
+func get_roster_source() -> StringName          # the arbitration winner; the roster reads it
 func get_device_info() -> Dictionary
+
+# Kinect / mouse hand-off. See docs/KINECT_INTEGRATION.md.
+const CONTROL_KINECT := &"kinect"               # Kinect hands on screen: OS cursor hidden, mouse ignored
+const CONTROL_MOUSE := &"mouse"                 # everything else; always this with no Kinect
+signal control_state_changed(state: StringName)
+func get_control_state() -> StringName
+func is_mouse_ignored() -> bool                 # true in CONTROL_KINECT
 func get_normalized_hands() -> Dictionary         # left/right -> calibrated 0..1; mouse exposes one
 
 # Per hand. `hand` is &"left" or &"right".
@@ -174,12 +182,37 @@ func cycle_join_mode(persist := false) -> StringName
 func set_max_players(count: int) -> void          # 1..6, further capped by the device
 func get_max_players() -> int
 func get_device_max_bodies() -> int
+
+# Per-player pointers and the Play together session. See docs/MULTIPLAYER.md.
+const CURSOR_MODE_FOLLOW := &"follow"
+const CURSOR_MODE_BOTH_HANDS := &"both_hands"
+signal cursor_mode_changed(mode: StringName)
+signal pointers_changed(ids: Array[StringName])
+signal accepting_joins_changed(accepting: bool)
+func get_pointer_ids() -> Array[StringName]       # [left, right], or seated pointers in slot order
+func get_cursor_mode() -> StringName
+func set_cursor_mode(mode: StringName, persist := false) -> bool
+func is_together_active() -> bool                 # multiplayer on, a seat taken, no mouse override
+func get_lead_slot() -> int                       # lowest occupied seat, -1 when none
+func get_pointer_slot(pointer) -> int             # -1 for left/right
+func get_pointer_hand(pointer) -> StringName      # the hand a pointer reads now
+func get_pointer_color(pointer) -> Color          # slot colour, white for left/right
+func get_pointer_label(pointer) -> String         # "P1".."P6", "" for left/right
+func set_accepting_joins(accepting: bool) -> void
+func is_accepting_joins() -> bool
+func open_lobby_session() -> void                 # multiplayer on for this run, joins open
+func close_lobby_session(start: bool) -> void     # start keeps seats; back frees and restores
+func is_lobby_open() -> bool
 ```
 
-Multiplayer never changes the single-player path. `get_player_state()`, both
-hand cursors, dwell, gestures and Energy Slice read the locked body exactly as
-before. When multiplayer is on, InputManager feeds the roster after that work
-each frame from `get_all_player_states()`, which builds separate state objects.
+Every per-hand call above also takes a pointer id from `get_pointer_ids()`.
+
+Without a seated player, multiplayer never changes the single-player path.
+`get_player_state()`, both hand cursors, dwell, gestures and Energy Slice read
+the locked body exactly as before, and InputManager feeds the roster after that
+work each frame from `get_all_player_states()`, which builds separate state
+objects. Once a seat is taken, the roster runs first and the lead seat's body
+feeds the single-player path, so gameplay follows the lead player.
 
 Both hands are always tracked as two separate cursors. Each hand has a fixed
 identity, its own filter, its own dwell, and its own owner. An INFERRED or
@@ -518,11 +551,13 @@ signal scene_unavailable(id: StringName, path: String)
 const CALIBRATION_SCENE := "res://scenes/calibration.tscn"
 const SETTINGS_SCENE := "res://scenes/settings.tscn"
 const ENERGY_SLICE_SCENE := "res://scenes/minigames/energy_slice.tscn"
+const LOBBY_SCENE := "res://scenes/lobby.tscn"
 
 func register_scene(id: StringName, path: String) -> void
 func open_calibration() -> void
 func open_settings() -> void
 func open_energy_slice() -> void
+func open_lobby() -> void                         # id &"lobby"
 func get_current_scene_id() -> StringName
 ```
 
@@ -575,6 +610,20 @@ class_name SettingsHost extends Control   # root of scenes/settings.tscn
 ```
 
 ```gdscript
+class_name PlayLobby extends Control     # root of scenes/lobby.tscn
+func get_prompt_slot() -> int            # seat being asked for, -1 when full
+func is_start_enabled() -> bool          # at least one seat taken
+func is_waiting_for_sensor() -> bool
+func get_prompt_key() -> String          # locale key of the prompt line
+func get_last_spoken() -> Array[StringName]   # narration ids of the last announcement
+func get_seat_cards() -> Array[PanelContainer]
+func refresh() -> void                   # re-read the roster; runs every frame
+# Tiles &"lobby_start" (primary) and &"lobby_back" (nav). Opens a lobby session
+# on _ready; Start, Back and ui_cancel close it and open Energy Slice. Leaving
+# any other way while it is open closes it as Start.
+```
+
+```gdscript
 class_name DwellTile extends PanelContainer
 signal activated()
 signal focus_changed(focused: bool)
@@ -617,6 +666,8 @@ models in one pack share a single colormap material, so tint a duplicate or a
 - Text always accompanies an icon. An icon never carries meaning alone.
   Fossil and renewable targets differ in shape as well as colour.
 - Either hand works, and both work at once. Nothing requires two hands, a
-  closed hand, or a raised arm. There is no hand setting.
+  closed hand, or a raised arm. There is no hand setting. The one exception is
+  taking a seat in Play together, which defaults to a raised hand;
+  `stand_still` join mode offers a route without one.
 - Play again is always one button away. The end panel says "Run over" and
   shows the score, not a failure message.

@@ -51,10 +51,10 @@ a Kinect, that is a bug.
                hand_trail.gd shaders/
 /examples      four_corners/ (worked example for KINECT_INTEGRATION.md)
 /ui            boot calibration_ui settings_host accessibility_ui cursor
-               dwell_progress dwell_tile debug_overlay
+               dwell_progress dwell_tile debug_overlay lobby
 /data          accessibility_profile.gd narration_texts.gd
 /locales       en.json (authoritative), de.json, pt-br.json
-/scenes        main.tscn calibration.tscn settings.tscn
+/scenes        main.tscn calibration.tscn settings.tscn lobby.tscn
                minigames/energy_slice.tscn ui/accessibility_ui.tscn ui/cursor.tscn
 /assets
   /models      Kenney GLBs (industrial, nature), each with Textures/colormap.png
@@ -80,6 +80,7 @@ main.tscn (ui/boot.gd)
 energy_slice.tscn
   Start or Play again --> new round in place
   Settings       --> settings.tscn --> energy_slice.tscn
+  Play together  --> lobby.tscn (Start or Back) --> energy_slice.tscn
 F2 (debug)       --> calibration.tscn --> energy_slice.tscn
 ```
 
@@ -88,6 +89,9 @@ on the next frame. Calibration hands off to Energy Slice whether the player
 finishes or skips it. Closing settings always returns to Energy Slice. A round
 ends at zero lives, the overlay shows the score with Play again and Settings, and
 Play again starts a fresh round in the same scene. There is no menu to navigate.
+The start panel's Play together button opens the lobby, which seats players
+one at a time and returns to Energy Slice on Start or Back; see
+`docs/MULTIPLAYER.md`.
 
 `energy_slice.gd` calls `GameManager.start_round()` when a round begins and
 `GameManager.finish_round(score)` at game over. `GameManager` keeps rounds
@@ -131,6 +135,12 @@ two hands on one tile fire it once. The older single-cursor calls follow a
 primary hand for code that has not moved to the per-hand API. The mouse is
 the right hand.
 
+Menus loop over `InputManager.get_pointer_ids()` rather than naming the two
+hands. With nobody seated that list is the left and right hand. After Play
+together seats players, it holds one pointer per seat (two in the
+`both_hands` cursor mode), each tinted in its seat colour with a "P1" badge,
+and the single-player calls follow the lead seat.
+
 ## Rules
 
 `energy_slice_rules.gd` holds the scoring and has no scene dependencies, so
@@ -173,8 +183,12 @@ The mouse/keyboard adapter is registered at priority 0 and always reports
 available, so the project runs from the editor with no sensor and no bridge.
 Mouse position maps to normalized 0..1 across the viewport, holding the left
 button draws a blade, and holding the cursor still performs dwell like a hand.
-`F1` toggles a debug overlay with the active adapter, the normalized cursor and
-the live calibration span.
+`F1` toggles a debug overlay with the active adapter, the control state
+(`kinect` or `mouse`), the normalized cursor and the live calibration span.
+
+With a Kinect connected, the mouse is hidden and ignored while Kinect hands
+are on screen. Moving it well or clicking takes control back. The handover is
+described in `docs/KINECT_INTEGRATION.md`.
 
 `bridge/SimBridge` replays synthetic skeletons over the real UDP protocol and
 announces itself as `kinect_v1` or `kinect_v2`. That is how adapter switching
@@ -196,3 +210,5 @@ and the licence.
 - A round must be playable start to game over with mouse and keyboard alone.
 - `bridge/SimBridge` must drive the game with the sensor adapters selected,
   proving the adapter switch and the protocol without hardware.
+- Every suite listed in the README's Tests section exits 0, including
+  `tests/test_lobby.gd` and `tests/test_player_cursors.gd`.
