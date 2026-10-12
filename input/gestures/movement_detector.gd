@@ -1,8 +1,9 @@
 ## Frame to frame movement of the normalized cursor, with the player's dead zone
 ## applied and their sensitivity multiplied in.
 ##
-## This is what aiming is built on: rotating a solar panel or a turbine reads
-## movement, not position, so the player never has to hold an absolute pose.
+## For aiming that reads movement rather than position, so the player never
+## has to hold an absolute pose. InputManager feeds it the primary hand's
+## cursor every tracked frame; nothing in the game listens to it today.
 class_name MovementDetector
 extends Node
 

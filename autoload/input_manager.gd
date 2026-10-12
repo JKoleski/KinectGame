@@ -1,12 +1,12 @@
 ## Picks an input source, turns both hands into steady 0..1 cursors, and runs
-## the four gestures the whole game is built from.
+## the gestures and holds the whole game is built from.
 ##
 ## Both hands are always read. Each has its own cursor, filter, resting state,
 ## dwell hold and claimed target, keyed by a fixed id (&"left" or &"right"), so
 ## a hand that drops to INFERRED freezes only its own cursor and never swaps
-## identity with the other. The legacy single-cursor calls follow a "primary"
-## hand that changes only after the current one has been unable to point for
-## PRIMARY_HANDOFF_SECONDS, never on one flickering frame.
+## identity with the other. The swipe and movement detectors read one hand, the
+## "primary", which moves to the other hand only after the current one has been
+## unable to point for PRIMARY_HANDOFF_SECONDS, never on one flickering frame.
 ##
 ## Everything above this node sees normalized numbers and signals. It never
 ## learns which source produced them, which is what lets the same minigame run
@@ -26,29 +26,31 @@
 ## hidden and every mouse event is swallowed; real mouse use takes control
 ## back. The sensor stays the arbitration winner the whole time, so the roster
 ## keeps reading Kinect bodies and no seat is freed by the hand-off itself.
+##
+## This node is the facade. The parts with their own rules live beside it in
+## input/: pointer_holds.gd keeps every pointer's record, claim and hold,
+## control_handoff.gd the Kinect/mouse timing, joint_smoother.gd the per-joint
+## filtering, and multiplayer/multiplayer_settings.gd the saved settings and
+## command-line flags.
 extends Node
 
-const HandMotionFilter = preload("res://input/hand_motion_filter.gd")
 const BridgeSupervisorScript = preload("res://input/bridge_supervisor.gd")
+const PointerHoldsScript = preload("res://input/pointer_holds.gd")
+const ControlHandoffScript = preload("res://input/control_handoff.gd")
+const JointSmootherScript = preload("res://input/joint_smoother.gd")
+const MultiplayerSettings = preload("res://input/multiplayer/multiplayer_settings.gd")
 
 signal player_detected()
 signal player_lost()
 signal adapter_changed(source_id: StringName)
 signal swipe_left()
 signal swipe_right()
-signal dwell_started(target_id: StringName)
-signal dwell_progress_changed(target_id: StringName, progress: float)
-signal dwell_completed(target_id: StringName)
-signal dwell_cancelled(target_id: StringName)
 signal lean_changed(direction: int)
-## Per-hand dwell. The target-only dwell_* signals above still fire for every
-## hand, so older listeners keep working; these add which hand is holding.
+## Per-pointer dwell: which hand or pointer is holding which target.
 signal hand_dwell_started(hand: StringName, target_id: StringName)
 signal hand_dwell_progress_changed(hand: StringName, target_id: StringName, progress: float)
 signal hand_dwell_completed(hand: StringName, target_id: StringName)
 signal hand_dwell_cancelled(hand: StringName, target_id: StringName)
-## The legacy single cursor moved to the other hand.
-signal primary_hand_changed(hand: StringName)
 ## Multiplayer roster signals, forwarded from [method get_roster]. Prefixed so
 ## they never mix with the single-player player_detected / player_lost above.
 ## They only fire while multiplayer is enabled.
@@ -66,60 +68,42 @@ signal accepting_joins_changed(accepting: bool)
 ## Who drives the cursors changed: CONTROL_KINECT or CONTROL_MOUSE.
 signal control_state_changed(state: StringName)
 
-const HAND_LEFT: StringName = &"left"
-const HAND_RIGHT: StringName = &"right"
+const HAND_LEFT: StringName = PointerHoldsScript.HAND_LEFT
+const HAND_RIGHT: StringName = PointerHoldsScript.HAND_RIGHT
 
-## Resting-hand guard, in calibrated 0..1 height. A hand whose cursor is below
-## REST_ENTER_Y hangs at the player's side: its cursor is drawn dim and it can
-## neither hover nor charge a target. It wakes again above REST_EXIT_Y.
-## Calibration's "down" step records the lowered arms as 0, so a relaxed arm
-## lands here. The mouse is never resting.
-const REST_ENTER_Y: float = 0.10
-const REST_EXIT_Y: float = 0.16
+## Resting-hand guard, in calibrated 0..1 height. See pointer_holds.gd.
+const REST_ENTER_Y: float = PointerHoldsScript.REST_ENTER_Y
+const REST_EXIT_Y: float = PointerHoldsScript.REST_EXIT_Y
 ## A hand that stops being TRACKED keeps its frozen cursor on screen, and keeps
 ## counting as "still over" whatever it was over, for this long.
 const HAND_GRACE_SECONDS: float = 0.6
-## How long the primary hand must be unable to point before the legacy cursor
-## moves to the other hand.
+## How long the primary hand must be unable to point before the swipe and
+## movement detectors move to the other hand.
 const PRIMARY_HANDOFF_SECONDS: float = 0.4
 
 ## Multiplayer settings live beside the bridge debug settings, in their own
 ## section of the supervisor's config file.
-const MULTIPLAYER_SECTION := "multiplayer"
-## Raising a hand is the default because nobody does it by accident.
-## stand_still and either stay available as an explicit setting.
-const DEFAULT_JOIN_MODE: StringName = PlayerRoster.JOIN_RAISE_HAND
+const MULTIPLAYER_SECTION := MultiplayerSettings.SECTION
+const DEFAULT_JOIN_MODE: StringName = MultiplayerSettings.DEFAULT_JOIN_MODE
 
 ## follow: one cursor per seated player, on whichever hand that player raises.
 ## both_hands: two cursors per seated player.
-const CURSOR_MODE_FOLLOW: StringName = &"follow"
-const CURSOR_MODE_BOTH_HANDS: StringName = &"both_hands"
-const CURSOR_MODES: Array[StringName] = [CURSOR_MODE_FOLLOW, CURSOR_MODE_BOTH_HANDS]
-const DEFAULT_CURSOR_MODE: StringName = CURSOR_MODE_FOLLOW
+const CURSOR_MODE_FOLLOW: StringName = MultiplayerSettings.CURSOR_MODE_FOLLOW
+const CURSOR_MODE_BOTH_HANDS: StringName = MultiplayerSettings.CURSOR_MODE_BOTH_HANDS
+const CURSOR_MODES: Array[StringName] = MultiplayerSettings.CURSOR_MODES
+const DEFAULT_CURSOR_MODE: StringName = MultiplayerSettings.DEFAULT_CURSOR_MODE
 ## Follow mode: how long a seat's hand must be unable to point, while the other
 ## hand can, before the cursor moves to the other hand.
 const SLOT_FOLLOW_HANDOFF_SECONDS: float = 0.4
 
-## Control states. KINECT: a Kinect is the active adapter and a tracked body
-## has a hand on screen; the OS cursor is hidden and the mouse is ignored.
-## MOUSE: everything else. With no Kinect connected it is always MOUSE and the
-## mouse works exactly as before; with one connected, MOUSE means the mouse
-## adapter drives the single pipeline while the roster keeps reading Kinect.
-const CONTROL_KINECT: StringName = &"kinect"
-const CONTROL_MOUSE: StringName = &"mouse"
-## KINECT gives way to MOUSE once no Kinect hand has been on screen for this
-## long, so one dropped frame or a hand briefly out of view does not flip it.
-const CONTROL_HANDS_GONE_SECONDS: float = 1.0
-## MOUSE gives way to KINECT once Kinect hands are on screen and the mouse has
-## not moved or clicked for this long.
-const CONTROL_MOUSE_STILL_SECONDS: float = 1.5
-## In KINECT, mouse travel adding up to this fraction of the viewport diagonal
-## within CONTROL_MOUSE_TRAVEL_WINDOW_SECONDS takes control (about 88 px at
-## 1920x1080). A desk bump moves a few pixels and does not count. Any mouse
-## button press takes control at once.
-const CONTROL_MOUSE_TRAVEL_FRACTION: float = 0.04
-const CONTROL_MOUSE_TRAVEL_WINDOW_SECONDS: float = 0.5
-const MOUSE_SOURCE: StringName = &"mouse_keyboard"
+## Control states and their timing. See control_handoff.gd.
+const CONTROL_KINECT: StringName = ControlHandoffScript.KINECT
+const CONTROL_MOUSE: StringName = ControlHandoffScript.MOUSE
+const CONTROL_HANDS_GONE_SECONDS: float = ControlHandoffScript.HANDS_GONE_SECONDS
+const CONTROL_MOUSE_STILL_SECONDS: float = ControlHandoffScript.MOUSE_STILL_SECONDS
+const CONTROL_MOUSE_TRAVEL_FRACTION: float = ControlHandoffScript.MOUSE_TRAVEL_FRACTION
+const CONTROL_MOUSE_TRAVEL_WINDOW_SECONDS: float = ControlHandoffScript.MOUSE_TRAVEL_WINDOW_SECONDS
+const MOUSE_SOURCE: StringName = InputAdapter.SOURCE_MOUSE
 
 ## Seat pointer ids, by slot index.
 const SLOT_POINTERS: Array[StringName] = [&"p1", &"p2", &"p3", &"p4", &"p5", &"p6"]
@@ -131,59 +115,23 @@ const SLOT_RIGHT_POINTERS: Array[StringName] = [
 ]
 
 
-## One pointer's cursor and hold. Never re-keyed: the left hand is always
-## "left". A seat pointer also records its slot and which hand it reads now.
-class Hand:
-	var id: StringName
-	var joint: int
-	var smoothed: Vector2 = Vector2(0.5, 0.5)
-	var filter = HandMotionFilter.new()
-	var dwell: DwellDetector
-	var owner: StringName = &""
-	var resting: bool = false
-	var seen: bool = false
-	var since_tracked: float = INF
-	## Slot index for a seat pointer, -1 for the single-player hands.
-	var slot: int = -1
-	## &"left" or &"right": the hand this pointer reads right now.
-	var side: StringName = &""
-	## Follow mode: seconds the followed hand has been unable to point.
-	var idle: float = 0.0
-	## The slot's joined_ms when this pointer was made. A different value means
-	## a different player took the seat, so the pointer starts over.
-	var joined_ms: int = -1
-
-	func _init(p_id: StringName, p_joint: int) -> void:
-		id = p_id
-		joint = p_joint
-		side = p_id
-
-	func reset() -> void:
-		filter.reset()
-		seen = false
-		resting = false
-		since_tracked = INF
-
-
 var _adapters: Array[InputAdapter] = []
 var _active: InputAdapter = null
 var _state: PlayerInputState = PlayerInputState.new()
 var _tracked: bool = false
 
-var _hands: Dictionary = {}
+## Every pointer's cursor, claim and hold, &"left" and &"right" included.
+var _holds: PointerHoldsScript = null
+## The hand the swipe and movement detectors read.
 var _primary: StringName = HAND_RIGHT
 var _primary_idle: float = 0.0
 var _cursor_body_id := -1
-var _joint_filters: Dictionary = {}
-var _joint_tracking: Dictionary = {}
-var _joint_body_id := -1
-## The target most recently claimed through the legacy set_cursor_owner().
-var _legacy_target: StringName = &""
+var _joints: JointSmootherScript = JointSmootherScript.new()
 
 var _swipe: SwipeDetector
 var _movement: MovementDetector
 var _lean: LeanDetector
-var _bridge_supervisor: Node = null
+var _bridge_supervisor: BridgeSupervisorScript = null
 
 ## Multiplayer is opt-in. The roster always exists so callers can hold a
 ## reference, but it is only fed while [member _multiplayer] is on. The single
@@ -210,24 +158,10 @@ var _test_clock_ms: int = -1
 var _test_kinect: bool = false
 
 ## Control hand-off between Kinect and mouse. See CONTROL_KINECT.
-var _control: StringName = CONTROL_MOUSE
+var _handoff: ControlHandoffScript = ControlHandoffScript.new()
 ## The always-registered fallback, kept so a mouse override can read it while
 ## the Kinect adapter stays active for the roster.
 var _mouse_adapter: InputAdapter = null
-## Last time a Kinect hand was on screen, -1 for never.
-var _hands_seen_ms: int = -1
-## Last mouse motion or button press, -1 for never.
-var _mouse_used_ms: int = -1
-## Recent mouse travel in KINECT, as [ms, pixels] pairs inside the window.
-var _mouse_travel: Array = []
-## True after control fell to the mouse without the mouse being touched (the
-## Kinect player left, or a Kinect just connected). The single pipeline is then
-## untracked, exactly as a Kinect with nobody in front: no cursor, no press, no
-## calibration sample. Any mouse motion or click wakes it; the hands are gone
-## already, so no travel threshold applies.
-var _mouse_dormant: bool = false
-## What the hand-off asked of the OS cursor.
-var _os_cursor_hidden: bool = false
 ## Bodies the active source (or the test hooks) report this frame. Read once
 ## per frame by the control check and the roster.
 var _frame_bodies: Array = []
@@ -235,6 +169,7 @@ var _frame_bodies: Array = []
 
 func _ready() -> void:
 	process_priority = -100
+	_handoff.state_changed.connect(_on_control_changed)
 	_build_detectors()
 	_connect_roster()
 	_load_multiplayer_settings()
@@ -248,15 +183,15 @@ func _ready() -> void:
 	# listens for an already running bridge.
 	_bridge_supervisor = BridgeSupervisorScript.new()
 	# Before add_child: the supervisor's first launch must already carry --multi.
-	_bridge_supervisor.set("multi", _multiplayer)
+	_bridge_supervisor.multi = _multiplayer
 	add_child(_bridge_supervisor)
 
 
 func _exit_tree() -> void:
 	# Never leave the player without an OS cursor.
-	_set_os_cursor_hidden(false)
+	_handoff.set_os_cursor_hidden(false)
 	if is_instance_valid(_bridge_supervisor):
-		_bridge_supervisor.call("shutdown_now")
+		_bridge_supervisor.shutdown_now()
 	for adapter in _adapters:
 		adapter.shutdown()
 	_adapters.clear()
@@ -291,9 +226,10 @@ func _handle_mouse_event(event: InputEventMouse) -> bool:
 		return false
 	var ignored := is_mouse_ignored()
 	if event is InputEventMouseMotion:
-		_note_mouse_motion((event as InputEventMouseMotion).relative.length())
+		_handoff.note_mouse_motion((event as InputEventMouseMotion).relative.length(),
+			_now_ms(), _viewport_diagonal())
 	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
-		_note_mouse_press()
+		_handoff.note_mouse_press(_now_ms())
 	return ignored
 
 
@@ -303,7 +239,7 @@ func _handle_mouse_event(event: InputEventMouse) -> bool:
 ## in the same frame.
 func _step(delta: float) -> void:
 	_frame_bodies = _all_states() if (_multiplayer or _kinect_available()) else []
-	_update_control()
+	_handoff.update(_kinect_available(), _kinect_hands_on_screen(), _now_ms())
 	var together := is_together_active()
 	if together:
 		_update_roster()
@@ -346,9 +282,9 @@ func is_any_hand_tracked() -> bool:
 ## True when this hand or pointer is TRACKED this frame. The mouse drives only
 ## right hands.
 func is_hand_tracked(hand: StringName) -> bool:
-	if not _hands.has(hand):
+	var h := _holds.get_pointer(hand)
+	if h == null:
 		return false
-	var h := _hands[hand] as Hand
 	if _is_mouse() and h.side != HAND_RIGHT:
 		return false
 	var state := _source_state(h)
@@ -360,7 +296,8 @@ func is_hand_tracked(hand: StringName) -> bool:
 
 ## True while the hand hangs at the player's side (see REST_ENTER_Y).
 func is_hand_resting(hand: StringName) -> bool:
-	return _hands.has(hand) and (_hands[hand] as Hand).resting
+	var h := _holds.get_pointer(hand)
+	return h != null and h.resting
 
 
 ## TRACKED and raised: this hand may charge a hold.
@@ -379,9 +316,9 @@ func is_hand_present(hand: StringName) -> bool:
 
 ## Whether a cursor should be drawn for this hand at all.
 func is_hand_visible(hand: StringName) -> bool:
-	if not _hands.has(hand):
+	var h := _holds.get_pointer(hand)
+	if h == null:
 		return false
-	var h := _hands[hand] as Hand
 	if h.slot < 0 and not _tracked:
 		return false
 	if _is_mouse() and h.side != HAND_RIGHT:
@@ -391,82 +328,30 @@ func is_hand_visible(hand: StringName) -> bool:
 	return h.seen and h.since_tracked < HAND_GRACE_SECONDS
 
 
-## This hand's cursor: 0..1, calibrated, smoothed. Frozen while not TRACKED.
+## This hand's cursor: 0..1 on both axes, calibrated to this player, smoothed.
+## x grows to the player's right, y up. Frozen while not TRACKED.
 func get_hand_cursor(hand: StringName) -> Vector2:
-	return (_hands[hand] as Hand).smoothed if _hands.has(hand) else Vector2(0.5, 0.5)
-
-
-## The hand behind the legacy single cursor.
-func get_primary_hand() -> StringName:
-	return _primary
-
-
-## True when the primary hand, the one behind the legacy single cursor, is
-## TRACKED. New code asks is_any_hand_tracked() or is_hand_pointing().
-func is_cursor_hand_tracked() -> bool:
-	return is_hand_tracked(_primary)
+	var h := _holds.get_pointer(hand)
+	return h.smoothed if h != null else Vector2(0.5, 0.5)
 
 
 func get_player_state() -> PlayerInputState:
 	return _state
 
 
-## Most recent Kinect v2 depth mask for the tracked body, or an empty
-## dictionary when no current mask is available. Pixels use row-major bits,
-## least significant bit first within each byte.
+## Most recent depth mask for the tracked body, or an empty dictionary when no
+## current mask is available. Pixels use row-major bits, least significant bit
+## first within each byte. Only sensor bridges cut masks; the mouse never has
+## one.
 func get_player_silhouette() -> Dictionary:
-	if not _tracked or _active == null or not (get_active_source() in [&"kinect_v1", &"kinect_v2"]):
+	if _mouse_override() or not _tracked or _active == null:
 		return {}
-	var bridge := _active as KinectBridgeAdapter
-	if bridge == null:
-		return {}
-	var mask := bridge.get_player_silhouette()
+	var mask := _active.get_player_silhouette()
 	# In together mode the single state follows the lead seat, which need not
 	# be the body the bridge cut the mask for.
 	if not mask.is_empty() and int(mask.get("body_id", _state.body_id)) != _state.body_id:
 		return {}
 	return mask
-
-
-## Raw metres, sensor camera space, of the primary hand.
-func get_hand_position() -> Vector3:
-	var joint := _state.get_joint((_hands[_primary] as Hand).joint)
-	return joint.position if joint != null and joint.is_usable() else Vector3.ZERO
-
-
-## The legacy single cursor: the primary hand's cursor, 0..1 on both axes,
-## calibrated to this player, smoothed. x grows to the player's right, y up.
-func get_normalized_hand_position() -> Vector2:
-	return get_hand_cursor(_primary)
-
-
-## Both usable Kinect hands, in calibrated 0..1 coordinates. Mouse play keeps
-## one blade so the adapter's synthetic resting arm cannot cut targets.
-func get_normalized_hands() -> Dictionary:
-	var hands: Dictionary = {}
-	if not _tracked:
-		return hands
-	if _is_mouse():
-		hands[HAND_RIGHT] = get_hand_cursor(HAND_RIGHT)
-		return hands
-	for entry in [
-		[HAND_LEFT, GenericJoint.Id.HAND_LEFT],
-		[HAND_RIGHT, GenericJoint.Id.HAND_RIGHT],
-	]:
-		var joint := _state.get_joint(int(entry[1]))
-		if joint == null or joint.tracking != GenericJoint.Tracking.TRACKED:
-			continue
-		var point := AccessibilityManager.normalize_joint(_state, int(entry[1]))
-		if point.x >= 0.0:
-			hands[entry[0]] = point
-	return hands
-
-
-func get_torso_position() -> Vector3:
-	var torso := _state.get_joint(GenericJoint.Id.TORSO)
-	if torso != null and torso.is_usable():
-		return torso.position
-	return _state.shoulder_center()
 
 
 ## The source driving the single pipeline and the cursors: &"mouse_keyboard"
@@ -485,13 +370,13 @@ func get_roster_source() -> StringName:
 
 ## CONTROL_KINECT or CONTROL_MOUSE.
 func get_control_state() -> StringName:
-	return _control
+	return _handoff.state
 
 
 ## True while the game ignores the mouse: it drives no cursor and its events
 ## are swallowed. Scene code that reads mouse events in _input asks this.
 func is_mouse_ignored() -> bool:
-	return _control == CONTROL_KINECT
+	return _handoff.state == CONTROL_KINECT
 
 
 func get_device_info() -> Dictionary:
@@ -499,8 +384,8 @@ func get_device_info() -> Dictionary:
 
 
 ## The node that launches and restarts the Kinect bridge process, or null.
-## The debug overlay drives it; gameplay never needs it.
-func get_bridge_supervisor() -> Node:
+## The debug overlay and the lobby read it; gameplay never needs it.
+func get_bridge_supervisor() -> BridgeSupervisorScript:
 	return _bridge_supervisor
 
 
@@ -512,74 +397,21 @@ func get_bridge_supervisor() -> Node:
 ## hand at a time, so two hands on one tile cannot both complete it: the claim
 ## is refused (returns false) while the other hand holds that target.
 func set_hand_owner(hand: StringName, target_id: StringName) -> bool:
-	if not _hands.has(hand):
-		return false
-	var h := _hands[hand] as Hand
-	if target_id == h.owner:
-		return true
-	if not String(target_id).is_empty() and not String(get_target_hand(target_id)).is_empty():
-		return false
-	var previous := h.owner
-	var holding := h.dwell.is_active()
-	h.owner = target_id
-	h.dwell.reset()
-	if holding and not String(previous).is_empty():
-		hand_dwell_cancelled.emit(hand, previous)
-		dwell_cancelled.emit(previous)
-	return true
+	return _holds.claim(hand, target_id)
 
 
 func get_hand_owner(hand: StringName) -> StringName:
-	return (_hands[hand] as Hand).owner if _hands.has(hand) else &""
+	return _holds.get_claim(hand)
 
 
 ## The hand or pointer holding a target, or an empty id. Searches every
 ## pointer, seats included.
 func get_target_hand(target_id: StringName) -> StringName:
-	if String(target_id).is_empty():
-		return &""
-	for id: StringName in _hands:
-		if (_hands[id] as Hand).owner == target_id:
-			return id
-	return &""
+	return _holds.find_holder(target_id)
 
 
 func get_hand_dwell_progress(hand: StringName) -> float:
-	return (_hands[hand] as Hand).dwell.progress if _hands.has(hand) else 0.0
-
-
-## Legacy single-cursor claim: gives the target to the primary hand, taking it
-## from the other hand if needed. An empty id releases the primary hand and any
-## hand still holding the last legacy target.
-func set_cursor_owner(target_id: StringName) -> void:
-	if String(target_id).is_empty():
-		set_hand_owner(_primary, &"")
-		var holder := get_target_hand(_legacy_target)
-		if not String(holder).is_empty():
-			set_hand_owner(holder, &"")
-		_legacy_target = &""
-		return
-	var other := get_target_hand(target_id)
-	if not String(other).is_empty() and other != _primary:
-		set_hand_owner(other, &"")
-	_legacy_target = target_id
-	set_hand_owner(_primary, target_id)
-
-
-## The primary hand's target, or the other hand's when the primary holds none.
-func get_cursor_owner() -> StringName:
-	var own := get_hand_owner(_primary)
-	if not String(own).is_empty():
-		return own
-	return get_hand_owner(_other_hand(_primary))
-
-
-## Progress of the hold get_cursor_owner() reports.
-func get_dwell_progress() -> float:
-	var hand := _primary
-	if String(get_hand_owner(hand)).is_empty():
-		hand = _other_hand(_primary)
-	return get_hand_dwell_progress(hand)
+	return _holds.get_progress(hand)
 
 
 ## Everything the debug overlay needs about arbitration, with no device names
@@ -604,7 +436,7 @@ func _register_adapters() -> void:
 	for adapter in InputAdapter.create_all():
 		if adapter.initialize():
 			_adapters.append(adapter)
-			if adapter.get_source_id() == MOUSE_SOURCE:
+			if adapter.is_fallback():
 				_mouse_adapter = adapter
 			adapter.device_announced.connect(_on_device_announced)
 			adapter.device_lost.connect(_on_device_lost)
@@ -624,18 +456,12 @@ func _select_adapter() -> void:
 	if best == _active:
 		return
 	_active = best
-	_hands_seen_ms = -1
-	_mouse_travel.clear()
 	# A Kinect that just connected starts with the mouse in control but
 	# untracked, until hands show up or someone touches the mouse.
-	_mouse_dormant = _kinect_available()
-	if not _kinect_available():
-		_set_control(CONTROL_MOUSE)
+	_handoff.restart(_kinect_available())
 	_reset_gestures()
 	_reset_hands()
-	_joint_filters.clear()
-	_joint_tracking.clear()
-	_joint_body_id = -1
+	_joints.reset()
 	# Body ids from one source mean nothing to another, so seats start over.
 	if _multiplayer:
 		_roster.reset(_now_ms())
@@ -664,15 +490,11 @@ func _update_tracking() -> void:
 	if _tracked:
 		_reset_hands()
 		_cursor_body_id = _state.body_id
-		_joint_filters.clear()
-		_joint_tracking.clear()
-		_joint_body_id = _state.body_id
+		_joints.reset(_state.body_id)
 		player_detected.emit()
 	else:
 		_reset_hands()
-		_joint_filters.clear()
-		_joint_tracking.clear()
-		_joint_body_id = -1
+		_joints.reset()
 		_reset_gestures()
 		player_lost.emit()
 
@@ -682,31 +504,7 @@ func _update_tracking() -> void:
 func _filter_joints(delta: float) -> void:
 	if not _tracked or _is_mouse():
 		return
-	if _state.body_id != _joint_body_id:
-		_joint_filters.clear()
-		_joint_tracking.clear()
-		_joint_body_id = _state.body_id
-	var strength := AccessibilityManager.get_smoothing()
-	for id in _state.joints.keys():
-		var joint := _state.get_joint(int(id))
-		if joint == null or joint.tracking == GenericJoint.Tracking.NOT_TRACKED:
-			_joint_filters.erase(id)
-			_joint_tracking.erase(id)
-			continue
-		if joint.tracking == GenericJoint.Tracking.TRACKED:
-			if not _joint_filters.has(id):
-				_joint_filters[id] = HandMotionFilter.new()
-			var filter = _joint_filters[id]
-			if _joint_tracking.get(id, GenericJoint.Tracking.TRACKED) != GenericJoint.Tracking.TRACKED:
-				filter.reset()
-			joint.position = filter.update_joint(joint.position, delta, strength)
-		elif _joint_filters.has(id):
-			joint.position = _joint_filters[id].get_joint_position()
-		_joint_tracking[id] = joint.tracking
-	for id in _joint_filters.keys():
-		if not _state.joints.has(id):
-			_joint_filters.erase(id)
-			_joint_tracking.erase(id)
+	_joints.apply(_state, delta, AccessibilityManager.get_smoothing())
 
 
 ## Each hand is normalized on its own through the calibrated range, and only a
@@ -714,7 +512,7 @@ func _filter_joints(delta: float) -> void:
 ## cursor and leaves the other hand alone.
 func _update_hands(delta: float) -> void:
 	# Keeps AccessibilityManager's calibration view of both hands current.
-	AccessibilityManager.normalize_hand(_state, (_hands[_primary] as Hand).joint)
+	AccessibilityManager.observe_hands(_state)
 	if not _tracked:
 		return
 	if _state.body_id != _cursor_body_id:
@@ -727,24 +525,17 @@ func _update_hands(delta: float) -> void:
 	# Sensor joints were already filtered in _filter_joints.
 	var strength := AccessibilityManager.get_smoothing() if mouse else 0.0
 	for id: StringName in get_hand_ids():
-		var h := _hands[id] as Hand
+		var h := _holds.get_pointer(id)
 		var point := AccessibilityManager.normalize_joint(_state, h.joint)
 		if not is_hand_tracked(id) or point.x < 0.0:
 			h.since_tracked += delta
 			continue
-		h.smoothed = h.filter.update(point, delta, strength, GenericJoint.Tracking.TRACKED)
-		h.seen = true
-		h.since_tracked = 0.0
-		if mouse:
-			h.resting = false
-		elif h.resting:
-			h.resting = h.smoothed.y < REST_EXIT_Y
-		else:
-			h.resting = h.smoothed.y < REST_ENTER_Y
+		h.take_sample(h.filter.update(point, delta, strength, GenericJoint.Tracking.TRACKED), not mouse)
 
 
 ## The primary hand moves to the other hand only after it has been unable to
-## point for PRIMARY_HANDOFF_SECONDS while the other hand can.
+## point for PRIMARY_HANDOFF_SECONDS while the other hand can. Only the swipe
+## and movement detectors follow it.
 func _update_primary(delta: float) -> void:
 	if not _tracked or is_hand_pointing(_primary):
 		_primary_idle = 0.0
@@ -763,7 +554,6 @@ func _set_primary(hand: StringName) -> void:
 	# The jump between hands is neither a swipe nor an aim movement.
 	_swipe.reset()
 	_movement.reset()
-	primary_hand_changed.emit(hand)
 
 
 func _other_hand(hand: StringName) -> StringName:
@@ -773,7 +563,7 @@ func _other_hand(hand: StringName) -> StringName:
 func _reset_hands() -> void:
 	_cursor_body_id = -1
 	for id: StringName in get_hand_ids():
-		(_hands[id] as Hand).reset()
+		_holds.get_pointer(id).reset()
 	_primary_idle = 0.0
 	_set_primary(HAND_RIGHT)
 
@@ -781,15 +571,28 @@ func _reset_hands() -> void:
 func _feed_gestures(delta: float) -> void:
 	if not _tracked:
 		return
-	var cursor := get_normalized_hand_position()
+	var cursor := get_hand_cursor(_primary)
 	_swipe.feed(cursor, delta)
 	_movement.feed(cursor, delta)
 	_lean.feed(_state, delta)
 	if not _pointer_ids.has(HAND_LEFT):
 		return
 	for id: StringName in get_hand_ids():
-		var h := _hands[id] as Hand
-		h.dwell.feed(not String(h.owner).is_empty() and is_hand_pointing(id), h.smoothed, delta)
+		_holds.feed(id, is_hand_pointing(id), delta)
+
+
+## The pointer records exist from construction, so the per-hand API answers
+## with defaults even when another autoload calls it before this one's _ready.
+func _init() -> void:
+	_holds = PointerHoldsScript.new()
+	_holds.name = "PointerHolds"
+	_holds.hand_dwell_started.connect(hand_dwell_started.emit)
+	_holds.hand_dwell_progress_changed.connect(hand_dwell_progress_changed.emit)
+	_holds.hand_dwell_completed.connect(hand_dwell_completed.emit)
+	_holds.hand_dwell_cancelled.connect(hand_dwell_cancelled.emit)
+	add_child(_holds)
+	for id: StringName in get_hand_ids():
+		_holds.add_pointer(id, id)
 
 
 func _build_detectors() -> void:
@@ -797,12 +600,6 @@ func _build_detectors() -> void:
 	_swipe.name = "SwipeDetector"
 	_swipe.swiped.connect(_on_swiped)
 	add_child(_swipe)
-
-	for entry in [[HAND_LEFT, GenericJoint.Id.HAND_LEFT], [HAND_RIGHT, GenericJoint.Id.HAND_RIGHT]]:
-		var id: StringName = entry[0]
-		var h := Hand.new(id, int(entry[1]))
-		h.dwell = _new_dwell(id)
-		_hands[id] = h
 
 	_movement = MovementDetector.new()
 	_movement.name = "MovementDetector"
@@ -823,19 +620,10 @@ func _reset_gestures() -> void:
 	_lean.reset()
 
 
-## Cancels every hand's hold, telling its target, and optionally drops every
-## claim so targets have to be claimed afresh.
+## Cancels both single-player hands' holds, telling their targets, and
+## optionally drops their claims so targets have to be claimed afresh.
 func _cancel_holds(release: bool) -> void:
-	for id: StringName in get_hand_ids():
-		var h := _hands[id] as Hand
-		var holding := h.dwell.is_active()
-		var owner := h.owner
-		h.dwell.reset()
-		if release:
-			h.owner = &""
-		if holding and not String(owner).is_empty():
-			hand_dwell_cancelled.emit(id, owner)
-			dwell_cancelled.emit(owner)
+	_holds.cancel_holds(get_hand_ids(), release)
 
 
 func _on_swiped(direction: int) -> void:
@@ -843,30 +631,6 @@ func _on_swiped(direction: int) -> void:
 		swipe_left.emit()
 	else:
 		swipe_right.emit()
-
-
-func _on_dwell_started(hand: StringName) -> void:
-	var target := get_hand_owner(hand)
-	hand_dwell_started.emit(hand, target)
-	dwell_started.emit(target)
-
-
-func _on_dwell_progress_changed(progress: float, hand: StringName) -> void:
-	var target := get_hand_owner(hand)
-	hand_dwell_progress_changed.emit(hand, target, progress)
-	dwell_progress_changed.emit(target, progress)
-
-
-func _on_dwell_completed(hand: StringName) -> void:
-	var target := get_hand_owner(hand)
-	hand_dwell_completed.emit(hand, target)
-	dwell_completed.emit(target)
-
-
-func _on_dwell_cancelled(hand: StringName) -> void:
-	var target := get_hand_owner(hand)
-	hand_dwell_cancelled.emit(hand, target)
-	dwell_cancelled.emit(target)
 
 
 func _on_lean_changed(direction: int) -> void:
@@ -900,8 +664,8 @@ func set_multiplayer_enabled(enabled: bool, persist: bool = false) -> void:
 	_multiplayer = enabled
 	if not enabled:
 		_roster.reset(_now_ms())
-	if is_instance_valid(_bridge_supervisor) and _bridge_supervisor.has_method("set_multi"):
-		_bridge_supervisor.call("set_multi", enabled)
+	if is_instance_valid(_bridge_supervisor):
+		_bridge_supervisor.set_multi(enabled)
 	_sync_pointers()
 	multiplayer_changed.emit(enabled)
 
@@ -971,57 +735,41 @@ func _connect_roster() -> void:
 
 func _multiplayer_config_path() -> String:
 	if is_instance_valid(_bridge_supervisor):
-		return str(_bridge_supervisor.get("config_path"))
+		return _bridge_supervisor.config_path
 	return BridgeSupervisorScript.CONFIG_PATH
 
 
 func _load_multiplayer_settings() -> void:
-	var config := ConfigFile.new()
-	if config.load(_multiplayer_config_path()) != OK:
+	var saved := MultiplayerSettings.load_saved(_multiplayer_config_path())
+	if saved.is_empty():
 		return
-	_multiplayer = bool(config.get_value(MULTIPLAYER_SECTION, "enabled", false))
-	_roster.set_join_mode(StringName(str(config.get_value(MULTIPLAYER_SECTION, "join_mode", DEFAULT_JOIN_MODE))))
-	var mode := StringName(str(config.get_value(MULTIPLAYER_SECTION, "cursor_mode", DEFAULT_CURSOR_MODE)))
-	if CURSOR_MODES.has(mode):
-		_cursor_mode = mode
+	_multiplayer = bool(saved["enabled"])
+	_roster.set_join_mode(saved["join_mode"])
+	if saved.has("cursor_mode"):
+		_cursor_mode = saved["cursor_mode"]
 
 
 ## Writes one key and leaves the others as saved. The live values may carry
 ## command-line overrides that are meant for this run only, so saving the
 ## whole section would make them stick.
 func _save_multiplayer_setting(key: String, value: Variant) -> void:
-	var path := _multiplayer_config_path()
-	var config := ConfigFile.new()
-	config.load(path)
-	config.set_value(MULTIPLAYER_SECTION, key, value)
-	config.save(path)
+	MultiplayerSettings.save_value(_multiplayer_config_path(), key, value)
 
 
-## --multiplayer / --no-multiplayer, --join-mode=raise_hand|stand_still|either,
-## --cursor-mode=follow|both_hands and --accept-joins (dev: seat players outside
-## the lobby) override the saved settings for this run only.
+## The multiplayer command-line flags (see multiplayer_settings.gd) override
+## the saved settings for this run only.
 func _apply_multiplayer_cmdline(args: PackedStringArray) -> void:
-	for arg in args:
-		if arg == "--multiplayer":
-			_multiplayer = true
-		elif arg == "--no-multiplayer":
-			_multiplayer = false
-		elif arg == "--accept-joins":
-			_accept_joins_default = true
-		elif arg.begins_with("--cursor-mode="):
-			var cli_mode := StringName(arg.get_slice("=", 1))
-			if CURSOR_MODES.has(cli_mode):
-				_cursor_mode = cli_mode
-		elif arg.begins_with("--join-mode="):
-			_roster.set_join_mode(StringName(arg.get_slice("=", 1)))
-		elif arg.begins_with("--max-players="):
-			_max_players = clampi(int(arg.get_slice("=", 1)), 1, PlayerRoster.HARD_MAX_PLAYERS)
-
-
-## The movement detector, for a component that wants raw aim deltas rather than
-## the absolute cursor. Rotation components use this.
-func get_movement_detector() -> MovementDetector:
-	return _movement
+	var flags := MultiplayerSettings.parse_cmdline(args)
+	if flags.has("multiplayer"):
+		_multiplayer = bool(flags["multiplayer"])
+	if flags.has("accept_joins"):
+		_accept_joins_default = true
+	if flags.has("cursor_mode"):
+		_cursor_mode = flags["cursor_mode"]
+	if flags.has("join_mode"):
+		_roster.set_join_mode(flags["join_mode"])
+	if flags.has("max_players"):
+		_max_players = int(flags["max_players"])
 
 
 # --- Pointers and seats ------------------------------------------------------
@@ -1086,8 +834,9 @@ func get_pointer_slot(pointer: StringName) -> int:
 ## &"left" or &"right": the hand a pointer reads. In follow mode this is the
 ## hand the seat's cursor follows right now.
 func get_pointer_hand(pointer: StringName) -> StringName:
-	if _hands.has(pointer):
-		return (_hands[pointer] as Hand).side
+	var h := _holds.get_pointer(pointer)
+	if h != null:
+		return h.side
 	return HAND_LEFT if SLOT_LEFT_POINTERS.has(pointer) else HAND_RIGHT
 
 
@@ -1176,12 +925,7 @@ func step_roster_for_test(delta: float = 1.0 / 60.0) -> void:
 ## Off puts control back to MOUSE.
 func set_test_kinect_available(on: bool) -> void:
 	_test_kinect = on
-	_hands_seen_ms = -1
-	_mouse_used_ms = -1
-	_mouse_travel.clear()
-	_mouse_dormant = on
-	if not on:
-		_set_control(CONTROL_MOUSE)
+	_handoff.restart(on, true)
 
 
 ## Test hook: run one mouse event through the hand-off exactly as _input
@@ -1193,7 +937,7 @@ func push_mouse_event_for_test(event: InputEventMouse) -> bool:
 ## The OS cursor mode the hand-off asked for. Headless display servers ignore
 ## Input.mouse_mode, so tests read this instead.
 func is_os_cursor_hidden() -> bool:
-	return _os_cursor_hidden
+	return _handoff.os_cursor_hidden
 
 
 func _now_ms() -> int:
@@ -1205,7 +949,7 @@ func _now_ms() -> int:
 func _is_mouse() -> bool:
 	if _mouse_override():
 		return true
-	return _test_bodies == null and _active != null and _active.get_source_id() == MOUSE_SOURCE
+	return _test_bodies == null and _active != null and _active.is_fallback()
 
 
 # --- Kinect / mouse control hand-off -----------------------------------------
@@ -1221,7 +965,7 @@ func _kinect_available() -> bool:
 ## The mouse drives the single pipeline while a Kinect stays active for the
 ## roster.
 func _mouse_override() -> bool:
-	return _control == CONTROL_MOUSE and _mouse_adapter != null and _kinect_available()
+	return _handoff.state == CONTROL_MOUSE and _mouse_adapter != null and _kinect_available()
 
 
 ## A tracked Kinect body has at least one TRACKED hand. Any hand counts,
@@ -1239,100 +983,36 @@ func _kinect_hands_on_screen() -> bool:
 	return false
 
 
-func _update_control() -> void:
-	if not _kinect_available():
-		_set_control(CONTROL_MOUSE)
-		return
-	var now := _now_ms()
-	var hands := _kinect_hands_on_screen()
-	if hands:
-		_hands_seen_ms = now
-	if _control == CONTROL_KINECT:
-		if _hands_seen_ms < 0 or now - _hands_seen_ms >= int(CONTROL_HANDS_GONE_SECONDS * 1000.0):
-			# The player left. The mouse gets control but stays untracked until
-			# touched.
-			_mouse_dormant = true
-			_set_control(CONTROL_MOUSE)
-	elif hands and (_mouse_used_ms < 0 or now - _mouse_used_ms >= int(CONTROL_MOUSE_STILL_SECONDS * 1000.0)):
-		_set_control(CONTROL_KINECT)
-
-
-func _note_mouse_motion(pixels: float) -> void:
-	if pixels <= 0.0:
-		return
-	var now := _now_ms()
-	_mouse_used_ms = now
-	_mouse_dormant = false
-	if _control != CONTROL_KINECT:
-		return
-	_mouse_travel.append([now, pixels])
-	var window_ms := int(CONTROL_MOUSE_TRAVEL_WINDOW_SECONDS * 1000.0)
-	var total := 0.0
-	var kept: Array = []
-	for sample: Array in _mouse_travel:
-		if now - int(sample[0]) <= window_ms:
-			kept.append(sample)
-			total += float(sample[1])
-	_mouse_travel = kept
-	if total >= _viewport_diagonal() * CONTROL_MOUSE_TRAVEL_FRACTION:
-		_set_control(CONTROL_MOUSE)
-
-
-func _note_mouse_press() -> void:
-	_mouse_used_ms = _now_ms()
-	_mouse_dormant = false
-	_set_control(CONTROL_MOUSE)
-
-
 func _viewport_diagonal() -> float:
 	var viewport := get_viewport()
 	var size := viewport.get_visible_rect().size if viewport != null else Vector2(1920.0, 1080.0)
 	return maxf(size.length(), 1.0)
 
 
-## Switches who drives the single pipeline. Seats are left alone: the roster
+## Who drives the single pipeline changed. Seats are left alone: the roster
 ## keeps reading the active (Kinect) adapter either way, so only its own
-## lost-player timing or a real source change can free a seat.
-func _set_control(state: StringName) -> void:
-	if state == _control:
-		return
-	var override_before := _mouse_override()
-	_control = state
-	_mouse_travel.clear()
-	_set_os_cursor_hidden(state == CONTROL_KINECT)
-	if _mouse_override() != override_before:
-		# A different body feeds the pipeline: drop holds, claims and filters
-		# as an adapter change would, but leave the roster alone.
+## lost-player timing or a real source change can free a seat. With a Kinect
+## connected every change flips the mouse override, so a different body feeds
+## the pipeline: drop holds, claims and filters as an adapter change would.
+func _on_control_changed(state: StringName) -> void:
+	if _mouse_adapter != null and _kinect_available():
 		_cancel_holds(true)
 		_reset_gestures()
 		_reset_hands()
-		_joint_filters.clear()
-		_joint_tracking.clear()
-		_joint_body_id = -1
+		_joints.reset()
 		_sync_pointers()
 		adapter_changed.emit(get_active_source())
 	control_state_changed.emit(state)
 
 
-func _set_os_cursor_hidden(hidden: bool) -> void:
-	if hidden == _os_cursor_hidden:
-		return
-	_os_cursor_hidden = hidden
-	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if hidden else Input.MOUSE_MODE_VISIBLE
-
-
 ## The body a pointer reads this frame, or null when it has none.
-func _source_state(h: Hand) -> PlayerInputState:
+func _source_state(h: PointerHoldsScript.Pointer) -> PlayerInputState:
 	if h.slot < 0:
 		return _state if _tracked else null
 	var slot := _roster.get_slot(h.slot)
 	if slot == null or not slot.is_active() or slot.state == null or not slot.state.player_tracked:
 		return null
 	return slot.state
-
-
-func _joint_for(side: StringName) -> int:
-	return GenericJoint.Id.HAND_LEFT if side == HAND_LEFT else GenericJoint.Id.HAND_RIGHT
 
 
 func _all_states() -> Array:
@@ -1345,7 +1025,7 @@ func _all_states() -> Array:
 ## before seats existed.
 func _single_state() -> PlayerInputState:
 	if _mouse_override():
-		if _mouse_dormant:
+		if _handoff.dormant:
 			# Nobody has touched the mouse: nobody is there.
 			var idle := PlayerInputState.new()
 			idle.source_id = _mouse_adapter.get_source_id()
@@ -1397,15 +1077,15 @@ func _sync_pointers(force: bool = false) -> void:
 	else:
 		wanted.append(HAND_LEFT)
 		wanted.append(HAND_RIGHT)
-	for id: StringName in _hands.keys():
-		var h := _hands[id] as Hand
+	for id: StringName in _holds.get_ids():
+		var h := _holds.get_pointer(id)
 		if h.slot < 0:
 			continue
 		var slot := _roster.get_slot(h.slot)
 		if not wanted.has(id) or slot == null or slot.joined_ms != h.joined_ms:
-			_remove_pointer(id)
+			_holds.remove_pointer(id)
 	for id: StringName in wanted:
-		if not _hands.has(id):
+		if not _holds.has_pointer(id):
 			_add_pointer(id)
 	if force or wanted != _pointer_ids:
 		# Left/right go hidden when seat pointers take over; drop their claims
@@ -1418,44 +1098,15 @@ func _sync_pointers(force: bool = false) -> void:
 
 func _add_pointer(id: StringName) -> void:
 	var side := HAND_LEFT if SLOT_LEFT_POINTERS.has(id) else HAND_RIGHT
-	var h := Hand.new(id, _joint_for(side))
-	h.side = side
-	h.slot = get_pointer_slot(id)
-	var slot := _roster.get_slot(h.slot)
-	h.joined_ms = slot.joined_ms if slot != null else -1
-	h.dwell = _new_dwell(id)
-	_hands[id] = h
-
-
-func _remove_pointer(id: StringName) -> void:
-	var h := _hands[id] as Hand
-	var holding := h.dwell.is_active()
-	var owner := h.owner
-	h.dwell.reset()
-	h.owner = &""
-	_hands.erase(id)
-	if holding and not String(owner).is_empty():
-		hand_dwell_cancelled.emit(id, owner)
-		dwell_cancelled.emit(owner)
-	remove_child(h.dwell)
-	h.dwell.queue_free()
+	var index := get_pointer_slot(id)
+	var slot := _roster.get_slot(index)
+	_holds.add_pointer(id, side, index, slot.joined_ms if slot != null else -1)
 
 
 func _clear_slot_pointers() -> void:
-	for id: StringName in _hands.keys():
-		if (_hands[id] as Hand).slot >= 0:
-			_remove_pointer(id)
-
-
-func _new_dwell(id: StringName) -> DwellDetector:
-	var dwell := DwellDetector.new()
-	dwell.name = "DwellDetector_%s" % id
-	dwell.dwell_started.connect(_on_dwell_started.bind(id))
-	dwell.dwell_progress_changed.connect(_on_dwell_progress_changed.bind(id))
-	dwell.dwell_completed.connect(_on_dwell_completed.bind(id))
-	dwell.dwell_cancelled.connect(_on_dwell_cancelled.bind(id))
-	add_child(dwell)
-	return dwell
+	for id: StringName in _holds.get_ids():
+		if _holds.get_pointer(id).slot >= 0:
+			_holds.remove_pointer(id)
 
 
 ## Each seat's hands, normalized through the seat's own profile and filtered
@@ -1486,10 +1137,8 @@ func _update_slot_pointers(delta: float) -> void:
 			found[joint] = slot.filter_point(joint, raw, delta, strength)
 		points[slot.index] = found
 	for id: StringName in _pointer_ids.duplicate():
-		if not _hands.has(id):
-			continue
-		var h := _hands[id] as Hand
-		if h.slot < 0:
+		var h := _holds.get_pointer(id)
+		if h == null or h.slot < 0:
 			continue
 		var found: Dictionary = points.get(h.slot, {})
 		if _cursor_mode == CURSOR_MODE_FOLLOW and not mouse:
@@ -1497,23 +1146,15 @@ func _update_slot_pointers(delta: float) -> void:
 		if not found.has(h.joint):
 			h.since_tracked += delta
 			continue
-		h.smoothed = found[h.joint]
-		h.seen = true
-		h.since_tracked = 0.0
-		if mouse:
-			h.resting = false
-		elif h.resting:
-			h.resting = h.smoothed.y < REST_EXIT_Y
-		else:
-			h.resting = h.smoothed.y < REST_ENTER_Y
+		h.take_sample(found[h.joint], not mouse)
 
 
 ## Follow mode: the seat's cursor moves to the other hand only after the
 ## followed hand has been unable to point for SLOT_FOLLOW_HANDOFF_SECONDS while
 ## the other can. A fresh pointer starts on a hand that can point, right first.
-func _update_follow(h: Hand, found: Dictionary, delta: float) -> void:
+func _update_follow(h: PointerHoldsScript.Pointer, found: Dictionary, delta: float) -> void:
 	var other := _other_hand(h.side)
-	var other_joint := _joint_for(other)
+	var other_joint := PointerHoldsScript.Pointer.joint_for(other)
 	var other_can := found.has(other_joint) and (found[other_joint] as Vector2).y >= REST_EXIT_Y
 	if not h.seen:
 		var own_can := found.has(h.joint) and (found[h.joint] as Vector2).y >= REST_EXIT_Y
@@ -1531,28 +1172,16 @@ func _update_follow(h: Hand, found: Dictionary, delta: float) -> void:
 ## The cursor jumps to the other hand: the hold is cancelled and the claim
 ## released, because the target was chosen by the other hand. The new hand's
 ## filter is the seat's own and already warm, so nothing eases across.
-func _switch_follow(h: Hand, side: StringName) -> void:
-	var holding := h.dwell.is_active()
-	var owner := h.owner
-	h.dwell.reset()
-	h.owner = &""
-	h.side = side
-	h.joint = _joint_for(side)
-	h.idle = 0.0
-	h.resting = false
-	h.filter.reset()
-	if holding and not String(owner).is_empty():
-		hand_dwell_cancelled.emit(h.id, owner)
-		dwell_cancelled.emit(owner)
+func _switch_follow(h: PointerHoldsScript.Pointer, side: StringName) -> void:
+	h.switch_side(side)
+	_holds.end_hold(h, &"")
 
 
 func _feed_slot_dwell(delta: float) -> void:
 	# A completion can close the lobby or change the cursor mode, which rebuilds
 	# _pointer_ids and drops seat pointers, so walk a copy and skip the dropped.
 	for id: StringName in _pointer_ids.duplicate():
-		if not _hands.has(id):
+		var h := _holds.get_pointer(id)
+		if h == null or h.slot < 0:
 			continue
-		var h := _hands[id] as Hand
-		if h.slot < 0:
-			continue
-		h.dwell.feed(not String(h.owner).is_empty() and is_hand_pointing(id), h.smoothed, delta)
+		_holds.feed(id, is_hand_pointing(id), delta)

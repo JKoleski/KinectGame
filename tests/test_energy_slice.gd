@@ -198,7 +198,7 @@ func _check_inferred_hand(packed: PackedScene) -> void:
 		JointData.create(Vector3(0.2, 0.4, 1.8), GenericJoint.Tracking.INFERRED))
 	im.set("_state", state)
 	im.set("_tracked", true)
-	_check(im.is_player_tracked() and not im.is_cursor_hand_tracked(),
+	_check(im.is_player_tracked() and not im.is_hand_tracked(&"right"),
 		"the test body is tracked with only an inferred hand")
 
 	var buttons: Array[Button] = []
@@ -467,7 +467,6 @@ func _check_readiness(packed: PackedScene) -> void:
 
 ## Puts the right hand, the mouse's hand, at a screen point for the overlay.
 func _point(game: Control, point: Vector2) -> void:
-	game._hand = point
 	game._pointers = {&"right": point}
 
 

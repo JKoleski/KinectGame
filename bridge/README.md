@@ -57,10 +57,11 @@ These game arguments go after `--`:
 | `--bridge-variant=<auto, v2, v1, sim>` | Pick the bridge for this run. |
 | `--bridge-path=<file>` | Use this executable for this run. |
 | `--bridge-verbose` | Pass `--verbose` to the bridge for this run. |
+| `--bridge-players=<1..6>` | Players SimBridge simulates when multiplayer is on (its `--players N`) for this run. Left out when the extra args hold `--intruder` or `--motion lost`. |
 
 The debug overlay saves its choices to `user://bridge.cfg`: `autostart`,
-`auto_restart`, `variant`, `mask_size`, `verbose`, `exe_path`, and
-`extra_args`. `extra_args` is appended to the bridge command line, for example
+`auto_restart`, `variant`, `mask_size`, `verbose`, `exe_path`, `sim_players`,
+and `extra_args`. `extra_args` is appended to the bridge command line, for example
 `--motion sweep` for SimBridge. Set `autostart` to false for a machine that is
 only played with the mouse.
 

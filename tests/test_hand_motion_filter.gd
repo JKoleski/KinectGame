@@ -94,7 +94,7 @@ func _test_inferred_dwell() -> void:
 	var manager := root.get_node(^"InputManager")
 	var prior_state: PlayerInputState = manager._state
 	var prior_tracked: bool = manager._tracked
-	var prior_owner: StringName = manager.get_cursor_owner()
+	var prior_owner: StringName = manager.get_hand_owner(&"right")
 	var state := PlayerInputState.new()
 	state.player_tracked = true
 	state.body_id = 71
@@ -104,17 +104,17 @@ func _test_inferred_dwell() -> void:
 		JointData.create(Vector3.ZERO, GenericJoint.Tracking.TRACKED))
 	manager._state = state
 	manager._tracked = true
-	manager.set_cursor_owner(&"filter_test")
+	manager.set_hand_owner(&"right", &"filter_test")
 	manager._feed_gestures(0.1)
 	manager._feed_gestures(0.1)
-	var before: float = manager.get_dwell_progress()
+	var before: float = manager.get_hand_dwell_progress(&"right")
 	assert(before > 0.0)
 	state.get_joint(GenericJoint.Id.HAND_LEFT).tracking = GenericJoint.Tracking.INFERRED
 	state.get_joint(GenericJoint.Id.HAND_RIGHT).tracking = GenericJoint.Tracking.INFERRED
 	manager._feed_gestures(0.1)
-	assert(manager.get_dwell_progress() < before,
+	assert(manager.get_hand_dwell_progress(&"right") < before,
 		"Dwell must drain while only inferred hands are available")
-	manager.set_cursor_owner(prior_owner)
+	manager.set_hand_owner(&"right", prior_owner)
 	manager._state = prior_state
 	manager._tracked = prior_tracked
 	print("Hand motion filter and inferred dwell: PASS")

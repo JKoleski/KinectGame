@@ -10,6 +10,13 @@ extends RefCounted
 signal device_announced(info: Dictionary)
 signal device_lost()
 
+## Source ids, spelled out once. Each adapter returns its own from
+## [method get_source_id]; a bridge announces the same string as its wire
+## "dev". Code above this folder that has to name a source uses these.
+const SOURCE_MOUSE: StringName = &"mouse_keyboard"
+const SOURCE_KINECT_V1: StringName = &"kinect_v1"
+const SOURCE_KINECT_V2: StringName = &"kinect_v2"
+
 ## Adapters InputManager should register, in no particular order. Loaded by path
 ## at runtime so the base class does not compile-depend on its own subclasses,
 ## and so nothing outside this folder has to name a device.
@@ -77,6 +84,19 @@ func get_all_player_states() -> Array[PlayerInputState]:
 	if state != null and state.player_tracked:
 		out.append(state)
 	return out
+
+
+## Most recent player mask for the tracked body, or an empty dictionary when
+## this source has none. See KinectBridgeAdapter for the format.
+func get_player_silhouette() -> Dictionary:
+	return {}
+
+
+## True for the always-available fallback that arbitration ends on when no
+## sensor is live. InputManager hands control to it when the mouse is used
+## over a connected Kinect.
+func is_fallback() -> bool:
+	return false
 
 
 ## How many bodies this source can track at once. Caps the roster size.

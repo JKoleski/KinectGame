@@ -399,10 +399,10 @@ func _drive_session(im: Node, mp_on: bool) -> Array:
 		r.ingest(_mbody(ts, 2, 1, 2, _joints(0.9, 1.1 - 0.03 * f)))
 		im.call("_process", 0.033)
 		var s: PlayerInputState = im.get_player_state()
-		log.append("%s %s %s L%s R%s P%s %s%s" % [
+		log.append("%s %s %s L%s R%s %s%s" % [
 			String(im.get_active_source()), str(im.is_player_tracked()), _state_text(s),
 			str(im.get_hand_cursor(&"left")), str(im.get_hand_cursor(&"right")),
-			String(im.get_primary_hand()), str(im.is_hand_pointing(&"left")), str(im.is_hand_pointing(&"right"))])
+			str(im.is_hand_pointing(&"left")), str(im.is_hand_pointing(&"right"))])
 	var roster: PlayerRoster = im.get_roster()
 	if mp_on:
 		var ids: Array = []

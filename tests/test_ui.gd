@@ -345,13 +345,22 @@ func _test_there_is_no_hand_setting() -> void:
 	panel.queue_free()
 
 	var save := root.get_node(^"SaveManager")
-	var old := AccessibilityProfile.new()
-	old.preferred_hand = GenericJoint.Id.HAND_LEFT
-	old.auto_hand = false
-	_call(save, "save_profile", [old])
+	# Older builds saved a preferred hand. Such a file still loads, and the
+	# next save drops the retired keys.
+	var old := ConfigFile.new()
+	old.set_value("profile", "left_limit", -0.3)
+	old.set_value("profile", "preferred_hand", GenericJoint.Id.HAND_LEFT)
+	old.set_value("profile", "auto_hand", false)
+	old.save("user://profile.cfg")
 	var loaded: AccessibilityProfile = _call(save, "load_profile", [])
-	_expect(loaded != null and loaded.preferred_hand == GenericJoint.Id.HAND_LEFT and not loaded.auto_hand,
-		"an old save's hand fields load unchanged")
+	_expect(loaded != null and is_equal_approx(loaded.left_limit, -0.3),
+		"an old save with hand fields still loads")
+	_call(save, "save_profile", [loaded])
+	var resaved := ConfigFile.new()
+	resaved.load("user://profile.cfg")
+	_expect(not resaved.has_section_key("profile", "preferred_hand")
+			and not resaved.has_section_key("profile", "auto_hand"),
+		"saving again drops the retired hand keys")
 	var im := root.get_node(^"InputManager")
 	_expect(im.get_hand_ids() == [&"left", &"right"], "both hands are always available")
 	_call(save, "save_profile", [AccessibilityProfile.new()])
@@ -480,7 +489,7 @@ func _test_frozen_hand_cannot_lock_out_the_other() -> void:
 			first_holder = im.get_target_hand(&"test_frozen_tile")
 		t += 0.02
 	im.hand_dwell_completed.disconnect(on_complete)
-	_expect(im.get_primary_hand() == &"right", "the flickering hand is still the primary")
+	_expect(im.get("_primary") == &"right", "the flickering hand is still the primary")
 	_expect(first_holder == &"left", "the TRACKED hand claims the tile (got %s)" % first_holder)
 	_expect_int(fired[0], 1, "the tile fires")
 	_expect(completions == [&"left"], "the hold that fired it was the left hand's")
@@ -492,6 +501,11 @@ func _test_frozen_hand_cannot_lock_out_the_other() -> void:
 	im.set("_state", saved_state)
 	im.set("_tracked", saved_tracked)
 	im.call("_reset_hands")
+
+
+func _release_hands(im: Node) -> void:
+	for hand: StringName in im.get_hand_ids():
+		im.set_hand_owner(hand, &"")
 
 
 func _two_hand_body() -> PlayerInputState:
@@ -574,8 +588,8 @@ func _test_overlap_strip_has_one_owner() -> void:
 	_begin("a hand in the overlap strip between two tiles has one owner")
 
 	var im := root.get_node(^"InputManager")
-	# Earlier tests leave tiles queued for deletion that may still own the cursor.
-	im.set_cursor_owner(&"")
+	# Earlier tests leave tiles queued for deletion that may still own a hand.
+	_release_hands(im)
 	var delay := float(_dwell_tile.get_script_constant_map()["ARM_DELAY"])
 	var first: Control = _dwell_tile.new()
 	first.set("target_id", &"test_strip_a")
@@ -586,22 +600,22 @@ func _test_overlap_strip_has_one_owner() -> void:
 	first.call("_step", false, delay)
 	second.call("_step", false, delay)
 	first.call("_step", true, 0.01)
-	_expect(im.get_cursor_owner() == &"test_strip_a", "the first tile the hand reaches claims the cursor")
+	_expect(im.get_hand_owner(&"right") == &"test_strip_a", "the first tile the hand reaches claims it")
 	var changes := [0]
-	var last := [im.get_cursor_owner()]
+	var last := [im.get_hand_owner(&"right")]
 	for i in 30:
 		second.call("_step", true, 0.016)
 		first.call("_step", true, 0.016)
-		if im.get_cursor_owner() != last[0]:
+		if im.get_hand_owner(&"right") != last[0]:
 			changes[0] += 1
-			last[0] = im.get_cursor_owner()
+			last[0] = im.get_hand_owner(&"right")
 	_expect_int(changes[0], 0, "30 frames in the strip never hand the claim across")
-	_expect(im.get_cursor_owner() == &"test_strip_a", "the tile that had the hand keeps it")
+	_expect(im.get_hand_owner(&"right") == &"test_strip_a", "the tile that had the hand keeps it")
 	first.call("_step", false, 0.016)
 	second.call("_step", true, 0.016)
-	_expect(im.get_cursor_owner() == &"test_strip_b", "once the hand leaves the first tile, the neighbour takes over")
+	_expect(im.get_hand_owner(&"right") == &"test_strip_b", "once the hand leaves the first tile, the neighbour takes over")
 	second.call("_step", false, 0.016)
-	_expect(im.get_cursor_owner() == &"", "leaving both tiles releases the cursor")
+	_expect(im.get_hand_owner(&"right") == &"", "leaving both tiles releases the hand")
 	first.queue_free()
 	second.queue_free()
 
@@ -612,8 +626,8 @@ func _test_tile_charge_clears_when_the_player_leaves() -> void:
 	_begin("a tile's charge clears when the player is lost")
 
 	var im := root.get_node(^"InputManager")
-	# Earlier tests leave tiles queued for deletion that may still own the cursor.
-	im.set_cursor_owner(&"")
+	# Earlier tests leave tiles queued for deletion that may still own a hand.
+	_release_hands(im)
 	var delay := float(_dwell_tile.get_script_constant_map()["ARM_DELAY"])
 	var saved_active = im.get("_active")
 	var saved_state = im.get("_state")
@@ -632,7 +646,7 @@ func _test_tile_charge_clears_when_the_player_leaves() -> void:
 	tile.call("_step", false, delay)
 	tile.call("_step", true, 0.01)
 	# The first feed starts the hold, the second one charges it.
-	var dwell = im.get("_hands")[&"right"].dwell
+	var dwell = im.get("_holds").get_pointer(&"right").dwell
 	dwell.feed(true, Vector2(0.5, 0.5), 0.1)
 	dwell.feed(true, Vector2(0.5, 0.5), 0.3)
 	_expect(float(tile.get("_charge")) > 0.0, "the tile shows the hold charging")
@@ -641,7 +655,7 @@ func _test_tile_charge_clears_when_the_player_leaves() -> void:
 	_expect(is_zero_approx(float(tile.get("_charge"))), "losing the player clears the charge")
 
 	tile.queue_free()
-	im.set_cursor_owner(&"")
+	_release_hands(im)
 	im.set("_active", saved_active)
 	im.set("_state", saved_state)
 	im.set("_tracked", saved_tracked)

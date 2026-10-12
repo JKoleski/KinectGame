@@ -16,6 +16,8 @@
 class_name DebugOverlay
 extends CanvasLayer
 
+const BridgeSupervisorScript = preload("res://input/bridge_supervisor.gd")
+
 const OVERLAY_NAME: StringName = &"DebugOverlay"
 const REFRESH_SECONDS: float = 0.1
 
@@ -150,9 +152,7 @@ func _build_bridge_panel(style: StyleBoxFlat) -> void:
 		grid.add_child(button)
 
 
-func _supervisor() -> Node:
-	if not InputManager.has_method("get_bridge_supervisor"):
-		return null
+func _supervisor() -> BridgeSupervisorScript:
 	return InputManager.get_bridge_supervisor()
 
 
@@ -179,7 +179,7 @@ func run_bridge_command(command: StringName) -> bool:
 			InputManager.cycle_join_mode(true)
 			_refresh_left = 0.0
 			return true
-	var supervisor: Variant = _supervisor()
+	var supervisor := _supervisor()
 	if supervisor == null:
 		return false
 	match command:
@@ -237,7 +237,7 @@ func _process(delta: float) -> void:
 
 ## Text for the bridge panel. Public so tests can read it without rendering.
 func compose_bridge() -> String:
-	var supervisor: Variant = _supervisor()
+	var supervisor := _supervisor()
 	var lines: PackedStringArray = []
 	lines.append("[b]BRIDGE[/b]   [color=#%s]F3..F11 or buttons[/color]" % COLOUR_KEY.to_html(false))
 	lines.append("")
@@ -331,9 +331,6 @@ func _on_off(value: bool) -> String:
 
 func _compose() -> String:
 	var profile := AccessibilityManager.get_profile()
-	var raw := InputManager.get_hand_position()
-	var offset := AccessibilityManager.get_calibration_offset()
-	var cursor := InputManager.get_normalized_hand_position()
 	var tracked := InputManager.is_player_tracked()
 	var adapter_reports := InputManager.get_adapter_report()
 
@@ -367,9 +364,16 @@ func _compose() -> String:
 	lines.append("")
 
 	lines.append("[b]POSITION[/b]")
-	lines.append(_row("hand raw m", "x %+.3f  y %+.3f  z %+.3f" % [raw.x, raw.y, raw.z]))
-	lines.append(_row("vs shoulders m", "x %+.3f  y %+.3f" % [offset.x, offset.y]))
-	lines.append(_row("cursor 0..1", "x %.3f  y %.3f" % [cursor.x, cursor.y]))
+	var state := InputManager.get_player_state()
+	for hand: StringName in InputManager.get_hand_ids():
+		var joint := state.get_joint(
+			GenericJoint.Id.HAND_LEFT if hand == &"left" else GenericJoint.Id.HAND_RIGHT)
+		var raw := joint.position if joint != null and joint.is_usable() else Vector3.ZERO
+		var offset := AccessibilityManager.get_hand_offset(hand)
+		var cursor := InputManager.get_hand_cursor(hand)
+		lines.append(_row("%s raw m" % hand, "x %+.3f  y %+.3f  z %+.3f" % [raw.x, raw.y, raw.z]))
+		lines.append(_row("%s vs shoulders" % hand, "x %+.3f  y %+.3f" % [offset.x, offset.y]))
+		lines.append(_row("%s cursor" % hand, "x %.3f  y %.3f" % [cursor.x, cursor.y]))
 	lines.append("")
 
 	lines.append("[b]CALIBRATION[/b]")
@@ -390,16 +394,16 @@ func _compose() -> String:
 	lines.append("")
 
 	lines.append("[b]GESTURE[/b]")
-	var owner_id := String(InputManager.get_cursor_owner())
-	lines.append(_row("dwell owner", owner_id if not owner_id.is_empty() else "none"))
-	lines.append(_row(
-		"dwell",
-		"%s  %.0f%%  of %.2fs" % [
-			_bar(InputManager.get_dwell_progress()),
-			InputManager.get_dwell_progress() * 100.0,
-			profile.dwell_duration,
-		]
-	))
+	for hand: StringName in InputManager.get_hand_ids():
+		var owner_id := String(InputManager.get_hand_owner(hand))
+		var progress := InputManager.get_hand_dwell_progress(hand)
+		lines.append(_row(
+			"%s dwell" % hand,
+			"%s  %.0f%%  of %.2fs  on %s" % [
+				_bar(progress), progress * 100.0, profile.dwell_duration,
+				owner_id if not owner_id.is_empty() else "none",
+			]
+		))
 	lines.append(_row("swipe threshold", "%.3f normalized" % profile.swipe_threshold))
 	lines.append(_row("smoothing", "%.2f" % profile.input_smoothing))
 	lines.append(_row("dead zone", "%.3f" % profile.dead_zone))

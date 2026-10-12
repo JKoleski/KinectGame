@@ -7,11 +7,11 @@ extends KinectBridgeAdapter
 
 
 func get_expected_dev() -> StringName:
-	return &"kinect_v2"
+	return SOURCE_KINECT_V2
 
 
 func get_source_id() -> StringName:
-	return &"kinect_v2"
+	return SOURCE_KINECT_V2
 
 
 func get_smoothing_default() -> float:

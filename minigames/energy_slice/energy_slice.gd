@@ -103,7 +103,6 @@ var _next_lane := -1
 var _running := false
 var _paused := false
 var _mouse_dragging := false
-var _hand := Vector2.ZERO
 var _hands: Dictionary = {}
 var _anchors: Dictionary = {}
 var _hand_trails: Dictionary = {}
@@ -330,8 +329,6 @@ func _build_3d_stage() -> void:
 
 
 func _read_hands(delta: float) -> void:
-	var point := InputManager.get_normalized_hand_position()
-	_hand = Vector2(point.x * size.x, (1.0 - point.y) * size.y)
 	var pointers: Dictionary = {}
 	# Menu pointers: both hands alone, or every seated player's pointer while
 	# playing together. Slicing reads _hands below and stays the lead player's.
@@ -340,11 +337,14 @@ func _read_hands(delta: float) -> void:
 		pointers[hand] = Vector2(cursor.x * size.x, (1.0 - cursor.y) * size.y)
 	_pointers = pointers
 	var next: Dictionary = {}
-	var live_hands := InputManager.get_normalized_hands()
-	for key in live_hands:
-		var normalized: Vector2 = live_hands[key]
-		var destination := Vector2(normalized.x * size.x, (1.0 - normalized.y) * size.y)
-		next[key] = destination
+	# Every TRACKED hand cuts. The mouse drives the right hand only, so its
+	# synthetic resting arm can never cut a target.
+	if InputManager.is_player_tracked():
+		for key: StringName in InputManager.get_hand_ids():
+			if not InputManager.is_hand_tracked(key):
+				continue
+			var normalized := InputManager.get_hand_cursor(key)
+			next[key] = Vector2(normalized.x * size.x, (1.0 - normalized.y) * size.y)
 	_hands = next
 	for key in _anchors.keys():
 		if not _hands.has(key):
@@ -371,7 +371,7 @@ func _update_silhouette() -> void:
 	_silhouette_visible = false
 	if not _running or _paused or not InputManager.is_player_tracked():
 		return
-	if InputManager.get_active_source() == &"mouse_keyboard" or not InputManager.has_method("get_player_silhouette"):
+	if InputManager.get_active_source() == InputAdapter.SOURCE_MOUSE:
 		return
 	_apply_silhouette(InputManager.get_player_silhouette())
 
@@ -1302,8 +1302,9 @@ func _update_dwell(delta: float) -> void:
 			pointing[hand] = _pointers[hand]
 	if _overlay_orb != null:
 		_overlay_orb.visible = not present.is_empty()
-		var orb_at: Vector2 = present.get(_dwell_hand, present.values()[0] if not present.is_empty() else _hand)
-		_overlay_orb.position = orb_at - _overlay_orb.size * 0.5
+		if not present.is_empty():
+			var orb_at: Vector2 = present.get(_dwell_hand, present.values()[0])
+			_overlay_orb.position = orb_at - _overlay_orb.size * 0.5
 	if present.is_empty():
 		_set_dwell_progress(_dwell_button, 0.0)
 		_dwell_button = null
@@ -1396,9 +1397,9 @@ func _dwell_hands() -> Array[StringName]:
 func _hand_order() -> Array[StringName]:
 	var pointers := InputManager.get_pointer_ids()
 	var order: Array[StringName] = []
-	var primary := InputManager.get_primary_hand()
-	if primary in pointers:
-		order.append(primary)
+	# The right hand first when it is a pointer, so a tie is stable.
+	if &"right" in pointers:
+		order.append(&"right")
 	for hand: StringName in pointers:
 		if not hand in order:
 			order.append(hand)

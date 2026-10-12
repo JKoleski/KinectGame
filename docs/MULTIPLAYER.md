@@ -110,8 +110,9 @@ follow the lead. When the lead leaves, the next seat becomes lead.
 - its own `hand_motion_filter.gd` per joint through `filter_point()`, reset on
   join, leave and whenever the slot moves to a new body id
 - an optional `AccessibilityProfile`. `resolve_profile(shared)` returns the
-  slot's own profile or the shared one. `normalize_joint(id, shared)` uses the
-  same shoulder-relative maths as `AccessibilityManager.normalize_joint`.
+  slot's own profile or the shared one. `normalize_joint(id, shared)` calls
+  `AccessibilityProfile.normalize_joint` on that profile, the same code
+  `AccessibilityManager.normalize_joint` runs.
 
 `input/multiplayer/player_roster.gd` (`PlayerRoster`) turns a list of bodies
 into stable slots. Call `update(bodies, now_ms)` once per frame with every
@@ -238,9 +239,10 @@ packet kinds it does not know.
   flag was not the cause and the next launch tries `--multi` again. The debug
   overlay shows every slot and each waiting body's join progress.
 - **Calibration.** `AccessibilityManager` holds one profile and records
-  calibration from the per-hand offsets it observes on the locked body. For per-player calibration it needs a
-  `normalize_joint_with(state, id, profile)` that takes the profile as an
-  argument, and calibration capture that reads a chosen slot's state. Saving
+  calibration from the per-hand offsets it observes on the locked body. Normalizing against any profile is
+  already one call, `AccessibilityProfile.normalize_joint(state, id)`. What
+  per-player calibration still needs is a capture that reads a chosen slot's
+  state. Saving
   profiles per player needs an identity that survives a session, which the
   sensor does not give. A "who is playing" picker at join time is the simple
   answer.
@@ -282,8 +284,6 @@ packet kinds it does not know.
   the join gesture for rebinding after a long loss would tighten this.
 - The roster keeps the caller's `PlayerInputState` objects rather than copying
   them, which is fine while adapters build a fresh state each frame.
-- `PlayerSlot.normalize_joint` duplicates the maths in `AccessibilityManager`.
-  When that manager gains a profile-taking variant, the slot should call it.
 - The lobby always says "raise your hand". With `join_mode` set to
   `stand_still` the roster seats a player who holds a hand out in front, and
   the prompt does not say that yet.

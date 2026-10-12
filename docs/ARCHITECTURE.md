@@ -131,9 +131,9 @@ INFERRED frame freezes that hand alone and can never move the other cursor or
 swap them. A hand below 10 percent of the calibrated height is resting and is
 ignored until it rises past 16 percent. Menus, calibration and the Energy
 Slice overlays take either hand; a target is held by one hand at a time, so
-two hands on one tile fire it once. The older single-cursor calls follow a
-primary hand for code that has not moved to the per-hand API. The mouse is
-the right hand.
+two hands on one tile fire it once. There is no single-cursor API. Swipes and
+the movement detector read one hand InputManager picks internally. The mouse
+is the right hand.
 
 Menus loop over `InputManager.get_pointer_ids()` rather than naming the two
 hands. With nobody seated that list is the left and right hand. After Play

@@ -19,12 +19,14 @@
 ## player needs to know is that the machine can see them.
 extends Control
 
-## Mirrors of AccessibilityManager's axis and edge constants. Autoload members
-## cannot be read at compile time, and the step table has to be a constant.
-const AXIS_HORIZONTAL: int = 0
-const AXIS_VERTICAL: int = 1
-const EDGE_MIN: int = -1
-const EDGE_MAX: int = 1
+## AccessibilityManager's axis and edge constants, read from its script:
+## autoload members cannot be read at compile time, and the step table has to
+## be a constant.
+const AccessibilityManagerScript = preload("res://autoload/accessibility_manager.gd")
+const AXIS_HORIZONTAL: int = AccessibilityManagerScript.AXIS_HORIZONTAL
+const AXIS_VERTICAL: int = AccessibilityManagerScript.AXIS_VERTICAL
+const EDGE_MIN: int = AccessibilityManagerScript.EDGE_MIN
+const EDGE_MAX: int = AccessibilityManagerScript.EDGE_MAX
 
 ## Order matters: horizontal first, because sideways reach is the one Energy
 ## Slice depends on most. Prompt and hint are localization keys, resolved per
@@ -236,14 +238,6 @@ func _step_hands() -> Array:
 	return STEPS[_step_index]["hands"]
 
 
-func _to_screen(normalized: Vector2, size: Vector2) -> Vector2:
-	# Body-relative up is positive, screen y grows downward.
-	return Vector2(
-		clampf(normalized.x, 0.0, 1.0) * size.x,
-		(1.0 - clampf(normalized.y, 0.0, 1.0)) * size.y
-	)
-
-
 func _draw_trail(size: Vector2) -> void:
 	if _trail.size() < 2:
 		return
@@ -252,8 +246,8 @@ func _draw_trail(size: Vector2) -> void:
 		var colour := COLOUR_TRAIL
 		colour.a = age * 0.55
 		draw_line(
-			_to_screen(_trail[i - 1], size),
-			_to_screen(_trail[i], size),
+			HandCursor.to_screen(_trail[i - 1], size),
+			HandCursor.to_screen(_trail[i], size),
 			colour,
 			maxf(3.0, 14.0 * age),
 			true
@@ -269,7 +263,7 @@ func _draw_hands(size: Vector2) -> void:
 	for hand: StringName in [&"left", &"right"]:
 		if hand in wanted:
 			continue
-		var centre := _to_screen(_pseudo(AccessibilityManager.get_hand_offset(hand)), size)
+		var centre := HandCursor.to_screen(_pseudo(AccessibilityManager.get_hand_offset(hand)), size)
 		var colour := COLOUR_TRAIL if AccessibilityManager.is_hand_offset_live(hand) else COLOUR_DIM
 		draw_arc(centre, 26.0, 0.0, TAU, 48, Color(colour.r, colour.g, colour.b, 0.6), 4.0, true)
 	if wanted.size() < 2:
@@ -279,14 +273,14 @@ func _draw_hands(size: Vector2) -> void:
 	for hand: StringName in wanted:
 		if hand == sample["hand"]:
 			continue
-		var centre := _to_screen(_pseudo(AccessibilityManager.get_hand_offset(hand)), size)
+		var centre := HandCursor.to_screen(_pseudo(AccessibilityManager.get_hand_offset(hand)), size)
 		var colour := COLOUR_ACCENT if AccessibilityManager.is_hand_offset_live(hand) else COLOUR_DIM
 		draw_arc(centre, 40.0, 0.0, TAU, 56, colour, 5.0, true)
 		draw_circle(centre, 12.0, colour)
 
 
 func _draw_cursor(size: Vector2) -> void:
-	var centre := _to_screen(_cursor, size)
+	var centre := HandCursor.to_screen(_cursor, size)
 	var colour := COLOUR_ACCENT if _sample_live else COLOUR_DIM
 	draw_circle(centre, 52.0, Color(colour.r, colour.g, colour.b, 0.22))
 	draw_arc(centre, 52.0, 0.0, TAU, 64, colour, 6.0, true)
@@ -298,7 +292,7 @@ func _draw_cursor(size: Vector2) -> void:
 func _draw_progress(size: Vector2) -> void:
 	if _dwell.progress <= 0.0:
 		return
-	var centre := _to_screen(_cursor, size)
+	var centre := HandCursor.to_screen(_cursor, size)
 	draw_arc(
 		centre,
 		74.0,

@@ -14,10 +14,10 @@ extends InputAdapter
 ## match the default profile limits, so with an uncalibrated profile the mouse
 ## maps 1:1 onto the full 0..1 cursor span. After calibration the same synthetic
 ## metres run through the player's own limits, exactly as a real hand would.
-const REACH_LEFT: float = -0.35
-const REACH_RIGHT: float = 0.35
-const REACH_DOWN: float = -0.30
-const REACH_UP: float = 0.25
+const REACH_LEFT: float = AccessibilityProfile.DEFAULT_LEFT_LIMIT
+const REACH_RIGHT: float = AccessibilityProfile.DEFAULT_RIGHT_LIMIT
+const REACH_DOWN: float = AccessibilityProfile.DEFAULT_DOWN_LIMIT
+const REACH_UP: float = AccessibilityProfile.DEFAULT_UP_LIMIT
 
 ## Synthetic skeleton, metres, sensor camera space.
 const SHOULDER_HALF_WIDTH: float = 0.19
@@ -74,12 +74,16 @@ func get_priority() -> int:
 
 
 func get_source_id() -> StringName:
-	return &"mouse_keyboard"
+	return SOURCE_MOUSE
+
+
+func is_fallback() -> bool:
+	return true
 
 
 func get_device_info() -> Dictionary:
 	return {
-		"dev": "mouse_keyboard",
+		"dev": String(SOURCE_MOUSE),
 		"rate": int(Engine.get_frames_per_second()),
 		"min_dist": get_min_player_distance(),
 		"smoothing_default": get_smoothing_default(),

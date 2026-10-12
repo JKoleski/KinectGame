@@ -1,7 +1,7 @@
 ## The single value object every adapter produces and every consumer reads.
 ##
 ## Carries raw metres only. Turning metres into a 0..1 cursor is
-## AccessibilityManager's job and never an adapter's.
+## AccessibilityProfile.normalize_joint's job and never an adapter's.
 class_name PlayerInputState
 extends RefCounted
 
@@ -16,11 +16,6 @@ var timestamp_ms: int = 0
 ## Returns null when the joint is absent.
 func get_joint(id: int) -> JointData:
 	return joints.get(id, null) as JointData
-
-
-func has_joint(id: int) -> bool:
-	var j := get_joint(id)
-	return j != null and j.is_usable()
 
 
 func set_joint(id: int, joint: JointData) -> void:
@@ -44,23 +39,6 @@ func shoulder_center() -> Vector3:
 	if torso != null and torso.is_usable():
 		return torso.position
 	return Vector3.ZERO
-
-
-## Legacy single-hand lookup. With [param auto], the preferred hand while it is
-## usable (TRACKED or INFERRED), otherwise the other usable hand. It never
-## compares tracking levels, because swapping to whichever hand is tracked
-## better on this frame is what made the old single cursor flip between hands.
-## Menus and holds use InputManager's per-hand cursors instead.
-func best_hand(preferred: int, auto: bool) -> JointData:
-	if not GenericJoint.is_hand(preferred):
-		preferred = GenericJoint.Id.HAND_RIGHT
-	var primary := get_joint(preferred)
-	if primary != null and primary.is_usable():
-		return primary
-	if not auto:
-		return null
-	var fallback := get_joint(GenericJoint.other_hand(preferred))
-	return fallback if fallback != null and fallback.is_usable() else null
 
 
 func duplicate_state() -> PlayerInputState:

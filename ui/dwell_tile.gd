@@ -177,12 +177,11 @@ func _step_hands(inside: Dictionary, delta: float, pointing = null) -> void:
 
 	if not String(InputManager.get_target_hand(target_id)).is_empty():
 		return
-	# Primary hand first when it is one of the pointers, so a tie between two
-	# fresh hands is stable; then the pointers in the order given.
+	# The right hand first when it is one of the pointers, so a tie between
+	# two fresh hands is stable; then the pointers in the order given.
 	var order: Array[StringName] = []
-	var primary := InputManager.get_primary_hand()
-	if inside.has(primary):
-		order.append(primary)
+	if inside.has(&"right"):
+		order.append(&"right")
 	for hand: StringName in inside:
 		if not hand in order:
 			order.append(hand)

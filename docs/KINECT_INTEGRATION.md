@@ -139,8 +139,9 @@ Know its limits before you rely on it:
 
 - The pointer drives the right arm only. The left arm hangs at the side, and
   rises above the head while the left mouse button is held. That raise exists
-  only for the multiplayer join rule. `get_normalized_hands()` returns only
-  `&"right"` with the mouse, and the left hand never gets a cursor.
+  only for the multiplayer join rule. With the mouse only `&"right"` is ever
+  tracked (`is_hand_tracked(&"left")` stays false), and the left hand never
+  gets a cursor.
 - The synthetic head sits 6 cm above the highest point the pointing hand
   reaches (`HEAD_CLEARANCE`), so the pointer never counts as a raised hand,
   even in the top strip of the window.
@@ -224,8 +225,8 @@ The API uses three spaces. Know which one each call returns.
 
 | Space | Range | Axes | Where you get it |
 | --- | --- | --- | --- |
-| Sensor metres | metres | `+X` player's right, `+Y` up, `+Z` away from the sensor | `get_player_state()`, `get_hand_position()`, `get_torso_position()` |
-| Normalized | 0..1 | x toward the player's right, y **up** | `get_normalized_hands()`, `get_normalized_hand_position()` |
+| Sensor metres | metres | `+X` player's right, `+Y` up, `+Z` away from the sensor | `get_player_state()` |
+| Normalized | 0..1 | x toward the player's right, y **up** | `get_hand_cursor(hand)` |
 | Screen | pixels | x right, y **down** | `HandCursor.to_screen(normalized, size)` |
 
 Normalized values are body relative. `AccessibilityManager` measures each hand
@@ -241,30 +242,24 @@ Slice and the hand cursor both map hands this way.
 ### Hands
 
 ```gdscript
-var hands: Dictionary = InputManager.get_normalized_hands()
-if hands.has(&"left"):
-	var left_px := HandCursor.to_screen(hands[&"left"], size)
+for hand in InputManager.get_hand_ids():
+	if InputManager.is_hand_tracked(hand):
+		var px := HandCursor.to_screen(InputManager.get_hand_cursor(hand), size)
 ```
 
-- `get_normalized_hands()` returns a dictionary with the keys `&"left"` and
-  `&"right"`. They name the player's own hands, not screen sides.
-- A hand is present only when its joint is `TRACKED`. An inferred hand, for
-  example one hidden behind the body, is left out. The dictionary is empty when
-  nobody is tracked. Check `has()` before you read a key.
-- With the mouse adapter only `&"right"` is present.
-- `get_hand_cursor(hand)` returns one hand's cursor (`&"left"` or
-  `&"right"`), calibrated and smoothed. It moves only on TRACKED samples and
-  freezes otherwise, so an inferred frame on one hand never moves the other
-  hand's cursor. Ask `is_hand_pointing(hand)` (TRACKED and raised) before you
-  let a hand charge anything, and `is_any_hand_tracked()` for "a hand is
-  found". A hand hanging at the player's side is resting and never points.
-- `get_normalized_hand_position()` is the legacy single cursor. It follows the
-  primary hand, which starts as the right hand and moves to the left one only
-  after the right hand has been unable to point for 0.4 s. It keeps its last
-  value while nobody is tracked, so check `is_player_tracked()` first. New
-  menus should take either hand through the per-hand calls below.
-- `get_hand_position()` returns the primary hand in sensor metres, or
-  `Vector3.ZERO` when there is none.
+- `get_hand_ids()` returns `[&"left", &"right"]`. They name the player's own
+  hands, not screen sides.
+- `is_hand_tracked(hand)` is true only while that hand's joint is `TRACKED`.
+  An inferred hand, for example one hidden behind the body, is not tracked,
+  and neither hand is while nobody is tracked.
+- With the mouse adapter only `&"right"` is ever tracked.
+- `get_hand_cursor(hand)` returns one hand's cursor, calibrated and smoothed.
+  It moves only on TRACKED samples and freezes otherwise, so an inferred frame
+  on one hand never moves the other hand's cursor. Ask `is_hand_pointing(hand)`
+  (TRACKED and raised) before you let a hand charge anything, and
+  `is_any_hand_tracked()` for "a hand is found". A hand hanging at the
+  player's side is resting and never points.
+- For a hand in sensor metres, read its joint from `get_player_state()`.
 
 ### Joints
 
@@ -282,15 +277,12 @@ if head != null and head.tracking == GenericJoint.Tracking.TRACKED:
   `HIP_CENTER`, the two shoulders, elbows, wrists, and hands. Both sensor
   generations track all of them. Ask for nothing else.
 - `JointData.tracking` is `NOT_TRACKED` (0), `INFERRED` (1), or `TRACKED` (2).
-  `JointData.is_usable()` is true for `INFERRED` and `TRACKED`, and
-  `PlayerInputState.has_joint(id)` uses the same rule.
+  `JointData.is_usable()` is true for `INFERRED` and `TRACKED`.
 - `get_joint()` returns null for an absent joint.
 - `state.player_tracked`, `state.body_id`, and `state.source_id` describe the
   frame. `body_id` changes when the sensor locks onto a different person.
 - `state.shoulder_center()` falls back to one shoulder, then the torso, so you
   never need a null check for it.
-- `InputManager.get_torso_position()` returns the torso, or the shoulder centre
-  when the torso is not usable.
 
 Treat the state as read-only. `InputManager` replaces it every frame.
 
@@ -311,12 +303,11 @@ noise.
 
 Rules of thumb:
 
-- Score, hit, or select only with `TRACKED` data. `get_normalized_hands()`
-  already does this for you.
+- Score, hit, or select only with `TRACKED` data. Check
+  `is_hand_tracked(hand)` before you read `get_hand_cursor(hand)`.
 - Inferred data is fine for something that only has to look continuous, such
   as a drawn arm.
-- Reset your own per-hand state when a hand disappears from
-  `get_normalized_hands()`.
+- Reset your own per-hand state when `is_hand_tracked(hand)` turns false.
 
 ### Tracking signals
 
@@ -342,15 +333,15 @@ treat the mouse differently.
 
 ### Gestures
 
-`InputManager` runs four detectors on the primary cursor.
+`InputManager` runs the swipe and lean detectors on one hand it picks
+internally (the right hand, until it has been unable to point for 0.4 s while
+the left one can), and a dwell hold on every hand.
 
 | API | Meaning |
 | --- | --- |
 | `swipe_left()`, `swipe_right()` | A fast sideways flick past the profile's swipe threshold. |
 | `lean_changed(direction: int)` | The torso leans past a small threshold: -1 left, 1 right, 0 back to centre. Never make a lean required. |
-| `dwell_started`, `dwell_progress_changed`, `dwell_completed`, `dwell_cancelled` | A hold on a target your scene claimed, by any hand. Each carries the target id. |
-| `hand_dwell_started`, `hand_dwell_progress_changed`, `hand_dwell_completed`, `hand_dwell_cancelled` | The same holds with the hand id first. |
-| `get_movement_detector()` | Raw aim deltas instead of an absolute position. |
+| `hand_dwell_started`, `hand_dwell_progress_changed`, `hand_dwell_completed`, `hand_dwell_cancelled` | A hold on a target your scene claimed. Each carries the hand id, then the target id. |
 
 Each hand runs its own dwell. A target claims a hand while that hand is over
 it, and releases it with an empty id. A target belongs to one hand at a time:
@@ -369,15 +360,12 @@ for hand in InputManager.get_hand_ids():
 
 While a hand owns the target and points, `get_hand_dwell_progress(hand)` runs
 from 0 to 1 over `AccessibilityManager.get_dwell_duration()` (1.4 s by
-default), and then `dwell_completed(&"my_button")` and
-`hand_dwell_completed(hand, &"my_button")` fire. Release every hand in
+default), and then `hand_dwell_completed(hand, &"my_button")` fires. Release every hand in
 `_exit_tree()`. `InputManager` outlives your scene. `DwellTile` does all of
 this for you.
 
-The older single-cursor calls still work: `set_cursor_owner(id)` claims for
-the primary hand, and `get_cursor_owner()` and `get_dwell_progress()` report
-it. For a game rule that needs a specific hand, as in the four corners
-example, keep your own timer per hand.
+For a game rule that needs a specific hand, as in the four corners example,
+keep your own timer per hand.
 
 ### Silhouette
 
@@ -448,7 +436,7 @@ leave the gate open without the lobby.
 
 Once a seat is taken, `InputManager.get_pointer_ids()` returns one pointer id
 per seated player instead of `[&"left", &"right"]`. Every per-hand call
-(`get_hand_position`, `get_hand_confidence`, dwell) accepts those ids, so a menu
+(`get_hand_cursor`, `is_hand_present`, dwell) accepts those ids, so a menu
 that loops over `get_pointer_ids()` works for one player or six. The cursor
 mode (`follow` or `both_hands`, the `acc_cursors` tile or `-- --cursor-mode=`)
 decides whether each seat gets one pointer or two. The single-player calls,
@@ -462,8 +450,8 @@ stores the player's reach as metres from the shoulder centre:
 `left_limit`, `right_limit`, `down_limit`, and `up_limit`. The defaults are
 -0.35, 0.35, -0.30, and 0.25. The same profile holds `dwell_duration`,
 `input_smoothing`, `swipe_threshold`, `seated_mode`, and the other comfort
-settings. `preferred_hand` and `auto_hand` are still saved and loaded so old
-profiles open, but nothing reads them for the cursor any more.
+settings. Older saves also hold `preferred_hand` and `auto_hand`. Those keys
+are ignored on load and dropped on the next save, so old profiles still open.
 
 - The calibration screen (`scenes/calibration.tscn`) asks the player to reach
   left with the LEFT hand, right with the RIGHT hand, then up and down with
@@ -579,7 +567,7 @@ The bridge needs nothing from you. The supervisor started with `InputManager`.
 InputManager.player_detected.connect(_on_player_detected)
 InputManager.player_lost.connect(_on_player_lost)
 InputManager.adapter_changed.connect(_on_adapter_changed)
-InputManager.dwell_completed.connect(_on_dwell_completed)
+InputManager.hand_dwell_completed.connect(_on_hand_dwell_completed)
 _tracked = InputManager.is_player_tracked()
 ```
 
@@ -589,7 +577,10 @@ starting state, because the signals only report changes.
 ### 4. Read the hands and map them to the screen
 
 ```gdscript
-var normalized: Dictionary = InputManager.get_normalized_hands()
+var normalized: Dictionary = {}
+for side in InputManager.get_hand_ids():
+	if InputManager.is_hand_tracked(side):
+		normalized[side] = InputManager.get_hand_cursor(side)
 var screen: Dictionary = {}
 for side in normalized:
 	screen[side] = HandCursor.to_screen(normalized[side], size)
@@ -602,7 +593,7 @@ With the mouse, `normalized` holds only `&"right"`. The example relabels it
 with a scene-local variable that Tab toggles:
 
 ```gdscript
-if InputManager.get_active_source() == &"mouse_keyboard" and normalized.has(&"right"):
+if InputManager.get_active_source() == InputAdapter.SOURCE_MOUSE and normalized.has(&"right"):
 	normalized = {_mouse_plays: normalized[&"right"]}
 ```
 
@@ -665,19 +656,21 @@ To test it without a sensor, run SimBridge with `--motion lost`.
 
 ### 8. Restart with a dwell or a key
 
-The done screen uses `InputManager`'s dwell, which follows the primary cursor:
+The done screen uses `InputManager`'s per-hand dwell, so either hand can
+press Restart:
 
 ```gdscript
-var cursor := HandCursor.to_screen(InputManager.get_normalized_hand_position(), size)
-if _restart_button.get_global_rect().has_point(cursor):
-	InputManager.set_cursor_owner(RESTART_ID)
-else:
-	InputManager.set_cursor_owner(&"")
+for hand in InputManager.get_hand_ids():
+	var cursor := HandCursor.to_screen(InputManager.get_hand_cursor(hand), size)
+	if InputManager.is_hand_visible(hand) and button.has_point(cursor):
+		InputManager.set_hand_owner(hand, RESTART_ID)
+	elif InputManager.get_hand_owner(hand) == RESTART_ID:
+		InputManager.set_hand_owner(hand, &"")
 ```
 
-`_on_dwell_completed(target_id)` restarts only when `target_id` is
-`RESTART_ID`. Enter and R restart as well. `_exit_tree()` releases the cursor
-with `InputManager.set_cursor_owner(&"")`.
+`_on_hand_dwell_completed(hand, target_id)` restarts only when `target_id` is
+`RESTART_ID`. Enter and R restart as well. `_exit_tree()` releases whichever
+hand holds the button, found with `InputManager.get_target_hand(RESTART_ID)`.
 
 ### 9. Test it headless
 
@@ -713,7 +706,7 @@ KinectMonitor service.
 matches no adapter. Use the default `kinect_v2` or `--dev kinect_v1`. Also check
 the overlay: a bridge you started yourself shows as `external`.
 
-**A hand flickers in and out of `get_normalized_hands()`.** The sensor is
+**A hand flickers in and out of `is_hand_tracked()`.** The sensor is
 inferring it, usually because the hand is behind the body or out of view. Keep
 targets inside the player's calibrated reach, and treat a missing hand as "not
 here right now" rather than as an error.

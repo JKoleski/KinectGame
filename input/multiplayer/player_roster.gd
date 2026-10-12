@@ -86,8 +86,6 @@ var play_area_half_width_m: float = 1.0
 var still_hand_above_hip_m: float = 0.15
 ## ... and at least this far in front of the torso, toward the sensor.
 var still_hand_forward_m: float = 0.15
-## Used by [method normalize_joint] for slots without their own profile.
-var shared_profile: AccessibilityProfile = null
 ## The join gate. While false, step 4 seats nobody new; steps 1 to 3 still
 ## keep, re-find and drop seats, so a lost player can come back. True by
 ## default so the roster works on its own; the game opens it only in the
@@ -202,15 +200,6 @@ func is_full() -> bool:
 ## update. A join prompt can draw a ring from this.
 func get_join_progress() -> Dictionary:
 	return _progress.duplicate()
-
-
-## 0..1 point for one joint of one slot, through that slot's profile or the
-## shared one. (-1, -1) when unavailable.
-func normalize_joint(slot_index: int, joint_id: int) -> Vector2:
-	var slot := get_slot(slot_index)
-	if slot == null:
-		return Vector2(-1.0, -1.0)
-	return slot.normalize_joint(joint_id, shared_profile)
 
 
 ## Frees every slot. Emits [signal player_left] for each occupied one.

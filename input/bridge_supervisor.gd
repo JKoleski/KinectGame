@@ -33,7 +33,8 @@ const CONFIG_SECTION := "bridge"
 const RUNTIME_SECTION := "runtime"
 
 const VARIANTS: PackedStringArray = ["auto", "v2", "v1", "sim"]
-const MASK_SIZES: PackedStringArray = ["64x53", "48x40", "32x27"]
+## Mask sizes the adapter accepts, largest first; the first is the default.
+const MASK_SIZES: PackedStringArray = KinectBridgeAdapter.SILHOUETTE_SIZES
 ## Bridges that accept --mask-size and stream body-index masks.
 const MASK_VARIANTS: PackedStringArray = ["v2", "v1"]
 ## The order "auto" tries sensor bridges in when one exits without streaming.
@@ -140,7 +141,7 @@ var echo_to_stdout: bool = true
 var autostart: bool = true
 var auto_restart: bool = true
 var variant: String = "auto"
-var mask_size: String = "64x53"
+var mask_size: String = MASK_SIZES[0]
 var verbose: bool = false
 var exe_override: String = ""
 var extra_args: String = ""
@@ -551,7 +552,7 @@ func load_settings() -> void:
 	var saved_variant := str(config.get_value(CONFIG_SECTION, "variant", variant))
 	variant = saved_variant if VARIANTS.has(saved_variant) else "auto"
 	var saved_mask := str(config.get_value(CONFIG_SECTION, "mask_size", mask_size))
-	mask_size = saved_mask if MASK_SIZES.has(saved_mask) else "64x53"
+	mask_size = saved_mask if MASK_SIZES.has(saved_mask) else MASK_SIZES[0]
 	verbose = bool(config.get_value(CONFIG_SECTION, "verbose", verbose))
 	exe_override = str(config.get_value(CONFIG_SECTION, "exe_path", exe_override))
 	extra_args = str(config.get_value(CONFIG_SECTION, "extra_args", extra_args))

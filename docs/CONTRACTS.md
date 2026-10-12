@@ -56,9 +56,7 @@ var body_id: int
 var timestamp_ms: int
 
 func get_joint(id: int) -> JointData          # null when absent
-func has_joint(id: int) -> bool
 func shoulder_center() -> Vector3             # midpoint; falls back to torso, then origin
-func best_hand(preferred: int, auto: bool) -> JointData   # preferred if usable, else (auto) the other
 func duplicate_state() -> PlayerInputState
 ```
 
@@ -83,6 +81,12 @@ func get_max_bodies() -> int                # bodies tracked at once; base 1, br
 func get_priority() -> int                  # kinect 100, mouse_keyboard 0
 func get_source_id() -> StringName
 func get_device_info() -> Dictionary        # {} until a hello arrives
+func get_player_silhouette() -> Dictionary  # {} when the source has no mask
+func is_fallback() -> bool                  # true only for mouse_keyboard
+
+const SOURCE_MOUSE := &"mouse_keyboard"     # compare get_source_id() with these,
+const SOURCE_KINECT_V1 := &"kinect_v1"      # never with string literals
+const SOURCE_KINECT_V2 := &"kinect_v2"
 ```
 
 Implementations: `kinect_bridge_adapter.gd` (shared UDP client, parameterized by
@@ -109,17 +113,12 @@ signal player_lost()
 signal adapter_changed(source_id: StringName)
 signal swipe_left()
 signal swipe_right()
-signal dwell_started(target_id: StringName)
-signal dwell_progress_changed(target_id: StringName, progress: float)
-signal dwell_completed(target_id: StringName)
-signal dwell_cancelled(target_id: StringName)
 signal lean_changed(direction: int)        # -1 left, 0 centre, +1 right
-# Per hand. The legacy dwell_* signals above still fire for every hand.
+# Dwell is per hand. Every signal names the hand and the target it holds.
 signal hand_dwell_started(hand: StringName, target_id: StringName)
 signal hand_dwell_progress_changed(hand: StringName, target_id: StringName, progress: float)
 signal hand_dwell_completed(hand: StringName, target_id: StringName)
 signal hand_dwell_cancelled(hand: StringName, target_id: StringName)
-signal primary_hand_changed(hand: StringName)
 
 const HAND_LEFT := &"left"
 const HAND_RIGHT := &"right"
@@ -128,7 +127,6 @@ const REST_EXIT_Y := 0.16      # it must rise above this to point again
 
 func is_player_tracked() -> bool
 func get_player_state() -> PlayerInputState
-func get_torso_position() -> Vector3
 func get_active_source() -> StringName          # the source driving the cursors
 func get_roster_source() -> StringName          # the arbitration winner; the roster reads it
 func get_device_info() -> Dictionary
@@ -139,7 +137,6 @@ const CONTROL_MOUSE := &"mouse"                 # everything else; always this w
 signal control_state_changed(state: StringName)
 func get_control_state() -> StringName
 func is_mouse_ignored() -> bool                 # true in CONTROL_KINECT
-func get_normalized_hands() -> Dictionary         # left/right -> calibrated 0..1; mouse exposes one
 
 # Per hand. `hand` is &"left" or &"right".
 func get_hand_ids() -> Array[StringName]          # [&"left", &"right"]
@@ -154,15 +151,6 @@ func set_hand_owner(hand, target_id) -> bool      # false if the other hand hold
 func get_hand_owner(hand) -> StringName
 func get_target_hand(target_id) -> StringName     # which hand holds a target, or &""
 func get_hand_dwell_progress(hand) -> float
-func get_primary_hand() -> StringName
-
-# Legacy single cursor, backed by the primary hand.
-func is_cursor_hand_tracked() -> bool             # the primary hand is TRACKED
-func get_hand_position() -> Vector3               # primary hand, raw metres
-func get_normalized_hand_position() -> Vector2    # primary hand cursor
-func set_cursor_owner(target_id: StringName) -> void   # claims for the primary hand
-func get_cursor_owner() -> StringName
-func get_dwell_progress() -> float
 
 # Multiplayer roster (opt-in, off by default). See docs/MULTIPLAYER.md.
 signal roster_player_joined(slot: PlayerSlot)
@@ -226,10 +214,17 @@ resting hand (below REST_ENTER_Y, with hysteresis up to REST_EXIT_Y) is never
 present or pointing, so an arm hanging at the player's side cannot charge
 targets along the bottom edge. The mouse never rests.
 
-The primary hand is only there for code written against one cursor. It starts
-as the right hand and moves to the left hand only after the right hand has been
-unable to point for 0.4 s while the left hand can, which is what swipes and
-the legacy calls read.
+Swipes and the movement detector read one hand, the primary, which is internal
+to InputManager. It starts as the right hand and moves to the left hand only
+after the right hand has been unable to point for 0.4 s while the left hand
+can. There is no single-cursor API any more; scenes use the per-hand calls.
+
+InputManager is a facade. Its rules live in helpers beside it in `input/`:
+`pointer_holds.gd` (every pointer's record, claim and dwell hold),
+`control_handoff.gd` (Kinect and mouse hand-off timing), `joint_smoother.gd`
+(per-joint filtering) and `multiplayer/multiplayer_settings.gd` (saved
+multiplayer settings and command-line flags). None of them has a
+`class_name`; only InputManager's own calls are the contract.
 
 InputManager owns adapter selection and arbitration: it polls every registered
 adapter, and the available adapter with the highest `get_priority()` wins. The
@@ -244,8 +239,8 @@ signal profile_changed(profile: AccessibilityProfile)
 signal calibration_completed(profile: AccessibilityProfile)
 
 func get_profile() -> AccessibilityProfile
-func normalize_hand(state: PlayerInputState, hand_id := -1) -> Vector2   # clamped 0..1; also records both hands for calibration
-func normalize_joint(state: PlayerInputState, id: int) -> Vector2  # -1,-1 if absent
+func observe_hands(state: PlayerInputState) -> void   # records both hands for calibration; InputManager calls it each frame
+func normalize_joint(state: PlayerInputState, id: int) -> Vector2  # clamped 0..1; -1,-1 if absent
 func get_dwell_duration() -> float
 func get_swipe_threshold() -> float      # normalized units, not metres
 func get_swipe_max_duration() -> float
@@ -263,7 +258,9 @@ func finish_calibration() -> void
 func apply_device_defaults(info: Dictionary) -> void  # called on adapter_changed
 ```
 
-Normalization is body-relative, never sensor-absolute:
+Normalization is body-relative, never sensor-absolute. It lives in one place,
+`AccessibilityProfile.normalize_joint`, and the AccessibilityManager and
+`PlayerSlot` calls both go through it:
 
 ```gdscript
 var rel := hand.position - state.shoulder_center()
@@ -292,15 +289,19 @@ who barely moves during calibration does not end up with a hair-trigger cursor.
 
 ```gdscript
 class_name AccessibilityProfile extends Resource
-@export var preferred_hand: int = GenericJoint.Id.HAND_RIGHT   # legacy; kept so old saves load
-@export var auto_hand: bool = true          # legacy; both hands always drive their own cursor
-@export var left_limit: float = -0.35       # metres, relative to shoulder centre
-@export var right_limit: float = 0.35
-@export var down_limit: float = -0.30
-@export var up_limit: float = 0.25
+const DEFAULT_LEFT_LIMIT := -0.35          # metres, relative to shoulder centre
+const DEFAULT_RIGHT_LIMIT := 0.35
+const DEFAULT_DOWN_LIMIT := -0.30
+const DEFAULT_UP_LIMIT := 0.25
+const MINIMUM_SPAN := 0.06                  # calibration and save repair keep at least this
+@export var left_limit: float = DEFAULT_LEFT_LIMIT
+@export var right_limit: float = DEFAULT_RIGHT_LIMIT
+@export var down_limit: float = DEFAULT_DOWN_LIMIT
+@export var up_limit: float = DEFAULT_UP_LIMIT
 @export var movement_sensitivity: float = 1.0
 @export var dwell_duration: float = 1.4     # seconds
 @export var input_smoothing: float = 0.25   # 0 none .. 0.9 heavy
+@export var smoothing_chosen: bool = false  # the player set input_smoothing; device defaults leave it alone
 @export var swipe_threshold: float = 0.32   # normalized units; shorter setting available
 @export var swipe_max_duration: float = 1.2
 @export var dead_zone: float = 0.02
@@ -310,7 +311,12 @@ class_name AccessibilityProfile extends Resource
 @export var timers_enabled: bool = false
 @export var trail_style: int = 0            # hand trail colour: 0 blue, 1 orange, 2 green, 3 purple
 @export var background_style: int = 0       # playfield tile: 0 dark, 1 mid, 2 light green
+
+func normalize_joint(state: PlayerInputState, id: int) -> Vector2   # clamped 0..1; -1,-1 if absent
 ```
+
+Older saves also hold `preferred_hand` and `auto_hand`. SaveManager ignores
+both keys on load and removes them on the next save.
 
 ## input/gestures
 
@@ -399,7 +405,7 @@ static func create_fragment(kind: StringName, side: int) -> Node3D   # side -1 o
 `scenes/minigames/energy_slice.tscn`. It exposes no API to other scripts. It
 calls out to:
 
-- `InputManager.get_normalized_hands()` and `get_normalized_hand_position()`
+- `InputManager.get_hand_ids()`, `is_hand_tracked()` and `get_hand_cursor()`
   every frame, and `is_player_tracked()` to freeze play when tracking drops.
 - `GameManager.start_round()` when a round starts and
   `GameManager.finish_round(score)` at game over.
@@ -570,7 +576,6 @@ A missing scene file shows a developer notice with the path and emits
 func load_profile() -> AccessibilityProfile       # never null
 func save_profile(p: AccessibilityProfile) -> void
 func has_profile() -> bool                        # a calibrated profile is on disk
-func clear_profile() -> void
 func last_load_used_defaults() -> bool
 func get_saved_locale() -> String                 # "" when none was saved
 func save_locale(code: String) -> void

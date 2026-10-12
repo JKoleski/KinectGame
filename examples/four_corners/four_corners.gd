@@ -30,8 +30,8 @@ const CORNERS: Array[Vector2] = [
 ## Target radius as a fraction of the shorter screen side.
 const CORNER_RADIUS := 0.09
 
-## The id this scene uses when it claims InputManager's dwell for the restart
-## button. Any unique StringName works.
+## The id this scene uses when a hand claims InputManager's dwell for the
+## restart button. Any unique StringName works.
 const RESTART_ID := &"four_corners_restart"
 
 const LEFT_COLOUR := Color("4fc3f7")
@@ -56,7 +56,7 @@ var _hands_px: Dictionary = {}
 var _tracked := false
 
 ## Mouse fallback only. InputManager reports the mouse as the right hand and
-## has no left hand to offer (see get_normalized_hands()). This scene lets
+## has no left hand to offer (is_hand_tracked(&"left") stays false). This scene lets
 ## Tab relabel the mouse as the left hand so both phases can be tried at a
 ## desk. It is a local practice aid, not an InputManager feature.
 var _mouse_plays := &"right"
@@ -89,9 +89,9 @@ func _ready() -> void:
 	# The source can change mid-session: a bridge starts streaming and takes
 	# over from the mouse, or stops and hands control back.
 	InputManager.adapter_changed.connect(_on_adapter_changed)
-	# InputManager's own dwell detector. It follows the single primary cursor,
-	# so this scene uses it for the restart button only (see _update_restart).
-	InputManager.dwell_completed.connect(_on_dwell_completed)
+	# InputManager's own per-hand dwell. This scene uses it for the restart
+	# button only (see _update_restart).
+	InputManager.hand_dwell_completed.connect(_on_hand_dwell_completed)
 
 	_hand_layer.draw.connect(_draw_hands)
 
@@ -101,9 +101,9 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
-	# Give the cursor back so a dwell cannot keep running for a node that is
+	# Give the hand back so a dwell cannot keep running for a node that is
 	# gone. InputManager is an autoload and outlives this scene.
-	InputManager.set_cursor_owner(&"")
+	_release_restart()
 
 
 func _process(delta: float) -> void:
@@ -117,24 +117,30 @@ func _process(delta: float) -> void:
 
 ## Ask InputManager where the hands are and convert them to screen pixels.
 func _read_hands() -> Dictionary:
-	# get_normalized_hands() returns {&"left": Vector2, &"right": Vector2}.
-	# - Each value is 0..1, scaled by the player's calibrated reach, so a player
-	#   who can move 10 cm reaches the same corners as one who can move 80 cm.
+	# get_hand_ids() is [&"left", &"right"]. For each hand:
+	# - is_hand_tracked() is true while the sensor sees that hand this frame. It
+	#   is false when the sensor only infers the hand (for example when it is
+	#   hidden behind the body) and for both hands when nobody is tracked, so a
+	#   hand can be missing from the dictionary built here. Always use has()
+	#   before reading a key.
+	# - get_hand_cursor() is 0..1, scaled by the player's calibrated reach, so
+	#   a player who can move 10 cm reaches the same corners as one who can
+	#   move 80 cm. It is smoothed, and frozen while the hand is not tracked.
 	# - x grows to the PLAYER's right. Drawing x straight onto the screen makes
 	#   a mirror: raise your right hand and the right cursor moves right. Energy
 	#   Slice does the same, so never flip x yourself.
 	# - y grows UP, screen y grows down. HandCursor.to_screen() does that one
 	#   flip for you.
-	# - A hand is left out when the sensor only infers it (for example when it
-	#   is hidden behind the body), and the dictionary is empty when nobody is
-	#   tracked. Always use has() before reading a key.
-	# - With the mouse only &"right" is present, because the synthetic left
+	# - With the mouse only &"right" is tracked, because the synthetic left
 	#   arm just hangs at the side.
-	var normalized: Dictionary = InputManager.get_normalized_hands()
+	var normalized: Dictionary = {}
+	for side: StringName in InputManager.get_hand_ids():
+		if InputManager.is_hand_tracked(side):
+			normalized[side] = InputManager.get_hand_cursor(side)
 
-	# get_active_source() is &"kinect_v2", &"kinect_v1", or &"mouse_keyboard".
-	# SimBridge announces itself as one of the Kinect sources.
-	if InputManager.get_active_source() == &"mouse_keyboard" and normalized.has(&"right"):
+	# get_active_source() is &"kinect_v2", &"kinect_v1", or &"mouse_keyboard"
+	# (InputAdapter.SOURCE_*). SimBridge announces itself as a Kinect source.
+	if InputManager.get_active_source() == InputAdapter.SOURCE_MOUSE and normalized.has(&"right"):
 		normalized = {_mouse_plays: normalized[&"right"]}
 
 	var screen: Dictionary = {}
@@ -190,7 +196,7 @@ func restart() -> void:
 	corners_done = [false, false, false, false]
 	_reset_hold()
 	_done_panel.visible = false
-	InputManager.set_cursor_owner(&"")
+	_release_restart()
 
 
 func corner_position(index: int) -> Vector2:
@@ -226,28 +232,38 @@ func _reset_hold() -> void:
 
 
 ## The done screen's restart button uses InputManager's dwell instead of a
-## per-hand timer, to show the other way of doing a hold.
+## local timer, to show the other way of doing a hold. Either hand can press it.
 func _update_restart() -> void:
 	if phase != Phase.DONE or not _tracked:
-		InputManager.set_cursor_owner(&"")
+		_release_restart()
 		return
-	# get_normalized_hand_position() is the legacy single cursor: the primary
-	# hand, which starts as the right hand and only moves to the left one after
-	# the right hand has been lost for a moment. It is smoothed and calibrated
-	# like get_hand_cursor(). Menus that should take either hand use the
-	# per-hand calls (set_hand_owner, get_hand_cursor) instead.
-	var cursor := HandCursor.to_screen(InputManager.get_normalized_hand_position(), size)
-	# Claim the cursor while it is over the button and release it with an empty
-	# id otherwise. While claimed, InputManager counts up the player's dwell
-	# time (AccessibilityManager.get_dwell_duration(), 1.4 s by default) and
-	# then emits dwell_completed with this id.
-	if _restart_button.get_global_rect().has_point(cursor):
-		InputManager.set_cursor_owner(RESTART_ID)
-	else:
-		InputManager.set_cursor_owner(&"")
+	var button := _restart_button.get_global_rect()
+	for hand: StringName in InputManager.get_hand_ids():
+		# is_hand_visible() is false for a hand with no cursor, such as the
+		# mouse's left hand. A visible hand keeps its last cursor for a moment
+		# after the sensor loses it, so one bad frame does not drop the claim.
+		var cursor := HandCursor.to_screen(InputManager.get_hand_cursor(hand), size)
+		if InputManager.is_hand_visible(hand) and button.has_point(cursor):
+			# Claim the button for this hand while the hand is over it. While
+			# claimed, InputManager counts up the player's dwell time
+			# (AccessibilityManager.get_dwell_duration(), 1.4 s by default), but
+			# only while the hand is raised, and then emits hand_dwell_completed
+			# with this id. A target belongs to one hand at a time, so the claim
+			# is refused while the other hand holds it.
+			InputManager.set_hand_owner(hand, RESTART_ID)
+		elif InputManager.get_hand_owner(hand) == RESTART_ID:
+			# Release with an empty id once the hand leaves.
+			InputManager.set_hand_owner(hand, &"")
 
 
-func _on_dwell_completed(target_id: StringName) -> void:
+## Lets go of the restart button, whichever hand holds it.
+func _release_restart() -> void:
+	var holder := InputManager.get_target_hand(RESTART_ID)
+	if not String(holder).is_empty():
+		InputManager.set_hand_owner(holder, &"")
+
+
+func _on_hand_dwell_completed(_hand: StringName, target_id: StringName) -> void:
 	# Other scenes may use dwell too, so check the id is ours.
 	if target_id == RESTART_ID and phase == Phase.DONE:
 		restart()
@@ -272,7 +288,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if phase == Phase.DONE and (event.keycode == KEY_ENTER or event.keycode == KEY_R):
 		restart()
-	elif event.keycode == KEY_TAB and InputManager.get_active_source() == &"mouse_keyboard":
+	elif event.keycode == KEY_TAB and InputManager.get_active_source() == InputAdapter.SOURCE_MOUSE:
 		_mouse_plays = &"left" if _mouse_plays == &"right" else &"right"
 
 
@@ -285,8 +301,9 @@ func _update_labels() -> void:
 	if phase == Phase.DONE:
 		_instruction.text = "Done!"
 		var dwell := ""
-		if InputManager.get_cursor_owner() == RESTART_ID:
-			dwell = "  (%d%%)" % roundi(InputManager.get_dwell_progress() * 100.0)
+		var holder := InputManager.get_target_hand(RESTART_ID)
+		if not String(holder).is_empty():
+			dwell = "  (%d%%)" % roundi(InputManager.get_hand_dwell_progress(holder) * 100.0)
 		_results.text = "Left hand: %.1f s\nRight hand: %.1f s\n\nHold a hand on Restart, or press Enter%s" % [
 			phase_times[0], phase_times[1], dwell]
 	else:
@@ -295,7 +312,7 @@ func _update_labels() -> void:
 	# Tint the instruction with the colour of the hand it asks for.
 	_instruction.add_theme_color_override("font_color",
 		LEFT_COLOUR if phase == Phase.LEFT else RIGHT_COLOUR if phase == Phase.RIGHT else Color.WHITE)
-	_hint.visible = InputManager.get_active_source() == &"mouse_keyboard"
+	_hint.visible = InputManager.get_active_source() == InputAdapter.SOURCE_MOUSE
 	_hint.text = "Mouse plays the %s hand. Press Tab to switch." % String(_mouse_plays).to_upper()
 
 

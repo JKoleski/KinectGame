@@ -14,9 +14,9 @@ const SECTION_META: String = "meta"
 ## as the locale code ("en", "de"); whether the code is one the game ships is
 ## that manager's question, not this file's.
 const KEY_LOCALE: String = "locale"
-## Mirrors the minimum demonstrated range AccessibilityManager enforces. Kept
-## local so loading a profile never depends on another autoload being ready.
-const MINIMUM_SPAN: float = 0.06
+## Keys older builds wrote. They are ignored on load and dropped on the next
+## save, so an old file still loads cleanly.
+const LEGACY_KEYS: PackedStringArray = ["preferred_hand", "auto_hand"]
 
 ## Set when the last load had to fall back. The calibration flow reads this to
 ## decide whether it is a first run.
@@ -44,12 +44,6 @@ func load_profile() -> AccessibilityProfile:
 
 	# Every read is type checked against the default, so one bad value costs
 	# that one setting and nothing else.
-	profile.preferred_hand = clampi(
-		_read_int(config, "preferred_hand", profile.preferred_hand),
-		0,
-		GenericJoint.Id.HAND_RIGHT
-	)
-	profile.auto_hand = _read_bool(config, "auto_hand", profile.auto_hand)
 	profile.left_limit = _read_float(config, "left_limit", profile.left_limit)
 	profile.right_limit = _read_float(config, "right_limit", profile.right_limit)
 	profile.down_limit = _read_float(config, "down_limit", profile.down_limit)
@@ -57,6 +51,7 @@ func load_profile() -> AccessibilityProfile:
 	profile.movement_sensitivity = _read_float(config, "movement_sensitivity", profile.movement_sensitivity)
 	profile.dwell_duration = _read_float(config, "dwell_duration", profile.dwell_duration)
 	profile.input_smoothing = _read_float(config, "input_smoothing", profile.input_smoothing)
+	profile.smoothing_chosen = _read_bool(config, "smoothing_chosen", profile.smoothing_chosen)
 	profile.swipe_threshold = _read_float(config, "swipe_threshold", profile.swipe_threshold)
 	profile.swipe_max_duration = _read_float(config, "swipe_max_duration", profile.swipe_max_duration)
 	profile.dead_zone = _read_float(config, "dead_zone", profile.dead_zone)
@@ -83,8 +78,9 @@ func save_profile(p: AccessibilityProfile) -> void:
 	# Keep whatever else is already in the file, such as the chosen locale.
 	config.load(PROFILE_PATH)
 
-	config.set_value(SECTION_PROFILE, "preferred_hand", p.preferred_hand)
-	config.set_value(SECTION_PROFILE, "auto_hand", p.auto_hand)
+	for key in LEGACY_KEYS:
+		if config.has_section_key(SECTION_PROFILE, key):
+			config.erase_section_key(SECTION_PROFILE, key)
 	config.set_value(SECTION_PROFILE, "left_limit", p.left_limit)
 	config.set_value(SECTION_PROFILE, "right_limit", p.right_limit)
 	config.set_value(SECTION_PROFILE, "down_limit", p.down_limit)
@@ -92,6 +88,7 @@ func save_profile(p: AccessibilityProfile) -> void:
 	config.set_value(SECTION_PROFILE, "movement_sensitivity", p.movement_sensitivity)
 	config.set_value(SECTION_PROFILE, "dwell_duration", p.dwell_duration)
 	config.set_value(SECTION_PROFILE, "input_smoothing", p.input_smoothing)
+	config.set_value(SECTION_PROFILE, "smoothing_chosen", p.smoothing_chosen)
 	config.set_value(SECTION_PROFILE, "swipe_threshold", p.swipe_threshold)
 	config.set_value(SECTION_PROFILE, "swipe_max_duration", p.swipe_max_duration)
 	config.set_value(SECTION_PROFILE, "dead_zone", p.dead_zone)
@@ -148,14 +145,6 @@ func save_locale(code: String) -> void:
 		push_warning("SaveManager: could not record locale \"%s\" (error %d)." % [code, err])
 
 
-## Deletes the saved profile. Nothing calls it today: F2 opens calibration
-## without clearing the profile.
-func clear_profile() -> void:
-	if FileAccess.file_exists(PROFILE_PATH):
-		DirAccess.remove_absolute(PROFILE_PATH)
-	_last_load_was_default = true
-
-
 func last_load_used_defaults() -> bool:
 	return _last_load_was_default
 
@@ -171,20 +160,18 @@ func _repair(p: AccessibilityProfile) -> void:
 		var swap_v := p.down_limit
 		p.down_limit = p.up_limit
 		p.up_limit = swap_v
-	if absf(p.right_limit - p.left_limit) < MINIMUM_SPAN:
-		p.left_limit = -0.35
-		p.right_limit = 0.35
-	if absf(p.up_limit - p.down_limit) < MINIMUM_SPAN:
-		p.down_limit = -0.30
-		p.up_limit = 0.25
+	if absf(p.right_limit - p.left_limit) < AccessibilityProfile.MINIMUM_SPAN:
+		p.left_limit = AccessibilityProfile.DEFAULT_LEFT_LIMIT
+		p.right_limit = AccessibilityProfile.DEFAULT_RIGHT_LIMIT
+	if absf(p.up_limit - p.down_limit) < AccessibilityProfile.MINIMUM_SPAN:
+		p.down_limit = AccessibilityProfile.DEFAULT_DOWN_LIMIT
+		p.up_limit = AccessibilityProfile.DEFAULT_UP_LIMIT
 	p.dwell_duration = clampf(p.dwell_duration, 0.3, 10.0)
 	p.input_smoothing = clampf(p.input_smoothing, 0.0, 0.9)
 	p.swipe_threshold = clampf(p.swipe_threshold, 0.02, 0.9)
 	p.swipe_max_duration = clampf(p.swipe_max_duration, 0.1, 5.0)
 	p.dead_zone = clampf(p.dead_zone, 0.0, 0.3)
 	p.movement_sensitivity = clampf(p.movement_sensitivity, 0.1, 5.0)
-	if not GenericJoint.is_hand(p.preferred_hand):
-		p.preferred_hand = GenericJoint.Id.HAND_RIGHT
 
 
 func _read_float(config: ConfigFile, key: String, fallback: float) -> float:

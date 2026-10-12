@@ -11,17 +11,29 @@ extends Resource
 const TRAIL_STYLE_COUNT: int = 4
 const BACKGROUND_COUNT: int = 3
 
-@export var preferred_hand: int = GenericJoint.Id.HAND_RIGHT
-## Use whichever hand is better tracked rather than insisting on one arm.
-@export var auto_hand: bool = true
-@export var left_limit: float = -0.35
-@export var right_limit: float = 0.35
-@export var down_limit: float = -0.30
-@export var up_limit: float = 0.25
+## Reach before any calibration, in metres from the shoulder centre. The mouse
+## adapter's synthetic arm spans exactly this, so an uncalibrated mouse covers
+## the whole 0..1 cursor.
+const DEFAULT_LEFT_LIMIT: float = -0.35
+const DEFAULT_RIGHT_LIMIT: float = 0.35
+const DEFAULT_DOWN_LIMIT: float = -0.30
+const DEFAULT_UP_LIMIT: float = 0.25
+## Smallest demonstrated range accepted, in metres. A player who barely moved
+## during calibration would otherwise end up with a cursor that crosses the
+## screen on a twitch.
+const MINIMUM_SPAN: float = 0.06
+
+@export var left_limit: float = DEFAULT_LEFT_LIMIT
+@export var right_limit: float = DEFAULT_RIGHT_LIMIT
+@export var down_limit: float = DEFAULT_DOWN_LIMIT
+@export var up_limit: float = DEFAULT_UP_LIMIT
 @export var movement_sensitivity: float = 1.0
 @export var dwell_duration: float = 1.4
 ## 0 none .. 0.9 heavy
 @export var input_smoothing: float = 0.25
+## True once the player picked the smoothing themselves. A device's default
+## smoothing then never overwrites it, also after a restart.
+@export var smoothing_chosen: bool = false
 ## Normalized units, not metres.
 @export var swipe_threshold: float = 0.32
 @export var swipe_max_duration: float = 1.2
@@ -43,3 +55,20 @@ func horizontal_span() -> float:
 
 func vertical_span() -> float:
 	return absf(up_limit - down_limit)
+
+
+## Metres to a 0..1 point for one joint, relative to the player's own shoulder
+## centre and through this profile's limits. x grows to the player's right, y
+## up. Returns (-1, -1) when the body is not tracked or the joint is unusable.
+## Every metres-to-cursor conversion in the project goes through here.
+func normalize_joint(state: PlayerInputState, id: int) -> Vector2:
+	if state == null or not state.player_tracked:
+		return Vector2(-1.0, -1.0)
+	var joint := state.get_joint(id)
+	if joint == null or not joint.is_usable():
+		return Vector2(-1.0, -1.0)
+	var rel := joint.position - state.shoulder_center()
+	return Vector2(
+		clampf(inverse_lerp(left_limit, right_limit, rel.x), 0.0, 1.0),
+		clampf(inverse_lerp(down_limit, up_limit, rel.y), 0.0, 1.0)
+	)

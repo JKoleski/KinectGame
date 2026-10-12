@@ -1,4 +1,6 @@
-## Shared client for the v1 bridge wire protocol (docs/PROTOCOL.md).
+## Shared client for the bridge wire protocol, version 1 (docs/PROTOCOL.md).
+## That is the protocol's own version number and has nothing to do with the
+## Kinect v1 sensor; every bridge, v1, v2 and SimBridge, speaks it.
 ##
 ## The game links no sensor SDK. A standalone bridge process per device family
 ## streams generic joints here over loopback UDP. This class turns those
@@ -30,8 +32,11 @@ const SILHOUETTE_WIDTH: int = 64
 const SILHOUETTE_HEIGHT: int = 53
 const SILHOUETTE_MAX_BYTES: int = SILHOUETTE_WIDTH * SILHOUETTE_HEIGHT / 8
 const SILHOUETTE_MAX_AGE_MS: int = 200
+## Mask sizes a bridge may send, "WxH". The supervisor offers the same list
+## as --mask-size choices.
+const SILHOUETTE_SIZES: PackedStringArray = ["64x53", "48x40", "32x27"]
 ## Devices whose bridges send player-mask packets.
-const SILHOUETTE_DEVS: Array[StringName] = [&"kinect_v1", &"kinect_v2"]
+const SILHOUETTE_DEVS: Array[StringName] = [InputAdapter.SOURCE_KINECT_V1, InputAdapter.SOURCE_KINECT_V2]
 ## Most bodies one multi-body frame may declare. Kinect v2 tracks six; the
 ## headroom only guards against a hostile "n".
 const MULTI_MAX_BODIES: int = 8
@@ -40,9 +45,10 @@ const MULTI_MAX_BODIES: int = 8
 const MULTI_MAX_AGE_MS: int = 250
 
 
-## One body of a multi-body stream. Holds that body's own joint history, so
-## interpolation and inferred-joint blending never mix two players. Follows the
-## single-body rules in [SharedReceiver] exactly.
+## One body's joint history: interpolation and inferred-joint blending. Each
+## body of a multi-body stream gets its own, so two players never mix, and
+## [SharedReceiver] extends it for the single locked body, so both follow the
+## same rules.
 class BodyTrack extends RefCounted:
 	var body_id: int = 0
 	var tracked: bool = false
@@ -56,23 +62,36 @@ class BodyTrack extends RefCounted:
 	func _init(p_body_id: int = 0) -> void:
 		body_id = p_body_id
 
-	func ingest(ts: int, raw: Variant, declared: bool, now: int) -> void:
+	## One frame of this body. [param continuous] false means the frame does
+	## not follow on from the last one (another body took the id), so neither
+	## interpolation nor inferred blending may lean on the old joints.
+	func ingest_frame(ts: int, raw: Variant, declared: bool, now: int, continuous: bool = true) -> void:
 		var prior_display: Dictionary = {}
 		for id: Variant in joints:
 			prior_display[id] = rendered_joint_position(id, now)
 		interpolation_from = prior_display
 		previous_joints = joints.duplicate()
 		var was_tracked := tracked
-		if not was_tracked:
+		if not continuous or not was_tracked:
 			previous_joints.clear()
 			interpolation_from.clear()
 		joints.clear()
 		if declared and typeof(raw) == TYPE_DICTIONARY:
 			read_joints(raw)
 		tracked = declared and has_minimum_joints()
-		interpolate = was_tracked and tracked and last_ts >= 0 and ts - last_ts <= INTERPOLATION_MAX_GAP_MS
+		interpolate = was_tracked and tracked and continuous and last_ts >= 0 \
+				and ts - last_ts <= INTERPOLATION_MAX_GAP_MS
 		last_ts = ts
 		body_ms = now
+
+	## Drop the body and its history. The body id stays.
+	func forget() -> void:
+		last_ts = -1
+		tracked = false
+		joints.clear()
+		previous_joints.clear()
+		interpolation_from.clear()
+		interpolate = false
 
 	func read_joints(raw: Dictionary) -> void:
 		for key: Variant in raw:
@@ -85,10 +104,10 @@ class BodyTrack extends RefCounted:
 			var triple: Array = value
 			if triple.size() < 3:
 				continue
-			if not (_num(triple[0]) and _num(triple[1]) and _num(triple[2])):
+			if not (is_number(triple[0]) and is_number(triple[1]) and is_number(triple[2])):
 				continue
 			var state := 0
-			if triple.size() >= 4 and _num(triple[3]):
+			if triple.size() >= 4 and is_number(triple[3]):
 				state = clampi(int(triple[3]), 0, 2)
 			if state == GenericJoint.Tracking.NOT_TRACKED:
 				continue
@@ -99,6 +118,7 @@ class BodyTrack extends RefCounted:
 					position = prior.position.lerp(position, INFERRED_WEIGHT)
 			joints[id] = JointData.create(position, state)
 
+	## The player counts as tracked with head, torso and at least one hand.
 	func has_minimum_joints() -> bool:
 		if not joint_usable(GenericJoint.Id.HEAD) or not joint_usable(GenericJoint.Id.TORSO):
 			return false
@@ -117,10 +137,12 @@ class BodyTrack extends RefCounted:
 		var alpha := clampf(float(now_ms - body_ms) / float(INTERPOLATION_MS), 0.0, 1.0)
 		return (interpolation_from[id] as Vector3).lerp(current.position, alpha)
 
-	func fill_state(state: PlayerInputState, now_ms: int) -> void:
+	func fill_state(state: PlayerInputState, now_ms: int = -1) -> void:
 		state.player_tracked = tracked
 		state.body_id = body_id
-		state.timestamp_ms = last_ts
+		state.timestamp_ms = last_ts if last_ts >= 0 else body_ms
+		if now_ms < 0:
+			now_ms = Time.get_ticks_msec()
 		for id: Variant in joints:
 			var j := joints[id] as JointData
 			if j != null:
@@ -128,13 +150,17 @@ class BodyTrack extends RefCounted:
 				rendered.position = rendered_joint_position(id, now_ms)
 				state.joints[id] = rendered
 
-	static func _num(v: Variant) -> bool:
+	static func is_number(v: Variant) -> bool:
 		var t := typeof(v)
 		return t == TYPE_FLOAT or t == TYPE_INT
 
+	static func as_int(v: Variant, fallback: int) -> int:
+		return int(v) if is_number(v) else fallback
+
 
 ## The one socket. Never build this yourself; go through [method _receiver].
-class SharedReceiver extends RefCounted:
+## The inherited [BodyTrack] fields hold the single locked body.
+class SharedReceiver extends BodyTrack:
 	var socket: PacketPeerUDP = null
 	var bound: bool = false
 	var users: int = 0
@@ -144,15 +170,7 @@ class SharedReceiver extends RefCounted:
 
 	var active_dev: StringName = &""
 	var hello: Dictionary = {}
-	var last_ts: int = -1
 
-	var tracked: bool = false
-	var body_id: int = 0
-	var joints: Dictionary = {}
-	var body_ms: int = 0
-	var previous_joints: Dictionary = {}
-	var interpolation_from: Dictionary = {}
-	var interpolate: bool = false
 	var silhouette_bits: PackedByteArray = PackedByteArray()
 	var silhouette_width: int = 0
 	var silhouette_height: int = 0
@@ -296,12 +314,7 @@ class SharedReceiver extends RefCounted:
 		if dev != active_dev:
 			# A different source took over. Its timestamps start from scratch.
 			active_dev = dev
-			last_ts = -1
-			tracked = false
-			joints.clear()
-			previous_joints.clear()
-			interpolation_from.clear()
-			interpolate = false
+			forget()
 			clear_silhouette()
 			clear_multi()
 		hello = msg.duplicate(true)
@@ -316,34 +329,13 @@ class SharedReceiver extends RefCounted:
 		# A large backward jump can also be an old queued UDP datagram.
 		if last_ts >= 0 and ts <= last_ts:
 			return
-		var old_ts := last_ts
-		last_ts = ts
 		var now := Time.get_ticks_msec()
 		var incoming_id := as_int(msg.get("bid", 0), 0)
-		if incoming_id != body_id:
-			clear_silhouette()
-		var prior_display: Dictionary = {}
-		for id: Variant in joints:
-			var prior := joints[id] as JointData
-			if prior != null:
-				prior_display[id] = rendered_joint_position(id, now)
-		interpolation_from = prior_display
-		previous_joints = joints.duplicate()
-		var was_tracked := tracked
 		var same_body := incoming_id == body_id
-		if not same_body or not was_tracked:
-			previous_joints.clear()
-			interpolation_from.clear()
+		if not same_body:
+			clear_silhouette()
 		body_id = incoming_id
-		var declared := bool(msg.get("tracked", false))
-		joints.clear()
-		if declared:
-			var raw: Variant = msg.get("j", null)
-			if typeof(raw) == TYPE_DICTIONARY:
-				read_joints(raw)
-		tracked = declared and has_minimum_joints()
-		interpolate = was_tracked and tracked and same_body and old_ts >= 0 and ts - old_ts <= INTERPOLATION_MAX_GAP_MS
-		body_ms = now
+		ingest_frame(ts, msg.get("j", null), bool(msg.get("tracked", false)), now, same_body)
 		if not tracked or (silhouette_ts >= 0 and last_ts > silhouette_ts):
 			clear_silhouette()
 
@@ -405,7 +397,7 @@ class SharedReceiver extends RefCounted:
 			if track == null:
 				track = BodyTrack.new(bid)
 				mb_tracks[bid] = track
-			track.ingest(ts, entry[1], bool(entry[2]), now)
+			track.ingest_frame(ts, entry[1], bool(entry[2]), now)
 			seen[bid] = true
 			order.append(bid)
 		# A body missing from a complete frame has gone. Its history goes too,
@@ -492,7 +484,7 @@ class SharedReceiver extends RefCounted:
 			return
 		var width := as_int(msg.get("w", 0), 0)
 		var height := as_int(msg.get("h", 0), 0)
-		if not ((width == 64 and height == 53) or (width == 48 and height == 40) or (width == 32 and height == 27)):
+		if not ("%dx%d" % [width, height] in SILHOUETTE_SIZES):
 			silhouette_last_reject = "wrong mask dimensions"
 			return
 		var byte_count := (width * height) / 8
@@ -552,49 +544,10 @@ class SharedReceiver extends RefCounted:
 			"sensor_timestamp_ms": silhouette_ts,
 		}
 
-	func read_joints(raw: Dictionary) -> void:
-		for key: Variant in raw:
-			var id := GenericJoint.id_from_wire(str(key))
-			if id < 0:
-				continue
-			var value: Variant = raw[key]
-			if typeof(value) != TYPE_ARRAY:
-				continue
-			var triple: Array = value
-			if triple.size() < 3:
-				continue
-			if not (is_number(triple[0]) and is_number(triple[1]) and is_number(triple[2])):
-				continue
-			var state := 0
-			if triple.size() >= 4 and is_number(triple[3]):
-				state = clampi(int(triple[3]), 0, 2)
-			if state == GenericJoint.Tracking.NOT_TRACKED:
-				continue
-			var position := Vector3(float(triple[0]), float(triple[1]), float(triple[2]))
-			if state == GenericJoint.Tracking.INFERRED:
-				var prior := previous_joints.get(id, null) as JointData
-				if prior != null and prior.is_usable():
-					position = prior.position.lerp(position, INFERRED_WEIGHT)
-			joints[id] = JointData.create(
-				position, state
-			)
-
 	func on_bye(msg: Dictionary) -> void:
 		var dev := str(msg.get("dev", ""))
 		if dev.is_empty() or StringName(dev) == active_dev:
 			reset_source()
-
-	## The player counts as tracked with head, torso and at least one hand.
-	func has_minimum_joints() -> bool:
-		if not joint_usable(GenericJoint.Id.HEAD):
-			return false
-		if not joint_usable(GenericJoint.Id.TORSO):
-			return false
-		return joint_usable(GenericJoint.Id.HAND_LEFT) or joint_usable(GenericJoint.Id.HAND_RIGHT)
-
-	func joint_usable(id: int) -> bool:
-		var j := joints.get(id, null) as JointData
-		return j != null and j.is_usable()
 
 	func check_liveness() -> void:
 		if String(active_dev).is_empty():
@@ -607,49 +560,14 @@ class SharedReceiver extends RefCounted:
 	func reset_source() -> void:
 		active_dev = &""
 		hello = {}
-		last_ts = -1
-		tracked = false
+		forget()
 		body_id = 0
-		joints.clear()
-		previous_joints.clear()
-		interpolation_from.clear()
-		interpolate = false
 		clear_silhouette()
 		clear_multi()
 		last_packet_ms = -1
 
 	func is_live(dev: StringName) -> bool:
 		return bound and active_dev == dev and not String(dev).is_empty()
-
-	func fill_state(state: PlayerInputState, now_ms: int = -1) -> void:
-		state.player_tracked = tracked
-		state.body_id = body_id
-		state.timestamp_ms = last_ts if last_ts >= 0 else body_ms
-		if now_ms < 0:
-			now_ms = Time.get_ticks_msec()
-		for id: Variant in joints:
-			var j := joints[id] as JointData
-			if j != null:
-				var rendered := j.duplicate_joint()
-				rendered.position = rendered_joint_position(id, now_ms)
-				state.joints[id] = rendered
-
-	func rendered_joint_position(id: int, now_ms: int) -> Vector3:
-		var current := joints.get(id, null) as JointData
-		if current == null:
-			return Vector3.ZERO
-		if not interpolate or current.tracking != GenericJoint.Tracking.TRACKED or not interpolation_from.has(id):
-			return current.position
-		var alpha := clampf(float(now_ms - body_ms) / float(INTERPOLATION_MS), 0.0, 1.0)
-		return (interpolation_from[id] as Vector3).lerp(current.position, alpha)
-
-	static func is_number(v: Variant) -> bool:
-		var t := typeof(v)
-		return t == TYPE_FLOAT or t == TYPE_INT
-
-	static func as_int(v: Variant, fallback: int) -> int:
-		return int(v) if is_number(v) else fallback
-
 
 static var _shared: SharedReceiver = null
 

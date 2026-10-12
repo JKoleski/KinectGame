@@ -1,4 +1,4 @@
-## Owns the player's profile and the one place metres become a 0..1 cursor.
+## Owns the player's profile, calibration, and the metres-to-cursor mapping.
 ##
 ## Normalization is body relative, never sensor absolute. The limits come from
 ## the player's own demonstrated range, which is why a 10 cm reach and an 80 cm
@@ -29,14 +29,10 @@ const CALIBRATION_ABSENT_MS: int = 3000
 ## height would otherwise trade the step frame by frame.
 const CALIBRATION_SWITCH_METRES: float = 0.025
 
-## Smallest demonstrated range we will accept, in metres. A player who barely
-## moved during calibration would otherwise end up with a cursor that crosses
-## the screen on a twitch.
-const MINIMUM_SPAN: float = 0.06
+## Smallest demonstrated range accepted, in metres. The profile owns the value.
+const MINIMUM_SPAN: float = AccessibilityProfile.MINIMUM_SPAN
 
 var _profile: AccessibilityProfile = AccessibilityProfile.new()
-var _last_offset: Vector3 = Vector3.ZERO
-var _last_normalized: Vector2 = Vector2(0.5, 0.5)
 ## Per hand (&"left", &"right"): last TRACKED offset from the shoulder centre,
 ## when it was seen, and whether it is TRACKED in the latest state.
 var _hand_offsets: Dictionary = {}
@@ -48,9 +44,6 @@ var _sample_hand: Dictionary = {}
 
 var _calibrating_axis: int = -1
 var _captured: Dictionary = {}
-## True once the player edits smoothing themselves, after which a device default
-## must not quietly overwrite their choice.
-var _smoothing_is_player_choice: bool = false
 
 
 func get_profile() -> AccessibilityProfile:
@@ -65,32 +58,10 @@ func set_profile(profile: AccessibilityProfile) -> void:
 	profile_changed.emit(_profile)
 
 
-## Metres to a 0..1 cursor, measured from the player's own shoulder centre.
-## [param hand_id] picks the joint; -1 means the right hand while it is usable,
-## else the left. Also records both hands for calibration, so InputManager
-## calls this once per frame.
-func normalize_hand(state: PlayerInputState, hand_id: int = -1) -> Vector2:
-	_observe(state)
-	if state == null or not state.player_tracked:
-		return _last_normalized
-	var hand: JointData = null
-	if GenericJoint.is_hand(hand_id):
-		hand = state.get_joint(hand_id)
-	else:
-		hand = state.best_hand(GenericJoint.Id.HAND_RIGHT, true)
-	if hand == null or not hand.is_usable():
-		return _last_normalized
-
-	var rel := hand.position - state.shoulder_center()
-	_last_offset = rel
-	var nx := inverse_lerp(_profile.left_limit, _profile.right_limit, rel.x)
-	var ny := inverse_lerp(_profile.down_limit, _profile.up_limit, rel.y)
-	_last_normalized = Vector2(clampf(nx, 0.0, 1.0), clampf(ny, 0.0, 1.0))
-	return _last_normalized
-
-
-## Remember where each hand is, TRACKED samples only.
-func _observe(state: PlayerInputState) -> void:
+## Remember where each hand is, TRACKED samples only. InputManager calls this
+## once per frame with the state that drives the cursors; calibration and the
+## debug overlay read the result.
+func observe_hands(state: PlayerInputState) -> void:
 	var now := Time.get_ticks_msec()
 	for entry in [[&"left", GenericJoint.Id.HAND_LEFT], [&"right", GenericJoint.Id.HAND_RIGHT]]:
 		var key: StringName = entry[0]
@@ -104,19 +75,11 @@ func _observe(state: PlayerInputState) -> void:
 			_hand_seen_ms[key] = now
 
 
-## Map one named hand through the calibrated range. InputManager builds each
-## hand's cursor from this; an absent joint returns (-1, -1).
+## Map one joint through the calibrated range, measured from the player's own
+## shoulder centre. InputManager builds each hand's cursor from this; an absent
+## joint returns (-1, -1).
 func normalize_joint(state: PlayerInputState, id: int) -> Vector2:
-	if state == null or not state.player_tracked:
-		return Vector2(-1.0, -1.0)
-	var hand := state.get_joint(id)
-	if hand == null or not hand.is_usable():
-		return Vector2(-1.0, -1.0)
-	var rel := hand.position - state.shoulder_center()
-	return Vector2(
-		clampf(inverse_lerp(_profile.left_limit, _profile.right_limit, rel.x), 0.0, 1.0),
-		clampf(inverse_lerp(_profile.down_limit, _profile.up_limit, rel.y), 0.0, 1.0)
-	)
+	return _profile.normalize_joint(state, id)
 
 
 func get_dwell_duration() -> float:
@@ -292,13 +255,6 @@ func cancel_calibration() -> void:
 	_captured.clear()
 
 
-## The primary hand right now, in metres relative to the shoulder centre. The
-## debug overlay reads this; calibration reads calibration_sample() instead. It is metres, not a joint, so
-## nothing above this layer has to know what a joint is.
-func get_calibration_offset() -> Vector3:
-	return _last_offset
-
-
 ## What has been captured so far this calibration run, for the UI to show
 ## progress. Keys are "0:-1" style axis and edge pairs.
 func get_captured_extremes() -> Dictionary:
@@ -315,7 +271,7 @@ func apply_device_defaults(info: Dictionary) -> void:
 		return
 	var changed := false
 
-	if not _smoothing_is_player_choice and info.has("smoothing_default"):
+	if not _profile.smoothing_chosen and info.has("smoothing_default"):
 		var smoothing: Variant = info["smoothing_default"]
 		if typeof(smoothing) == TYPE_FLOAT or typeof(smoothing) == TYPE_INT:
 			var value := clampf(float(smoothing), 0.0, 0.9)
@@ -334,9 +290,10 @@ func apply_device_defaults(info: Dictionary) -> void:
 
 
 ## Mark smoothing as something the player chose, so device defaults stop
-## touching it.
+## touching it. The mark lives on the profile and is saved with it, so it
+## survives a restart.
 func set_player_smoothing(value: float) -> void:
-	_smoothing_is_player_choice = true
+	_profile.smoothing_chosen = true
 	_profile.input_smoothing = clampf(value, 0.0, 0.9)
 	profile_changed.emit(_profile)
 

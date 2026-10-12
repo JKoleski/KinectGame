@@ -112,9 +112,9 @@ func _run() -> void:
 	_check(game.phase_times == frozen, "times stop on the done screen")
 
 	# --- Restart --------------------------------------------------------------
-	_input.dwell_completed.emit(&"some_other_target")
+	_input.hand_dwell_completed.emit(&"right", &"some_other_target")
 	_check(game.phase == DONE, "another scene's dwell does not restart")
-	_input.dwell_completed.emit(&"four_corners_restart")
+	_input.hand_dwell_completed.emit(&"right", &"four_corners_restart")
 	_check(game.phase == LEFT, "dwell on Restart starts over")
 	_check(game.phase_times[0] == 0.0 and game.phase_times[1] == 0.0 and not game.corners_done.has(true), "restart clears progress")
 	_check(not game.get_node("DonePanel").visible, "done panel hides on restart")
@@ -159,7 +159,7 @@ func _run() -> void:
 
 	game.queue_free()
 	await process_frame
-	_check(_input.get_cursor_owner() == &"", "leaving the scene releases the cursor")
+	_check(_input.get_target_hand(&"four_corners_restart") == &"", "leaving the scene releases the restart button")
 	_finish()
 
 

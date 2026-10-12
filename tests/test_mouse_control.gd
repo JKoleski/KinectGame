@@ -280,8 +280,11 @@ func _test_raised_left_arm_gets_no_cursor() -> void:
 	_step(null, 10)
 	_expect(not _im.call("is_hand_tracked", &"left"), "single player: left is not tracked")
 	_expect(not _im.call("is_hand_visible", &"left"), "single player: no left cursor")
-	var hands: Dictionary = _im.call("get_normalized_hands")
-	_expect(hands.keys() == [&"right"], "only the right hand is reported (%s)" % [hands.keys()])
+	var hands: Array = []
+	for hand: StringName in _im.call("get_hand_ids"):
+		if _im.call("is_hand_tracked", hand):
+			hands.append(hand)
+	_expect(hands == [&"right"], "only the right hand is reported (%s)" % [hands])
 	_im.call("set_multiplayer_enabled", true)
 	_im.call("set_accepting_joins", true)
 	_step(null, 30)

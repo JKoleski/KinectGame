@@ -321,7 +321,6 @@ func _test_profile_fallback_and_normalize() -> void:
 	_begin("per-slot profile with shared fallback")
 	var r := PlayerRoster.new(2)
 	var shared := AccessibilityProfile.new()
-	r.shared_profile = shared
 	_seat(r, [_body(1, 0.0), _body(2, 1.0)], 0)
 	var s0 := r.get_slot(0)
 	var s1 := r.get_slot(1)
@@ -332,14 +331,14 @@ func _test_profile_fallback_and_normalize() -> void:
 	s1.profile = own
 	_expect(s1.resolve_profile(shared) == own, "own profile wins")
 	# Right hand is +0.25 m right of the shoulder centre, 0.35 m below it.
-	var a := r.normalize_joint(0, GenericJoint.Id.HAND_RIGHT)
-	var b := r.normalize_joint(1, GenericJoint.Id.HAND_RIGHT)
+	var a := s0.normalize_joint(GenericJoint.Id.HAND_RIGHT, shared)
+	var b := s1.normalize_joint(GenericJoint.Id.HAND_RIGHT, shared)
 	_expect(absf(a.x - inverse_lerp(-0.35, 0.35, 0.25)) < 0.001, "slot 0 uses the shared reach (got %.3f)" % a.x)
 	_expect(is_equal_approx(b.x, 1.0), "slot 1 uses its own shorter reach and clamps")
-	_expect(r.normalize_joint(0, GenericJoint.Id.ELBOW_LEFT) == Vector2(-1, -1), "a missing joint gives (-1, -1)")
+	_expect(s0.normalize_joint(GenericJoint.Id.ELBOW_LEFT, shared) == Vector2(-1, -1), "a missing joint gives (-1, -1)")
 	r.update([_body(2, 1.0)], 100)
-	_expect(r.normalize_joint(0, GenericJoint.Id.HAND_RIGHT) == Vector2(-1, -1), "a lost slot gives (-1, -1)")
-	_expect(r.normalize_joint(5, GenericJoint.Id.HAND_RIGHT) == Vector2(-1, -1), "an out-of-range slot gives (-1, -1)")
+	_expect(r.get_slot(0).normalize_joint(GenericJoint.Id.HAND_RIGHT, shared) == Vector2(-1, -1), "a lost slot gives (-1, -1)")
+	_expect(r.get_slot(5) == null, "an out-of-range slot does not exist")
 
 
 func _test_per_slot_filters() -> void:

@@ -49,6 +49,7 @@ func _process(_delta: float) -> bool:
 	_test_swipe_scales_with_calibrated_range()
 	_test_bridge_survives_malformed_input()
 	_test_bridge_arbitration_and_shared_socket()
+	_test_bridge_unknown_device_drives_nothing()
 	_test_bridge_drops_out_of_order_packets()
 	_test_bridge_interpolation_and_tracking_confidence()
 	_test_bridge_silhouette_lifecycle()
@@ -57,6 +58,7 @@ func _process(_delta: float) -> bool:
 	_test_save_manager_recovers_from_corrupt_file()
 	_test_save_manager_recovers_from_wrong_types()
 	_test_save_manager_keeps_look_settings()
+	_test_chosen_smoothing_survives_a_restart()
 	_test_calibration_capture_and_minimum_span()
 	_test_calibration_reads_the_named_hand()
 	_test_cursor_hand_tracking()
@@ -373,6 +375,30 @@ func _test_bridge_arbitration_and_shared_socket() -> void:
 	v2.shutdown()
 
 
+## SimBridge --dev sim is documented to match no adapter: it exists to test
+## the protocol's tolerance of an unknown device. The game must hear it and
+## stay on the mouse, without an error.
+func _test_bridge_unknown_device_drives_nothing() -> void:
+	_begin("a bridge announcing an unknown device drives nothing")
+	var v1 := KinectV1Adapter.new()
+	var v2 := KinectV2Adapter.new()
+	v1.initialize()
+	v2.initialize()
+	var before := int(KinectBridgeAdapter.get_receiver_stats()["packets"])
+	KinectBridgeAdapter.debug_ingest(_hello("sim").to_utf8_buffer())
+	KinectBridgeAdapter.debug_ingest(_body_at_time(1, 0.33).to_utf8_buffer())
+	_expect(int(KinectBridgeAdapter.get_receiver_stats()["packets"]) == before + 2,
+		"both datagrams were read")
+	_expect(not v1.is_available() and not v2.is_available(), "neither Kinect adapter claims it")
+	_expect(not v2.get_player_state().player_tracked, "its body reaches no player state")
+	var im := root.get_node(^"InputManager")
+	im.call("_select_adapter")
+	_expect(im.get_active_source() == InputAdapter.SOURCE_MOUSE, "input stays on the mouse")
+	KinectBridgeAdapter.debug_ingest("{\"t\":\"bye\",\"dev\":\"sim\"}".to_utf8_buffer())
+	v1.shutdown()
+	v2.shutdown()
+
+
 func _test_bridge_drops_out_of_order_packets() -> void:
 	_begin("out of order datagrams are dropped by timestamp")
 
@@ -591,7 +617,7 @@ func _test_save_manager_recovers_from_corrupt_file() -> void:
 	_expect(profile.horizontal_span() >= 0.06, "horizontal span %.3f m is usable" % profile.horizontal_span())
 	_expect(profile.vertical_span() >= 0.06, "vertical span %.3f m is usable" % profile.vertical_span())
 	_expect(profile.dwell_duration > 0.0, "dwell duration %.2fs is positive" % profile.dwell_duration)
-	_expect(GenericJoint.is_hand(profile.preferred_hand), "preferred hand is a hand")
+	_expect(not profile.smoothing_chosen, "smoothing is not marked as the player's choice")
 	_expect(not _has_profile(), "and the corrupt file does not count as a saved profile")
 
 
@@ -616,7 +642,7 @@ func _test_save_manager_recovers_from_wrong_types() -> void:
 	_expect(profile.horizontal_span() >= 0.06, "horizontal span %.3f m is usable" % profile.horizontal_span())
 	_expect(profile.vertical_span() >= 0.06, "a zero vertical span was widened to %.3f m" % profile.vertical_span())
 	_expect(profile.dwell_duration >= 0.3, "a zero dwell was raised to %.2fs" % profile.dwell_duration)
-	_expect(GenericJoint.is_hand(profile.preferred_hand), "an impossible hand was corrected")
+	_expect(profile.get("preferred_hand") == null, "the retired preferred_hand key is ignored")
 	_expect(profile.seated_mode == true, "a string in a bool field fell back to the default")
 
 
@@ -650,6 +676,25 @@ func _test_save_manager_keeps_look_settings() -> void:
 	loaded = _load_profile()
 	_expect(loaded != null and loaded.trail_style == 0, "an out of range trail falls back to the default")
 	_expect(loaded != null and loaded.background_style == 0, "a string background falls back to the default")
+
+
+## The player's own smoothing choice is saved with the profile. Before it was,
+## a restart forgot that the value was chosen, and the next Kinect connect put
+## the device default over it.
+func _test_chosen_smoothing_survives_a_restart() -> void:
+	_begin("a chosen smoothing survives a restart and a device default")
+	var previous_session: Node = load("res://autoload/accessibility_manager.gd").new()
+	previous_session.set_player_smoothing(0.6)
+	_save.save_profile(previous_session.get_profile())
+	previous_session.free()
+	# What boot.gd does on the next start.
+	_set_profile(_load_profile())
+	_access.apply_device_defaults({"smoothing_default": 0.2})
+	_expect_near(_access.get_profile().input_smoothing, 0.6, "the device default leaves the choice alone")
+	_set_profile(AccessibilityProfile.new())
+	_access.apply_device_defaults({"smoothing_default": 0.2})
+	_expect_near(_access.get_profile().input_smoothing, 0.2, "an unchosen smoothing takes the device default")
+	_set_profile(AccessibilityProfile.new())
 
 
 # --- Calibration -------------------------------------------------------------
@@ -744,7 +789,7 @@ func _test_cursor_hand_tracking() -> void:
 	_expect(im.is_hand_tracked(&"right"), "a tracked right hand is tracked")
 	_expect(not im.is_hand_tracked(&"left"), "a missing left hand is not")
 	_expect(im.is_any_hand_tracked(), "one hand is enough to count as found")
-	_expect(im.is_cursor_hand_tracked(), "the primary (right) hand drives the legacy cursor")
+	_expect(im.get("_primary") == &"right", "the primary hand, which feeds the swipe detector, is the right")
 	state.get_joint(GenericJoint.Id.HAND_RIGHT).tracking = GenericJoint.Tracking.INFERRED
 	_expect(im.is_player_tracked(), "the body still counts as tracked")
 	_expect(not im.is_hand_pointing(&"right"), "an inferred hand cannot hold")
@@ -753,9 +798,9 @@ func _test_cursor_hand_tracking() -> void:
 		JointData.create(state.shoulder_center() + Vector3(-0.2, 0.0, -0.3), GenericJoint.Tracking.TRACKED))
 	_drive(im, state, 1, 0.05)
 	_expect(im.is_hand_pointing(&"left"), "the left hand points on its own")
-	_expect(im.get_primary_hand() == &"right", "the primary does not jump on one frame")
+	_expect(im.get("_primary") == &"right", "the primary does not jump on one frame")
 	_drive(im, state, 10, 0.05)
-	_expect(im.get_primary_hand() == &"left",
+	_expect(im.get("_primary") == &"left",
 		"the primary moves to the left hand after the right is lost for 0.4 s")
 	im.set("_tracked", false)
 	_expect(not im.is_any_hand_tracked(), "no player means no hand")
@@ -776,8 +821,6 @@ func _test_flicker_on_one_hand_leaves_the_other_alone() -> void:
 	var right_start: Vector2 = im.get_hand_cursor(&"right")
 	_expect(left_start.x < 0.5 and right_start.x > 0.5, "left cursor on the left, right on the right")
 	var changes: Array = []
-	var on_change := func(hand: StringName) -> void: changes.append(hand)
-	im.primary_hand_changed.connect(on_change)
 	var right_joint := state.get_joint(GenericJoint.Id.HAND_RIGHT)
 	var right_home := right_joint.position
 	var frozen_ok := true
@@ -797,11 +840,12 @@ func _test_flicker_on_one_hand_leaves_the_other_alone() -> void:
 			frozen_ok = false
 		if im.get_hand_cursor(&"left").distance_to(left_start) > 0.0001:
 			left_steady = false
-	im.primary_hand_changed.disconnect(on_change)
+		if im.get("_primary") != &"right":
+			changes.append(im.get("_primary"))
 	_expect(frozen_ok, "inferred frames freeze the right cursor")
 	_expect(left_steady, "the left cursor never moves")
 	_expect(im.get_hand_cursor(&"right").x > 0.5, "the right cursor stays on the right")
-	_expect(changes.is_empty() and im.get_primary_hand() == &"right",
+	_expect(changes.is_empty() and im.get("_primary") == &"right",
 		"the primary hand never switches")
 	_expect(im.is_hand_visible(&"right"), "the flickering hand stays visible")
 	_restore_input_manager(im, saved)
@@ -853,22 +897,17 @@ func _test_losing_the_player_cancels_a_hold() -> void:
 	var state := _body(Vector3(0.2, 0.0, -0.3))
 	_drive(im, state, 1, 0.05)
 	im.set_hand_owner(&"right", &"test_tile")
-	var dwell = im.get("_hands")[&"right"].dwell
+	var dwell = im.get("_holds").get_pointer(&"right").dwell
 	dwell.feed(true, Vector2(0.5, 0.5), 0.2)
 	_expect(dwell.is_active(), "the hold is running")
-	var cancelled: Array = []
 	var hand_cancelled: Array = []
-	var on_cancel := func(id: StringName) -> void: cancelled.append(id)
 	var on_hand_cancel := func(hand: StringName, id: StringName) -> void:
 		hand_cancelled.append([hand, id])
-	im.dwell_cancelled.connect(on_cancel)
 	im.hand_dwell_cancelled.connect(on_hand_cancel)
 	state.player_tracked = false
 	im.call("_update_tracking")
-	im.dwell_cancelled.disconnect(on_cancel)
 	im.hand_dwell_cancelled.disconnect(on_hand_cancel)
-	_expect(cancelled == [&"test_tile"], "the owner hears dwell_cancelled once")
-	_expect(hand_cancelled == [[&"right", &"test_tile"]], "and hand_dwell_cancelled names the hand")
+	_expect(hand_cancelled == [[&"right", &"test_tile"]], "the owner hears hand_dwell_cancelled once, naming the hand")
 	_expect(not dwell.is_active(), "the hold is cleared")
 	_restore_input_manager(im, saved)
 
@@ -956,8 +995,14 @@ func _set_profile(profile: AccessibilityProfile) -> void:
 	_access.set_profile(profile)
 
 
+## Records both hands for calibration, as InputManager does every frame, and
+## returns the right hand's 0..1 point, or the left's when the right is absent.
 func _normalize(state: PlayerInputState) -> Vector2:
-	return _access.normalize_hand(state)
+	_access.observe_hands(state)
+	var point: Vector2 = _access.normalize_joint(state, GenericJoint.Id.HAND_RIGHT)
+	if point.x >= 0.0:
+		return point
+	return _access.normalize_joint(state, GenericJoint.Id.HAND_LEFT)
 
 
 func _swipe_threshold() -> float:

@@ -215,7 +215,7 @@ func _observe(left: Vector3, right: Vector3, left_tracked: bool, right_tracked: 
 			JointData.create(centre + left, tracked if left_tracked else inferred))
 	state.set_joint(GenericJoint.Id.HAND_RIGHT,
 		JointData.create(centre + right, tracked if right_tracked else inferred))
-	_access.normalize_hand(state)
+	_access.observe_hands(state)
 
 
 ## Shows AccessibilityManager a body with both hands at these shoulder-relative
@@ -230,7 +230,7 @@ func _see(left: Vector3, right: Vector3, left_inferred := false) -> PlayerInputS
 	state.set_joint(GenericJoint.Id.HAND_LEFT, JointData.create(centre + left,
 		GenericJoint.Tracking.INFERRED if left_inferred else tracked))
 	state.set_joint(GenericJoint.Id.HAND_RIGHT, JointData.create(centre + right, tracked))
-	_access.normalize_hand(state)
+	_access.observe_hands(state)
 	return state
 
 

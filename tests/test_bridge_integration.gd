@@ -125,7 +125,9 @@ func _evaluate_state(state: PlayerInputState) -> void:
 	var centre: Vector3 = state.shoulder_center()
 	_check(centre.length() > 0.0, "a shoulder centre could be derived")
 
-	var hand: JointData = state.best_hand(GenericJoint.Id.HAND_RIGHT, true)
+	var hand: JointData = state.get_joint(GenericJoint.Id.HAND_RIGHT)
+	if hand == null or not hand.is_usable():
+		hand = state.get_joint(GenericJoint.Id.HAND_LEFT)
 	_check(hand != null and hand.is_usable(), "a usable hand was selected")
 
 	# The whole point of the abstraction: a normalized cursor comes out the far
@@ -135,7 +137,10 @@ func _evaluate_state(state: PlayerInputState) -> void:
 	var access: Node = root.get_node_or_null("/root/AccessibilityManager")
 	_check(access != null, "AccessibilityManager is reachable")
 	if access != null:
-		var normalized: Vector2 = access.normalize_hand(state)
+		access.observe_hands(state)
+		var normalized: Vector2 = access.normalize_joint(state, GenericJoint.Id.HAND_RIGHT)
+		if normalized.x < 0.0:
+			normalized = access.normalize_joint(state, GenericJoint.Id.HAND_LEFT)
 		_check(normalized.x >= 0.0 and normalized.x <= 1.0
 				and normalized.y >= 0.0 and normalized.y <= 1.0,
 			"normalized cursor %s is inside 0..1" % normalized)

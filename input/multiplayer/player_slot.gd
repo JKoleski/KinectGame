@@ -84,22 +84,14 @@ func resolve_profile(shared: AccessibilityProfile) -> AccessibilityProfile:
 	return profile if profile != null else shared
 
 
-## Metres to a 0..1 point for one joint, relative to this player's own
-## shoulder centre and through this player's profile. Mirrors
-## AccessibilityManager.normalize_joint so both paths agree on the maths.
-## Returns (-1, -1) when the slot is not active or the joint is unusable.
+## Metres to a 0..1 point for one joint, through this player's profile (see
+## AccessibilityProfile.normalize_joint). Returns (-1, -1) when the slot is not
+## active or the joint is unusable.
 func normalize_joint(id: int, shared: AccessibilityProfile) -> Vector2:
 	var p := resolve_profile(shared)
-	if p == null or status != Status.ACTIVE or state == null or not state.player_tracked:
+	if p == null or status != Status.ACTIVE:
 		return Vector2(-1.0, -1.0)
-	var joint := state.get_joint(id)
-	if joint == null or not joint.is_usable():
-		return Vector2(-1.0, -1.0)
-	var rel := joint.position - state.shoulder_center()
-	return Vector2(
-		clampf(inverse_lerp(p.left_limit, p.right_limit, rel.x), 0.0, 1.0),
-		clampf(inverse_lerp(p.down_limit, p.up_limit, rel.y), 0.0, 1.0)
-	)
+	return p.normalize_joint(state, id)
 
 
 ## Runs a normalized point through this player's own filter for [param id].
@@ -117,10 +109,6 @@ func filter_point(id: int, raw: Vector2, delta: float, strength: float,
 func reset_filters() -> void:
 	for id: Variant in _filters:
 		_filters[id].reset()
-
-
-func has_filter(id: int) -> bool:
-	return _filters.has(id)
 
 
 ## Roster only. A new player takes the slot.

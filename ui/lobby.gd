@@ -30,7 +30,7 @@ const CHECK_ICON := preload("res://assets/ui/theme/icons/gi_checkmark.png")
 
 ## The source id of the always-available mouse adapter. It tracks one body,
 ## so the lobby has one seat and says how the mouse raises a hand.
-const MOUSE_SOURCE: StringName = &"mouse_keyboard"
+const MOUSE_SOURCE: StringName = InputAdapter.SOURCE_MOUSE
 ## Bridge supervisor states in which the sensor is (re)starting. Turning
 ## multiplayer on restarts a bridge the game launched, and for a moment the
 ## mouse stands in for it.
@@ -462,8 +462,8 @@ func _sensor_starting() -> bool:
 	if String(InputManager.get_active_source()).is_empty():
 		return true
 	var supervisor := InputManager.get_bridge_supervisor()
-	if is_instance_valid(supervisor) and supervisor.has_method(&"get_state"):
-		return SENSOR_STARTING_STATES.has(StringName(str(supervisor.call(&"get_state"))))
+	if is_instance_valid(supervisor):
+		return SENSOR_STARTING_STATES.has(supervisor.get_state())
 	return false
 
 

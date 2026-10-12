@@ -507,10 +507,11 @@ func _test_silhouette_must_match_the_lead() -> void:
 	var saved_active: Variant = _im.get("_active")
 	var saved_state: Variant = _im.get("_state")
 	var saved_tracked: Variant = _im.get("_tracked")
-	var saved_control: Variant = _im.get("_control")
+	var handoff: Object = _im.get("_handoff")
+	var saved_control: StringName = handoff.get("state")
 	_im.set("_active", adapter)
 	# Kinect hands have control; a mouse override never shows a silhouette.
-	_im.set("_control", &"kinect")
+	handoff.set("state", &"kinect")
 	_im.set("_tracked", true)
 	_im.set("_state", _body(7, 0.0))
 	_expect(not (_im.call("get_player_silhouette") as Dictionary).is_empty(), "the mask of the body being read is returned")
@@ -519,7 +520,7 @@ func _test_silhouette_must_match_the_lead() -> void:
 	_im.set("_active", saved_active)
 	_im.set("_state", saved_state)
 	_im.set("_tracked", saved_tracked)
-	_im.set("_control", saved_control)
+	handoff.set("state", saved_control)
 
 
 ## Review finding: a seat pointer's completion can close the lobby, which
