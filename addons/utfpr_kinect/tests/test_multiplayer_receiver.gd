@@ -1,7 +1,7 @@
 ## Headless checks for the multi-body receive path and its wiring into
 ## UTFKctInputManager's roster.
 ##
-##     godot --headless --path . -s tests/test_multiplayer_receiver.gd
+##     godot --headless --path . -s res://addons/utfpr_kinect/tests/test_multiplayer_receiver.gd
 ##
 ## Feeds synthetic "mbody" datagrams (addons/utfpr_kinect/docs/MULTIPLAYER.md) through ingest(),
 ## with no bridge process and no socket traffic. Exits 0 when everything

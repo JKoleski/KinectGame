@@ -112,7 +112,8 @@ bridge process -> input adapter -> UTFKctInputManager -> UTFKctAccessibilityMana
 
 ## Tests
 
-Each suite is a headless `SceneTree` script and exits 0 on success:
+Each suite is a headless `SceneTree` script and exits 0 on success. The
+game's own suites live in `tests/`:
 
 ```bash
 godot --headless --path . --script tests/test_energy_slice.gd
@@ -121,18 +122,29 @@ godot --headless --path . --script tests/test_ui.gd
 godot --headless --path . --script tests/test_audio.gd
 godot --headless --path . --script tests/test_localization.gd
 godot --headless --path . --script tests/test_input.gd
-godot --headless --path . --script tests/test_hand_motion_filter.gd
-godot --headless --path . --script tests/test_four_corners.gd
-godot --headless --path . --script tests/test_bridge_supervisor.gd
-godot --headless --path . --script tests/test_multiplayer.gd
-godot --headless --path . --script tests/test_multiplayer_receiver.gd
-godot --headless --path . --script tests/test_player_cursors.gd
 godot --headless --path . --script tests/test_lobby.gd
+godot --headless --path . --script tests/test_module_boundary.gd
 ```
 
-`tests/test_bridge_integration.gd` needs SimBridge running first.
-`tests/smoke_bridge_supervisor.gd` launches a Release build of SimBridge and
-runs on Windows only; its header gives the command line.
+The module's suites live in `addons/utfpr_kinect/tests/` and run from this
+project too:
+
+```bash
+godot --headless --path . --script res://addons/utfpr_kinect/tests/test_module_screens.gd
+godot --headless --path . --script res://addons/utfpr_kinect/tests/test_hand_motion_filter.gd
+godot --headless --path . --script res://addons/utfpr_kinect/tests/test_four_corners.gd
+godot --headless --path . --script res://addons/utfpr_kinect/tests/test_bridge_supervisor.gd
+godot --headless --path . --script res://addons/utfpr_kinect/tests/test_mouse_control.gd
+godot --headless --path . --script res://addons/utfpr_kinect/tests/test_multiplayer.gd
+godot --headless --path . --script res://addons/utfpr_kinect/tests/test_multiplayer_receiver.gd
+godot --headless --path . --script res://addons/utfpr_kinect/tests/test_player_cursors.gd
+```
+
+`addons/utfpr_kinect/tests/run_tests.ps1` runs the same suites in a bare
+host project with no game, which is how the module repository tests itself.
+`test_bridge_integration.gd` there needs SimBridge running first.
+`smoke_bridge_supervisor.gd` launches SimBridge and runs on Windows only; its
+header gives the command line.
 
 ## Calibration
 

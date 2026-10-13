@@ -2,7 +2,7 @@
 ## started: a fake backend stands in for the operating system and a fake probe
 ## stands in for the UDP receiver, and the test drives the clock by hand.
 ##
-##     godot --headless --path . --script tests/test_bridge_supervisor.gd
+##     godot --headless --path . --script res://addons/utfpr_kinect/tests/test_bridge_supervisor.gd
 ##
 ## Exits 0 when everything passes, 1 otherwise.
 extends SceneTree

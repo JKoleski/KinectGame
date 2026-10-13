@@ -4,11 +4,11 @@
 ## Every other test fakes one side of this seam. This one does not: start a real
 ## SimBridge first, then run
 ##
-##     godot --headless --path . --script tests/test_bridge_integration.gd
+##     godot --headless --path . --script res://addons/utfpr_kinect/tests/test_bridge_integration.gd
 ##
 ## Pass the generation the bridge is announcing, default kinect_v1:
 ##
-##     godot --headless --path . --script tests/test_bridge_integration.gd -- kinect_v2
+##     godot --headless --path . --script res://addons/utfpr_kinect/tests/test_bridge_integration.gd -- kinect_v2
 ##
 ## Exits 0 on success, 1 on failure, 2 when no bridge was heard at all.
 extends SceneTree

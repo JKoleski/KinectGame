@@ -151,7 +151,7 @@ crossing, occlusion with a new id, two simultaneous losses, grace and leave,
 rejoin, a far newcomer, the player cap, resizing, profile fallback and filter
 isolation. Run it with:
 
-    Godot --headless --path . -s tests/test_multiplayer.gd
+    Godot --headless --path . -s res://addons/utfpr_kinect/tests/test_multiplayer.gd
 
 ## What the bridges send today
 

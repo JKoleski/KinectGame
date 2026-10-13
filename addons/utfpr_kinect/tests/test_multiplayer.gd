@@ -1,6 +1,6 @@
 ## Headless checks for the standalone multiplayer roster.
 ##
-##     godot --headless --path . -s tests/test_multiplayer.gd
+##     godot --headless --path . -s res://addons/utfpr_kinect/tests/test_multiplayer.gd
 ##
 ## Exits 0 when everything passes, 1 otherwise. Feeds synthetic bodies with an
 ## explicit clock, so nothing here touches the bridge or the autoloads.

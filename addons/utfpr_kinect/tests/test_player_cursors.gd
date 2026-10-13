@@ -1,13 +1,13 @@
 ## Headless checks for per-player cursors: pointer ids, the lead feed, the join
 ## gate, follow mode, shared menu tiles and the lobby session bookkeeping.
 ##
-##     godot --headless --path . -s tests/test_player_cursors.gd
+##     godot --headless --path . -s res://addons/utfpr_kinect/tests/test_player_cursors.gd
 ##
 ## Exits 0 when everything passes, 1 otherwise. Drives UTFKctInputManager through its
 ## test hooks (set_test_bodies, set_test_clock, step_roster_for_test) with
 ## synthetic bodies, so no sensor or bridge is needed.
 ##
-## Like tests/test_ui.gd, nothing that names an autoload is referenced at
+## Nothing that names an autoload is referenced at
 ## compile time; everything is loaded in the first process frame.
 ##
 ## user://bridge.cfg is never written: the supervisor's config path points at a

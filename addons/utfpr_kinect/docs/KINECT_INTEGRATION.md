@@ -896,7 +896,7 @@ then drives the mouse adapter through its `set_normalized_for_test()` hook to
 check the live `UTFKctInputManager` path.
 
 ```
-godot --headless --path . -s tests/test_four_corners.gd
+godot --headless --path . -s res://addons/utfpr_kinect/tests/test_four_corners.gd
 ```
 
 A `-s` script compiles before the autoloads exist. Reach `UTFKctInputManager` with

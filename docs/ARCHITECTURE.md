@@ -235,4 +235,4 @@ and the licence.
 - `addons/utfpr_kinect/bridge/SimBridge` must drive the game with the sensor adapters selected,
   proving the adapter switch and the protocol without hardware.
 - Every suite listed in the README's Tests section exits 0, including
-  `tests/test_lobby.gd` and `tests/test_player_cursors.gd`.
+  `tests/test_lobby.gd` and `addons/utfpr_kinect/tests/test_player_cursors.gd`.

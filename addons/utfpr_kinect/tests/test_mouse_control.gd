@@ -1,6 +1,6 @@
 ## Headless checks for the mouse join and the Kinect / mouse control hand-off.
 ##
-##     godot --headless --path . -s tests/test_mouse_control.gd
+##     godot --headless --path . -s res://addons/utfpr_kinect/tests/test_mouse_control.gd
 ##
 ## Exits 0 when everything passes, 1 otherwise. The mouse join runs on the real
 ## mouse adapter through its test hooks. The hand-off runs on synthetic bodies
@@ -9,7 +9,7 @@
 ## set_test_clock. Headless has no real mouse or OS cursor, so the cursor check
 ## reads the mode UTFKctInputManager asked for, not the OS.
 ##
-## Like tests/test_player_cursors.gd, nothing that names an autoload is
+## Like test_player_cursors.gd, nothing that names an autoload is
 ## referenced at compile time, and bridge.cfg / profile.cfg are put back
 ## byte-identical.
 extends SceneTree

@@ -522,7 +522,7 @@ func _reset_input(seats: int) -> void:
 	_im.get("_roster").call("reset", _clock)
 
 
-## One synthetic body, as tests/test_multiplayer.gd builds them.
+## One synthetic body, as addons/utfpr_kinect/tests/test_multiplayer.gd builds them.
 func _body(id: int, x: float, raised: bool) -> UTFKctPlayerInputState:
 	var s := UTFKctPlayerInputState.new()
 	s.player_tracked = true

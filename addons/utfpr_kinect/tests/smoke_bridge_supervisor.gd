@@ -1,8 +1,8 @@
 ## End-to-end smoke test for the bridge supervisor with a real SimBridge.
 ##
-## Build SimBridge first (dotnet build addons/utfpr_kinect/bridge/SimBridge -c Release), then:
+## The supervisor runs a local SimBridge build or the committed prebuilt one:
 ##
-##     godot --headless --path . --script tests/smoke_bridge_supervisor.gd -- --bridge --bridge-variant=sim
+##     godot --headless --path . --script res://addons/utfpr_kinect/tests/smoke_bridge_supervisor.gd -- --bridge --bridge-variant=sim
 ##
 ## The UTFKctInputManager autoload launches SimBridge through its supervisor. This
 ## script waits for packets, kills the bridge with taskkill as an outside

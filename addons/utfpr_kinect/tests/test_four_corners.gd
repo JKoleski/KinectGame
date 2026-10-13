@@ -1,5 +1,5 @@
 ## Headless check for the "touch the four corners" example. Run with:
-## godot --headless --path . -s tests/test_four_corners.gd
+## godot --headless --path . -s res://addons/utfpr_kinect/tests/test_four_corners.gd
 ##
 ## Drives synthetic hand positions straight into FourCorners.step(), then checks
 ## the real UTFKctInputManager path once with the mouse adapter's test hook.
