@@ -32,9 +32,23 @@ would reset saved settings.
 ## Requirements
 
 - Godot 4.7.2 or newer
-- Optional: Kinect for Xbox 360 (v1) with SDK 1.8, or Kinect for Xbox One (v2)
-  with SDK 2.0, plus the matching bridge from `addons/utfpr_kinect/bridge/`
+- Optional: Kinect for Xbox 360 (v1) with the Kinect for Windows Runtime 1.8,
+  or Kinect for Xbox One (v2) with Runtime 2.0. The addon ships prebuilt
+  bridges in `addons/utfpr_kinect/bridge/prebuilt/`, so the SDKs are only
+  needed to rebuild a bridge
 - The game runs fully on mouse and keyboard with no sensor attached
+
+The Kinect module, `addons/utfpr_kinect/`, is a git submodule with its own
+repository. Clone with submodules, or fetch them after a plain clone:
+
+```bash
+git clone --recurse-submodules <url-of-this-repository>
+git submodule update --init
+```
+
+Without the submodule the folder is empty and the project cannot load its
+autoloads. `addons/utfpr_kinect/README.md` explains the submodule url and how
+to work on the module.
 
 ## Running it
 

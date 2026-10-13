@@ -1,0 +1,12 @@
+# Godot cache, if a host project is ever opened here
+.godot/
+
+# Local bridge builds. bridge/prebuilt/ holds the committed builds.
+bridge/**/bin/
+bridge/**/obj/
+
+# Editor and OS clutter
+.vs/
+*.user
+Thumbs.db
+.DS_Store

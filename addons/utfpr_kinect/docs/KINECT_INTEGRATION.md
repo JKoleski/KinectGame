@@ -11,8 +11,11 @@ The related documents go deeper on single topics:
 - `addons/utfpr_kinect/bridge/README.md`: building and running each bridge, per-variant flags,
   and what has been verified on hardware.
 - `addons/utfpr_kinect/docs/PROTOCOL.md`: the UDP wire format between a bridge and the game.
-- `docs/ARCHITECTURE.md`: layers and the folder map.
-- `docs/CONTRACTS.md`: every public class, signal, and method.
+- `docs/ARCHITECTURE.md` and `docs/CONTRACTS.md` in the KinectGame repository:
+  layers, the folder map, and every public class, signal, and method.
+
+Where this guide says "this game", it means Energy Slice, the game in the
+KinectGame repository that uses the module.
 
 ## How the pieces fit
 
@@ -56,7 +59,9 @@ Install one SDK at a time on a machine that runs a sensor. With both runtimes
 present the sensor can bind to the wrong driver, and the SDK then reports no
 sensor while Device Manager shows it as healthy.
 
-Build the bridge for your sensor once, in Release:
+The addon ships prebuilt bridges in `addons/utfpr_kinect/bridge/prebuilt/`,
+so you only need the SDK runtime to play and the full SDK to rebuild. To build
+a bridge yourself, in Release:
 
 ```
 dotnet build addons/utfpr_kinect/bridge/KinectV2Bridge -c Release
@@ -71,14 +76,16 @@ export layout, and the list of hardware checks that are still open.
 ## Add the module to a game
 
 The module lives in `addons/utfpr_kinect/` and names nothing outside that
-folder. `tests/test_module_boundary.gd` checks this on every run: it scans every
-`.gd`, `.tscn`, and `.tres` in the addon for this game's autoloads and for
-`res://` paths outside the addon, then builds the calibration, lobby, cursor,
-and settings scenes with no host hooks set.
+folder. This game's `tests/test_module_boundary.gd` scans every `.gd`,
+`.tscn`, and `.tres` in the addon for the game's autoloads and for `res://`
+paths outside the addon. `addons/utfpr_kinect/tests/test_module_screens.gd`
+builds the calibration, lobby, cursor, and settings scenes with no host hooks
+set.
 
 ### Enable the plugin
 
-1. Copy `addons/utfpr_kinect/` into your project.
+1. Add `addons/utfpr_kinect/` to your project, as a git submodule or a copy.
+   The module README covers both.
 2. Open **Project > Project Settings > Plugins** and enable **UTFPR Kinect**.
 
 Enabling the plugin does three things and saves `project.godot`:
