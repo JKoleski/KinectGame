@@ -220,10 +220,11 @@ static func _default_variant() -> String:
 	return value if VARIANTS.has(value) else "auto"
 
 
-## Paths to try for a bridge, most likely first. Editor runs look at the dotnet
-## build output under utfpr_kinect/bridge/editor_root (relative to the project
-## folder); exported builds look in utfpr_kinect/bridge/export_subfolder beside
-## the game exe, then beside the exe itself.
+## Paths to try for a bridge, most likely first. Editor runs look under
+## utfpr_kinect/bridge/editor_root (relative to the project folder): a local
+## dotnet build (Release, then Debug) wins, then the committed build in
+## prebuilt/<Name>/. Exported builds look in utfpr_kinect/bridge/export_subfolder
+## beside the game exe, then beside the exe itself.
 static func candidate_paths(bridge_variant: String, is_editor: bool, project_dir: String, exe_dir: String) -> PackedStringArray:
 	var paths: PackedStringArray = []
 	if not BRIDGE_NAMES.has(bridge_variant):
@@ -236,6 +237,7 @@ static func candidate_paths(bridge_variant: String, is_editor: bool, project_dir
 		var root := UTFKctSettings.get_string(UTFKctSettings.BRIDGE_EDITOR_ROOT).trim_prefix("res://").trim_suffix("/")
 		for config in ["Release", "Debug"]:
 			paths.append("%s/%s/%s/bin/%s/%s/%s" % [project, root, bridge_name, config, tfm, file])
+		paths.append("%s/%s/prebuilt/%s/%s" % [project, root, bridge_name, file])
 		paths.append("%s/%s/%s/%s" % [project, root, bridge_name, file])
 	var base := exe_dir.trim_suffix("/")
 	var folder := UTFKctSettings.get_string(UTFKctSettings.BRIDGE_EXPORT_SUBFOLDER).trim_suffix("/")

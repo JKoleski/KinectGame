@@ -25,6 +25,12 @@
 
     <!-- The wire format is invariant-culture JSON; do not let a locale in. -->
     <InvariantGlobalization>true</InvariantGlobalization>
+
+    <!--
+      The prebuilt exe is framework-dependent. Major lets it run on a newer
+      .NET runtime when 7.0 is not installed.
+    -->
+    <RollForward>Major</RollForward>
   </PropertyGroup>
 
   <ItemGroup>

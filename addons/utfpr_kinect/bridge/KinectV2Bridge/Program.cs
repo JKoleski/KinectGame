@@ -64,6 +64,23 @@ namespace KinectBridge.V2
 
         private static int Main(string[] args)
         {
+            // Microsoft.Kinect.dll is not shipped with the prebuilt bridge. The
+            // Kinect runtime installs it into the GAC. Without the runtime, Run
+            // fails to compile on first call; report that instead of a stack trace.
+            try
+            {
+                return Run(args);
+            }
+            catch (System.IO.FileNotFoundException e) when (e.FileName != null && e.FileName.StartsWith("Microsoft.Kinect", StringComparison.Ordinal))
+            {
+                Console.Error.WriteLine("KinectV2Bridge: Microsoft.Kinect 2.0 is not installed. Install the Kinect for Windows Runtime 2.0 or SDK 2.0.");
+                return 1;
+            }
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static int Run(string[] args)
+        {
             string[] valueFlags = { "rate", "mask-size" };
             string[] boolFlags = { "standing", "quiet", "multi" };
 

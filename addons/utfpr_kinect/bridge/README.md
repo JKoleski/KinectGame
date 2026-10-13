@@ -30,15 +30,60 @@ that one bridge.
 
 The game looks for the executable in these places, in order:
 
-- Running from the editor or with the editor binary: the dotnet build output,
-  `addons/utfpr_kinect/bridge/<Name>/bin/Release/<framework>/<Name>.exe`, then the `Debug` folder,
-  then `addons/utfpr_kinect/bridge/<Name>/<Name>.exe` under the project. `<framework>` is `net48`
-  for the sensor bridges and `net7.0` for SimBridge. Build the bridge in Release
-  once and the game finds it.
+- Running from the editor or with the editor binary, under
+  `addons/utfpr_kinect/bridge/` in the project:
+  1. a local dotnet build, `<Name>/bin/Release/<framework>/<Name>.exe`, then
+     the `Debug` folder. `<framework>` is `net48` for the sensor bridges and
+     `net7.0` for SimBridge.
+  2. the committed build, `prebuilt/<Name>/<Name>.exe`.
+  3. `<Name>/<Name>.exe`.
+
+  A fresh checkout runs the prebuilt bridges with no build step. Once you
+  build a bridge yourself, your build wins.
 - Exported game: `bridge/<Name>/<Name>.exe` next to the game executable, then
-  `bridge/<Name>.exe`, then `<Name>.exe` in the game folder. Copy each bridge's
-  whole `bin/Release/<framework>` folder to `bridge/<Name>/` beside the game.
-  SimBridge also needs the .NET 7 runtime, or a self-contained publish.
+  `bridge/<Name>.exe`, then `<Name>.exe` in the game folder. Copy each
+  `prebuilt/<Name>/` folder to `bridge/<Name>/` beside the game. Godot does not
+  pack anything under `bridge/`, because the folder holds a `.gdignore`.
+
+The project setting `utfpr_kinect/bridge/editor_root` moves the editor
+folder, and `utfpr_kinect/bridge/export_subfolder` renames `bridge/` in an
+export.
+
+### Prebuilt bridges
+
+`prebuilt/` holds Release builds of all three bridges, so a game can use the
+module without the .NET SDK or a Kinect SDK. Each folder has the exe and every
+file it loads except `Microsoft.Kinect.dll`:
+
+| Folder | Files | Runs with |
+| --- | --- | --- |
+| `prebuilt/SimBridge/` | `SimBridge.exe`, `.dll`, `.deps.json`, `.runtimeconfig.json` | .NET 7 runtime or newer. The build sets `RollForward` to `Major`, so .NET 8 or 9 also works. |
+| `prebuilt/KinectV2Bridge/` | `KinectV2Bridge.exe`, `.exe.config` | .NET Framework 4.8 and the Kinect for Windows Runtime 2.0 |
+| `prebuilt/KinectV1Bridge/` | `KinectV1Bridge.exe`, `.exe.config` | .NET Framework 4.8 and the Kinect for Windows Runtime 1.8 |
+
+`Microsoft.Kinect.dll` is left out on purpose. The Kinect runtime installs it
+into the global assembly cache, a sensor cannot work without that runtime
+anyway, and the SDK licence lists only the runtime installer as redistributable.
+A sensor bridge started on a machine without its runtime prints
+`Microsoft.Kinect 1.8 is not installed` (or 2.0) and exits with code 1.
+
+### Rebuild the prebuilt bridges
+
+`build.ps1` runs `dotnet build -c Release` for each bridge and replaces its
+`prebuilt/<Name>/` folder with the result. It needs the .NET SDK 7.0 or newer.
+
+```
+powershell -ExecutionPolicy Bypass -File addons/utfpr_kinect/bridge/build.ps1
+addons\utfpr_kinect\bridge\build.cmd -Bridge SimBridge
+```
+
+`-Bridge` takes any of `SimBridge`, `KinectV2Bridge`, `KinectV1Bridge`; the
+default is all three. The sensor bridges compile against the SDK's
+`Assemblies\Microsoft.Kinect.dll`, found through `KINECTSDK20_DIR` and
+`KINECTSDK10_DIR`, or through `-KinectSdk20Dir <dir>` and `-KinectSdk10Dir
+<dir>`. When an SDK is missing the script prints which one and where it
+looked, skips that bridge, leaves its old `prebuilt/` folder alone, and exits
+with code 1.
 
 To use another executable, set `exe_path` in the `[bridge]` section of
 `user://bridge.cfg`, or pass `--bridge-path=<file>` after `--` on the game's

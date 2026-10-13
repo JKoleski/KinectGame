@@ -186,6 +186,8 @@ func _test_candidate_paths() -> void:
 	var editor := Supervisor.candidate_paths("v2", true, "C:/game/", "C:/godot")
 	_expect(editor[0] == "C:/game/addons/utfpr_kinect/bridge/KinectV2Bridge/bin/Release/net48/KinectV2Bridge.exe", "editor tries the Release build first")
 	_expect(editor.has("C:/game/addons/utfpr_kinect/bridge/KinectV2Bridge/bin/Debug/net48/KinectV2Bridge.exe"), "editor also tries Debug")
+	var prebuilt := editor.find("C:/game/addons/utfpr_kinect/bridge/prebuilt/KinectV2Bridge/KinectV2Bridge.exe")
+	_expect(prebuilt > editor.find("C:/game/addons/utfpr_kinect/bridge/KinectV2Bridge/bin/Debug/net48/KinectV2Bridge.exe"), "editor falls back to the committed prebuilt bridge after a local build")
 	var sim := Supervisor.candidate_paths("sim", true, "C:/game", "C:/godot")
 	_expect(sim[0].ends_with("addons/utfpr_kinect/bridge/SimBridge/bin/Release/net7.0/SimBridge.exe"), "sim uses the net7.0 output")
 	var exported := Supervisor.candidate_paths("v1", false, "res://", "D:/City Power")
@@ -202,6 +204,8 @@ func _test_resolve_exe() -> void:
 	var exists := func(p: String) -> bool: return have.has(p)
 	_expect(Supervisor.resolve_exe("sim", "", true, "C:/game", "C:/godot", exists) == "C:/game/addons/utfpr_kinect/bridge/SimBridge/bin/Debug/net7.0/SimBridge.exe", "falls through to the first existing candidate")
 	_expect(Supervisor.resolve_exe("v2", "", true, "C:/game", "C:/godot", exists) == "", "no build means no exe")
+	var prebuilt := func(p: String) -> bool: return p == "C:/game/addons/utfpr_kinect/bridge/prebuilt/KinectV2Bridge/KinectV2Bridge.exe"
+	_expect(Supervisor.resolve_exe("v2", "", true, "C:/game", "C:/godot", prebuilt) == "C:/game/addons/utfpr_kinect/bridge/prebuilt/KinectV2Bridge/KinectV2Bridge.exe", "a checkout with no local build runs the prebuilt bridge")
 	_expect(Supervisor.resolve_exe("v2", "D:\\tools\\Sim.exe", true, "C:/game", "C:/godot", exists) == "D:/tools/Sim.exe", "absolute override wins, backslashes accepted")
 	_expect(Supervisor.resolve_exe("v2", "custom/Sim.exe", false, "res://", "E:/g", exists) == "E:/g/custom/Sim.exe", "relative override resolves beside the exported game")
 	_expect(Supervisor.resolve_exe("sim", "D:/missing.exe", true, "C:/game", "C:/godot", exists) == "", "missing override does not fall back")
