@@ -77,9 +77,10 @@ func _ready() -> void:
 	# these two things. Both are safe to repeat.
 	# The F1 debug overlay installs itself on the window root.
 	UTFKctDebugOverlay.install(get_tree())
-	# Load the player's calibrated reach from user://profile.cfg. Without this
-	# the default profile is used, which suits the mouse but not a real player.
-	UTFKctAccessibilityManager.set_profile(SaveManager.load_profile())
+	# Load the player's calibrated reach from the profile file
+	# (utfpr_kinect/storage/profile_path). Without this the default profile is
+	# used, which suits the mouse but not a real player.
+	UTFKctAccessibilityManager.load_profile()
 
 	# Tracking signals. player_detected fires when a body appears, player_lost
 	# when it leaves. The mouse adapter always reports a tracked player, so with

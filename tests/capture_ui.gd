@@ -4,7 +4,7 @@
 ##
 ## States: settings, settings_page2, settings_page3, picker, picker_lang,
 ## picker_trail, picker_background, two_hands, calibration_hands, title, readiness, countdown,
-## hud, pause, calibration, play_bg0, play_bg1, play_bg2 (a round with items
+## hud, pause, calibration, lobby, play_bg0, play_bg1, play_bg2 (a round with items
 ## mid-air and two hand trails on each background), trails (all four trail
 ## styles, large). two_hands and calibration_hands pose a fake body with both
 ## hands raised over the settings page and the calibration screen. Any other
@@ -30,8 +30,8 @@ func _initialize() -> void:
 	_state = args[0]
 	# "countdown@2" captures a state on background 2 (dark 0, mid 1, light 2).
 	if _state.contains("@"):
-		var profile: UTFKctAccessibilityProfile = root.get_node(^"UTFKctAccessibilityManager").call("get_profile")
-		profile.background_style = int(_state.get_slice("@", 1))
+		var settings: GameSettings = root.get_node(^"SaveManager").call("get_settings")
+		settings.background_style = int(_state.get_slice("@", 1))
 		_state = _state.get_slice("@", 0)
 	_output = args[1]
 	if args.size() >= 3:
@@ -73,6 +73,9 @@ func _capture() -> void:
 			if _state == "calibration_hands":
 				_pose(Vector3(-0.30, 0.02, -0.3), Vector3(0.18, -0.05, -0.3))
 			node = (load("res://addons/utfpr_kinect/ui/calibration.tscn") as PackedScene).instantiate()
+			root.add_child(node)
+		"lobby":
+			node = (load("res://addons/utfpr_kinect/ui/lobby.tscn") as PackedScene).instantiate()
 			root.add_child(node)
 		_:
 			node = (load("res://scenes/minigames/energy_slice.tscn") as PackedScene).instantiate()
@@ -133,10 +136,10 @@ func _pose(left: Vector3, right: Vector3) -> void:
 ## A round in play on one background: a volley of items thrown and advanced to
 ## mid-air, then frozen, with two hand trails sweeping through them.
 func _stage_play(node: Node, background: int) -> void:
-	var profile: UTFKctAccessibilityProfile = root.get_node(^"UTFKctAccessibilityManager").call("get_profile")
-	profile.background_style = background
-	profile.trail_style = background
-	node.call("_apply_look", profile)
+	var settings: GameSettings = root.get_node(^"SaveManager").call("get_settings")
+	settings.background_style = background
+	settings.trail_style = background
+	node.call("_apply_look")
 	node.call("_start_game")
 	node.set("_phase", 2)
 	node.set("_elapsed", 20.0)

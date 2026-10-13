@@ -17,19 +17,25 @@
 ## There is no "hand to play with" setting. Both hands always have their own
 ## cursor and either can operate every tile, so no choice here can take the
 ## cursor away from the player.
+##
+## The module owns two pages: movement and selection, then motion and reset.
+## A host adds its own tiles to either page with [method add_tile] and its own
+## pages with [method add_page]; see the host tile format above add_tile.
 class_name UTFKctAccessibilityUI
 extends Control
 
 const PAGE_SETTINGS: int = 0
 const PAGE_ACTIONS: int = 1
-const PAGE_LOOK: int = 2
+## The first page index add_page hands out.
+const FIRST_HOST_PAGE: int = 2
 
 enum View { PAGE, PICKER }
 
-const ICONS := "res://assets/ui/theme/icons/"
+const ICONS := "res://addons/utfpr_kinect/ui/theme/icons/"
+const HAND_ICON := "res://addons/utfpr_kinect/assets/kenney/hand_open.svg"
 
 ## Named steps, not raw numbers alone. The labels are localization keys; the
-## words live in locales/<locale>.json.
+## words live in addons/utfpr_kinect/locales/<locale>.json.
 const DWELL_VALUES: Array = [0.8, 1.4, 2.0, 2.6]
 const DWELL_KEYS: Array = [
 	&"ui.accessibility.dwell.quick",
@@ -53,46 +59,21 @@ const SMOOTHING_KEYS: Array = [
 	&"ui.accessibility.smoothing.heavy",
 ]
 
-## Energy Slice's hand trail colours and backgrounds, in profile index order.
-const TRAIL_KEYS: Array = [
-	&"ui.accessibility.trail.blue",
-	&"ui.accessibility.trail.orange",
-	&"ui.accessibility.trail.green",
-	&"ui.accessibility.trail.purple",
-]
-const BACKGROUND_KEYS: Array = [
-	&"ui.accessibility.background.dark",
-	&"ui.accessibility.background.mid",
-	&"ui.accessibility.background.light",
-]
-const HandTrailScript := preload("res://minigames/energy_slice/hand_trail.gd")
-const BACKGROUND_TEXTURES: Array[Texture2D] = [
-	preload("res://assets/ui/backgrounds/leaves_dark.webp"),
-	preload("res://assets/ui/backgrounds/leaves_mid.webp"),
-	preload("res://assets/ui/backgrounds/leaves_light.webp"),
-]
-
 ## One line under a picker's title saying what the setting changes.
 const EXPLAIN_KEYS: Dictionary = {
 	&"acc_dwell": &"ui.accessibility.explain.acc_dwell",
 	&"acc_swipe": &"ui.accessibility.explain.acc_swipe",
 	&"acc_smoothing": &"ui.accessibility.explain.acc_smoothing",
-	&"acc_lang": &"ui.accessibility.explain.acc_lang",
-	&"acc_trail": &"ui.accessibility.explain.acc_trail",
-	&"acc_background": &"ui.accessibility.explain.acc_background",
 }
 
 ## What a toggle actually does, where its name alone does not say.
 const NOTE_KEYS: Dictionary = {
 	&"acc_motion": &"ui.accessibility.note.acc_motion",
-	&"acc_narration": &"ui.accessibility.note.acc_narration",
 	&"acc_cursors": &"ui.accessibility.note.acc_cursors",
 }
 
 ## Tile ids double as their label keys: the words for a tile are at
-## ui.accessibility.tiles.<id>. acc_lang is the exception in spirit: that key
-## holds each language's own name, shown as the tile's value, so the switcher
-## is findable whichever language is active. Its title is "Idioma".
+## ui.accessibility.tiles.<id>.
 ##
 ## role: setting (opens a picker), toggle (flips on one hold), action (does
 ## one thing), nav (the next or previous page), primary (leaves the screen).
@@ -104,34 +85,33 @@ const SETTING_TILES: Array = [
 	{"id": &"acc_calibrate", "role": &"action", "icon": "gi_target.png"},
 	# Group play: one cursor per player or both hands each. Only on screen
 	# while multiplayer is on; saved beside the other multiplayer settings.
-	{"id": &"acc_cursors", "role": &"toggle", "icon": "res://assets/ui/kenney/hand_open.svg"},
+	{"id": &"acc_cursors", "role": &"toggle", "icon": HAND_ICON},
 	{"id": &"acc_more", "role": &"nav", "icon": "gi_arrowRight.png"},
 	{"id": &"acc_done", "role": &"primary", "icon": "gi_right.png"},
 ]
 
 const ACTION_TILES: Array = [
-	{"id": &"acc_lang", "role": &"setting", "icon": "globe.svg"},
-	{"id": &"acc_narration", "role": &"toggle", "icon": "gi_sound_on.png"},
 	{"id": &"acc_motion", "role": &"toggle", "icon": "gi_contrast.png"},
-	{"id": &"acc_timers", "role": &"toggle", "icon": "bgi_timer_CW_75.png"},
 	{"id": &"acc_reset", "role": &"action", "icon": "gi_return.png"},
-	{"id": &"acc_look", "role": &"action", "icon": "leaf.svg"},
 	{"id": &"acc_back", "role": &"nav", "icon": "gi_arrowLeft.png"},
 	{"id": &"acc_done", "role": &"primary", "icon": "gi_right.png"},
 ]
 
-## The third page: how Energy Slice looks. Reached from the Game look tile on
-## the second page; its back tile returns there.
-const LOOK_TILES: Array = [
-	{"id": &"acc_trail", "role": &"setting", "icon": "comet.svg"},
-	{"id": &"acc_background", "role": &"setting", "icon": "tiles.svg"},
+## The way out of every host page: back to the page that opened it, and done.
+const HOST_PAGE_NAV_TILES: Array = [
 	{"id": &"acc_back", "role": &"nav", "icon": "gi_arrowLeft.png"},
 	{"id": &"acc_done", "role": &"primary", "icon": "gi_right.png"},
 ]
 
-## Emitted when the player is finished. A host scene can connect this to decide
-## where they go next; with nothing connected the panel returns to Energy Slice.
+## Emitted when the player is finished. The panel never changes scenes; the
+## host scene decides where the player goes next.
 signal closed()
+## Emitted when the player picks the calibrate tile. The host opens its
+## calibration screen.
+signal calibration_requested()
+## Emitted by the reset tile after the module profile is back to defaults. A
+## host resets its own settings here.
+signal defaults_restored()
 
 ## Whether the first page offers the calibrate tile. On by default, off when
 ## the panel is mounted over a running activity, because recalibrating
@@ -156,6 +136,12 @@ var _view: View = View.PAGE
 var _page: int = PAGE_SETTINGS
 var _picker_id: StringName = &""
 var _tiles: Dictionary = {}
+
+## Host tiles by id, and where they go: [{page, position, entry}] in add order.
+var _host_entries: Dictionary = {}
+var _host_slots: Array[Dictionary] = []
+## Host pages, from FIRST_HOST_PAGE on: {subtitle_key, columns, parent}.
+var _host_pages: Array[Dictionary] = []
 
 
 ## A distance drawn to scale, so "small movement" and "big movement" can be
@@ -187,15 +173,13 @@ func _ready() -> void:
 	_icon = get_node_or_null(icon_path) as TextureRect
 	_grid = get_node_or_null(grid_path) as GridContainer
 	_actions = get_node_or_null(actions_path) as VBoxContainer
-
-	# The profile is the truth; the audio layer follows it. Doing this on entry
-	# means a profile loaded from disk and a narration switch cannot disagree.
-	AudioManager.set_narration_enabled(_profile().voice_instructions)
+	if theme == null:
+		theme = UTFKctSettings.ui_theme()
 
 	UTFKctAccessibilityManager.profile_changed.connect(_on_profile_changed)
 	# Every label on this panel comes from the locale tables, so a language
 	# switch re-renders whatever is on screen.
-	LocalizationManager.locale_changed.connect(_on_locale_changed)
+	UTFKctHost.events.locale_changed.connect(_on_locale_changed)
 	# The cursor tile comes and goes with multiplayer.
 	UTFKctInputManager.multiplayer_changed.connect(_on_group_play_changed)
 	UTFKctInputManager.cursor_mode_changed.connect(_on_group_play_changed)
@@ -232,6 +216,64 @@ func get_page() -> int:
 	return _page
 
 
+## Module pages plus host pages.
+func get_page_count() -> int:
+	return FIRST_HOST_PAGE + _host_pages.size()
+
+
+# --- Host pages and tiles ----------------------------------------------------
+
+
+## Adds a page and returns its index. [param subtitle_key] names it in the
+## header cue ("Game look · 3 of 3") and on the back tile of any page it
+## opens. The page gets back and done tiles of its own; open it with a host
+## action tile whose entry has "opens_page" set to the returned index.
+func add_page(subtitle_key: StringName, columns: int = 3) -> int:
+	_host_pages.append({"subtitle_key": subtitle_key, "columns": maxi(1, columns), "parent": PAGE_ACTIONS})
+	return FIRST_HOST_PAGE + _host_pages.size() - 1
+
+
+## Adds a host tile to [param page] at grid [param position] (-1 for the end,
+## before the page's back and done tiles). [param entry] keys:
+##
+##   id           StringName, unique. The tile node is Tile_<id>.
+##   role         &"setting" (opens a picker), &"toggle" or &"action".
+##   icon         full res:// path of the tile icon.
+##   title_key    optional, default ui.accessibility.tiles.<id>.
+##   note_key     optional line under a toggle's title.
+##   explain_key  optional line under a picker's title.
+##   toggle_keys  optional [on_key, off_key], default On and Off.
+##   value        toggle: Callable() -> bool.
+##   toggle       toggle: Callable() that flips and saves the value.
+##   state        setting: Callable() -> {label, index, detail?}.
+##   choices      setting: Callable() -> Array of {name, detail?, visual?}.
+##                visual is a Control drawn above the name.
+##   choose       setting: Callable(index) that applies and saves a choice.
+##   activate     action: Callable().
+##   opens_page   action: a page index from add_page, instead of activate.
+func add_tile(page: int, entry: Dictionary, position: int = -1) -> void:
+	var id := entry.get("id", &"") as StringName
+	if String(id).is_empty() or page < 0 or page >= get_page_count():
+		push_warning("UTFKctAccessibilityUI: host tile needs an id and an existing page.")
+		return
+	_host_entries[id] = entry
+	_host_slots.append({"page": page, "position": position, "entry": entry})
+	if entry.has("opens_page"):
+		var target := int(entry["opens_page"]) - FIRST_HOST_PAGE
+		if target >= 0 and target < _host_pages.size():
+			_host_pages[target]["parent"] = page
+	if is_inside_tree() and _view == View.PAGE:
+		_render()
+
+
+func _is_host_page(page: int) -> bool:
+	return page >= FIRST_HOST_PAGE and page < get_page_count()
+
+
+func _host_page(page: int) -> Dictionary:
+	return _host_pages[page - FIRST_HOST_PAGE] if _is_host_page(page) else {}
+
+
 func get_view() -> View:
 	return _view
 
@@ -249,20 +291,31 @@ func get_visible_target_ids() -> Array[StringName]:
 	return ids
 
 
+## The grid tiles first, then the nav and primary tiles of the right column.
 func _page_entries() -> Array:
-	var entries: Array = []
+	var grid: Array = []
+	var column: Array = []
 	var source: Array = SETTING_TILES
 	if _page == PAGE_ACTIONS:
 		source = ACTION_TILES
-	elif _page == PAGE_LOOK:
-		source = LOOK_TILES
+	elif _is_host_page(_page):
+		source = HOST_PAGE_NAV_TILES
 	for entry: Dictionary in source:
 		if (entry["id"] as StringName) == &"acc_calibrate" and not allow_calibration:
 			continue
 		if (entry["id"] as StringName) == &"acc_cursors" and not UTFKctInputManager.is_multiplayer_enabled():
 			continue
-		entries.append(entry)
-	return entries
+		var role := entry["role"] as StringName
+		(column if role == &"nav" or role == &"primary" else grid).append(entry)
+	for slot: Dictionary in _host_slots:
+		if int(slot["page"]) != _page:
+			continue
+		var position := int(slot["position"])
+		if position < 0 or position > grid.size():
+			grid.append(slot["entry"])
+		else:
+			grid.insert(position, slot["entry"])
+	return grid + column
 
 
 func _render() -> void:
@@ -284,14 +337,11 @@ func _render() -> void:
 func _render_page() -> void:
 	_set_header(
 		"gi_gear.png",
-		LocalizationManager.text(&"ui.accessibility.title"),
-		LocalizationManager.text(&"ui.accessibility.instruction"),
-		LocalizationManager.text(
-			[&"ui.accessibility.subtitle_settings", &"ui.accessibility.subtitle_actions",
-				&"ui.accessibility.subtitle_look"][clampi(_page, 0, 2)]
-		)
+		UTFKctHost.text(&"ui.accessibility.title"),
+		UTFKctHost.text(&"ui.accessibility.instruction"),
+		_page_cue()
 	)
-	_grid.columns = 2 if _page == PAGE_LOOK else 3
+	_grid.columns = int(_host_page(_page).get("columns", 3))
 	_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	for entry: Dictionary in _page_entries():
 		var role := entry["role"] as StringName
@@ -303,9 +353,19 @@ func _render_page() -> void:
 	_refresh_values()
 
 
+## "Movement and selection · 1 of 3": the page's name and where it sits.
+func _page_cue() -> String:
+	var subtitles := [&"ui.accessibility.subtitle_settings", &"ui.accessibility.subtitle_actions"]
+	for host_page: Dictionary in _host_pages:
+		subtitles.append(host_page["subtitle_key"])
+	var page := clampi(_page, 0, subtitles.size() - 1)
+	return UTFKctHost.text(&"ui.accessibility.page_cue") % [
+		UTFKctHost.text(subtitles[page]), page + 1, subtitles.size()]
+
+
 func _set_header(icon_file: String, title: String, subtitle: String, page: String) -> void:
 	if _icon != null:
-		_icon.texture = load(ICONS + icon_file)
+		_icon.texture = load(_icon_path(icon_file))
 	if _title != null:
 		_title.text = title
 	if _subtitle != null:
@@ -319,15 +379,16 @@ func _set_header(icon_file: String, title: String, subtitle: String, page: Strin
 
 
 func _tile_title(id: StringName) -> String:
-	if id == &"acc_lang":
-		return LocalizationManager.text(&"ui.accessibility.language")
-	if id == &"acc_back" and _page == PAGE_LOOK:
-		# Back from the look page names the page it returns to.
-		return LocalizationManager.text(&"ui.accessibility.tiles.acc_more")
+	if id == &"acc_back" and _is_host_page(_page):
+		# Back from a host page names the page it returns to.
+		return UTFKctHost.text(_subtitle_key(int(_host_page(_page)["parent"])))
 	var key := "ui.accessibility.tiles.%s" % String(id)
+	var host_entry: Dictionary = _host_entries.get(id, {})
+	if host_entry.has("title_key"):
+		key = String(host_entry["title_key"])
 	# A tile with no entry in the locale files falls back to its own id rather
 	# than an empty title.
-	return LocalizationManager.text(key) if LocalizationManager.has(key) else String(id)
+	return UTFKctHost.text(key) if UTFKctHost.has_text(key) else String(id)
 
 
 func _make_tile(entry: Dictionary) -> UTFKctDwellTile:
@@ -339,8 +400,7 @@ func _make_tile(entry: Dictionary) -> UTFKctDwellTile:
 	var column := tile.get_node(^"Column") as VBoxContainer
 
 	var dark := role == &"primary"
-	var icon := String(entry["icon"])
-	column.add_child(_icon_rect(icon if icon.begins_with("res://") else ICONS + icon, 76.0, dark))
+	column.add_child(_icon_rect(_icon_path(String(entry["icon"])), 76.0, dark))
 
 	var title := _label("Title", _tile_title(id), &"TileTitleLabel")
 	if role == &"action" or role == &"nav":
@@ -356,8 +416,9 @@ func _make_tile(entry: Dictionary) -> UTFKctDwellTile:
 			detail.visible = false
 			column.add_child(detail)
 		&"toggle":
-			if NOTE_KEYS.has(id):
-				column.add_child(_label("Note", LocalizationManager.text(NOTE_KEYS[id]), &"CaptionLabel"))
+			var note_key: StringName = NOTE_KEYS.get(id, entry.get("note_key", &""))
+			if not String(note_key).is_empty():
+				column.add_child(_label("Note", UTFKctHost.text(note_key), &"CaptionLabel"))
 			var options := HFlowContainer.new()
 			options.name = "Options"
 			options.alignment = FlowContainer.ALIGNMENT_CENTER
@@ -366,17 +427,30 @@ func _make_tile(entry: Dictionary) -> UTFKctDwellTile:
 			options.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			column.add_child(options)
 			var keys := _toggle_keys(id)
-			options.add_child(_chip("On", LocalizationManager.text(keys[0])))
-			options.add_child(_chip("Off", LocalizationManager.text(keys[1])))
+			options.add_child(_chip("On", UTFKctHost.text(keys[0])))
+			options.add_child(_chip("Off", UTFKctHost.text(keys[1])))
 		&"nav":
 			column.add_child(_label(
 				"Caption",
-				LocalizationManager.text(
+				UTFKctHost.text(
 					&"ui.accessibility.nav_next" if id == &"acc_more" else &"ui.accessibility.nav_previous"
 				),
 				&"CaptionLabel"
 			))
 	return tile
+
+
+## A bare file name is one of the module's icons; a res:// path is used as is.
+func _icon_path(icon: String) -> String:
+	return icon if icon.begins_with("res://") else ICONS + icon
+
+
+func _subtitle_key(page: int) -> StringName:
+	if page == PAGE_SETTINGS:
+		return &"ui.accessibility.subtitle_settings"
+	if page == PAGE_ACTIONS:
+		return &"ui.accessibility.subtitle_actions"
+	return _host_page(page).get("subtitle_key", &"ui.accessibility.subtitle_actions")
 
 
 ## An empty tile of the right kind with a centred column, named Tile_<id> so
@@ -493,50 +567,55 @@ func _refresh_values() -> void:
 ## setting. Kept in one function so the tile and the picker can never disagree
 ## about what the options are.
 func _state_for(id: StringName) -> Dictionary:
+	if _host_entries.has(id):
+		return _host_state(id)
 	var profile := _profile()
 	match id:
 		&"acc_dwell":
 			var index := _nearest(DWELL_VALUES, profile.dwell_duration)
 			return {
-				"label": LocalizationManager.text(DWELL_KEYS[index]),
+				"label": UTFKctHost.text(DWELL_KEYS[index]),
 				"detail": _seconds(float(DWELL_VALUES[index])),
 				"index": index, "count": DWELL_VALUES.size(),
 			}
 		&"acc_swipe":
 			var index := _nearest(SWIPE_VALUES, profile.swipe_threshold)
-			return {"label": LocalizationManager.text(SWIPE_KEYS[index]), "index": index, "count": SWIPE_VALUES.size()}
+			return {"label": UTFKctHost.text(SWIPE_KEYS[index]), "index": index, "count": SWIPE_VALUES.size()}
 		&"acc_smoothing":
 			var index := _nearest(SMOOTHING_VALUES, profile.input_smoothing)
-			return {"label": LocalizationManager.text(SMOOTHING_KEYS[index]), "index": index, "count": SMOOTHING_VALUES.size()}
+			return {"label": UTFKctHost.text(SMOOTHING_KEYS[index]), "index": index, "count": SMOOTHING_VALUES.size()}
 		&"acc_seated":
 			return _toggle_state(id, profile.seated_mode)
 		&"acc_motion":
 			return _toggle_state(id, profile.reduced_motion)
-		&"acc_narration":
-			return _toggle_state(id, profile.voice_instructions)
-		&"acc_timers":
-			return _toggle_state(id, profile.timers_enabled)
 		&"acc_cursors":
 			return _toggle_state(id, UTFKctInputManager.get_cursor_mode() == UTFKctInputManager.CURSOR_MODE_FOLLOW)
-		&"acc_trail":
-			var index := clampi(profile.trail_style, 0, TRAIL_KEYS.size() - 1)
-			return {"label": LocalizationManager.text(TRAIL_KEYS[index]), "index": index, "count": TRAIL_KEYS.size()}
-		&"acc_background":
-			var index := clampi(profile.background_style, 0, BACKGROUND_KEYS.size() - 1)
-			return {"label": LocalizationManager.text(BACKGROUND_KEYS[index]), "index": index, "count": BACKGROUND_KEYS.size()}
-		&"acc_lang":
-			var locales := LocalizationManager.get_available_locales()
-			var locale_index := locales.find(LocalizationManager.get_locale())
-			return {
-				"label": LocalizationManager.text(&"ui.accessibility.tiles.acc_lang"),
-				"index": maxi(locale_index, 0),
-				"count": locales.size(),
-			}
+	return {"label": "", "index": 0, "count": 1}
+
+
+func _host_state(id: StringName) -> Dictionary:
+	var entry: Dictionary = _host_entries[id]
+	match entry.get("role", &"") as StringName:
+		&"toggle":
+			var value := entry.get("value", Callable()) as Callable
+			return _toggle_state(id, value.is_valid() and bool(value.call()))
+		&"setting":
+			var state := entry.get("state", Callable()) as Callable
+			if state.is_valid():
+				var result: Variant = state.call()
+				if result is Dictionary:
+					var filled := (result as Dictionary).duplicate()
+					filled["label"] = str(filled.get("label", ""))
+					filled["index"] = int(filled.get("index", 0))
+					return filled
 	return {"label": "", "index": 0, "count": 1}
 
 
 ## The words for a toggle's true and false values.
 func _toggle_keys(id: StringName) -> Array:
+	var host_keys: Array = (_host_entries.get(id, {}) as Dictionary).get("toggle_keys", [])
+	if host_keys.size() == 2:
+		return host_keys
 	if id == &"acc_seated":
 		return [&"ui.accessibility.sitting_down", &"ui.accessibility.standing_up"]
 	if id == &"acc_cursors":
@@ -547,7 +626,7 @@ func _toggle_keys(id: StringName) -> Array:
 func _toggle_state(id: StringName, value: bool) -> Dictionary:
 	var keys := _toggle_keys(id)
 	return {
-		"label": LocalizationManager.text(keys[0] if value else keys[1]),
+		"label": UTFKctHost.text(keys[0] if value else keys[1]),
 		"index": 1 if value else 0,
 		"count": 2,
 	}
@@ -555,8 +634,8 @@ func _toggle_state(id: StringName, value: bool) -> Dictionary:
 
 ## "1,4 s" in pt-br and de, "1.4 s" in English.
 func _seconds(value: float) -> String:
-	var number := ("%.1f" % value).replace(".", LocalizationManager.text(&"ui.accessibility.decimal"))
-	return LocalizationManager.text(&"ui.accessibility.seconds") % number
+	var number := ("%.1f" % value).replace(".", UTFKctHost.text(&"ui.accessibility.decimal"))
+	return UTFKctHost.text(&"ui.accessibility.seconds") % number
 
 
 ## Index of the closest option to a value already in the profile. The profile
@@ -577,7 +656,9 @@ func _nearest(values: Array, current: float) -> int:
 
 
 func _picker_icon(id: StringName) -> String:
-	for source: Array in [SETTING_TILES, ACTION_TILES, LOOK_TILES]:
+	if _host_entries.has(id):
+		return String(_host_entries[id].get("icon", "gi_gear.png"))
+	for source: Array in [SETTING_TILES, ACTION_TILES]:
 		for entry: Dictionary in source:
 			if entry["id"] == id:
 				return String(entry["icon"])
@@ -588,32 +669,19 @@ func _picker_icon(id: StringName) -> String:
 ## arrays, so the choice index is the value index.
 func _choices_for(id: StringName) -> Array:
 	var choices: Array = []
+	if _host_entries.has(id):
+		var host_choices := _host_entries[id].get("choices", Callable()) as Callable
+		return host_choices.call() if host_choices.is_valid() else choices
 	match id:
 		&"acc_dwell":
 			for i in DWELL_VALUES.size():
-				choices.append({"name": LocalizationManager.text(DWELL_KEYS[i]), "detail": _seconds(float(DWELL_VALUES[i]))})
+				choices.append({"name": UTFKctHost.text(DWELL_KEYS[i]), "detail": _seconds(float(DWELL_VALUES[i]))})
 		&"acc_swipe":
 			for i in SWIPE_VALUES.size():
-				choices.append({"name": LocalizationManager.text(SWIPE_KEYS[i]), "distance": float(i) / float(SWIPE_VALUES.size() - 1)})
+				choices.append({"name": UTFKctHost.text(SWIPE_KEYS[i]), "distance": float(i) / float(SWIPE_VALUES.size() - 1)})
 		&"acc_smoothing":
 			for key: StringName in SMOOTHING_KEYS:
-				choices.append({"name": LocalizationManager.text(key)})
-		&"acc_trail":
-			for i in TRAIL_KEYS.size():
-				choices.append({"name": LocalizationManager.text(TRAIL_KEYS[i]), "trail": i})
-		&"acc_background":
-			for i in BACKGROUND_KEYS.size():
-				choices.append({"name": LocalizationManager.text(BACKGROUND_KEYS[i]), "background": i})
-		&"acc_lang":
-			# Each language in its own words, read from its own table, so a
-			# player lost in the wrong language can still find theirs.
-			var tables: Dictionary = LocalizationManager.get("_tables")
-			for code: String in LocalizationManager.get_available_locales():
-				var table: Dictionary = tables.get(code, {})
-				choices.append({
-					"name": str(table.get("ui.accessibility.tiles.acc_lang", code)),
-					"detail": _short_code(code),
-				})
+				choices.append({"name": UTFKctHost.text(key)})
 	return choices
 
 
@@ -626,7 +694,8 @@ func _render_picker() -> void:
 	_set_header(
 		_picker_icon(id),
 		_tile_title(id),
-		LocalizationManager.text(EXPLAIN_KEYS.get(id, &"ui.accessibility.instruction")),
+		UTFKctHost.text(EXPLAIN_KEYS.get(id,
+			(_host_entries.get(id, {}) as Dictionary).get("explain_key", &"ui.accessibility.instruction"))),
 		""
 	)
 	var choices := _choices_for(id)
@@ -654,17 +723,18 @@ func _render_picker() -> void:
 			arrow.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 			arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			column.add_child(arrow)
-		elif choice.has("trail"):
-			column.add_child(_trail_visual(int(choice["trail"])))
-		elif choice.has("background"):
-			column.add_child(_background_visual(int(choice["background"])))
+		elif choice.get("visual") is Control:
+			var visual := choice["visual"] as Control
+			visual.name = "Visual"
+			visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			column.add_child(visual)
 		elif id == &"acc_dwell":
 			column.add_child(_icon_rect(ICONS + "bgi_hourglass.png", 64.0))
 
 		column.add_child(_label("Name", str(choice["name"]), &"TileValueLabel"))
 		if choice.has("detail"):
 			column.add_child(_label("Detail", str(choice["detail"]), &"CaptionLabel"))
-		var marker := _label("Current", LocalizationManager.text(&"ui.accessibility.current"), &"AccentLabel")
+		var marker := _label("Current", UTFKctHost.text(&"ui.accessibility.current"), &"AccentLabel")
 		marker.visible = tile.selected
 		column.add_child(marker)
 		_grid.add_child(tile)
@@ -682,41 +752,29 @@ func _lone_nav_tile(id: StringName) -> UTFKctDwellTile:
 	return tile
 
 
-## A still comet in the trail's colours: a tapering streak into a bright head.
-func _trail_visual(style: int) -> Control:
-	var swatch := TrailSwatch.new()
-	swatch.name = "Visual"
-	swatch.palette = HandTrailScript.STYLES[clampi(style, 0, HandTrailScript.STYLES.size() - 1)]
-	swatch.custom_minimum_size = Vector2(300, 80)
-	swatch.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return swatch
-
-
-## A crop of the background tile itself, framed so it reads as a sample.
-func _background_visual(index: int) -> Control:
-	var sample := TextureRect.new()
-	sample.name = "Visual"
-	sample.texture = BACKGROUND_TEXTURES[clampi(index, 0, BACKGROUND_TEXTURES.size() - 1)]
-	sample.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	sample.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	sample.custom_minimum_size = Vector2(220, 150)
-	sample.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	sample.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return sample
-
-
 func _back_tile(id: StringName, key: StringName) -> UTFKctDwellTile:
 	var tile := _lone_nav_tile(id)
 	var column := tile.get_node(^"Column") as VBoxContainer
 	column.add_child(_icon_rect(ICONS + "gi_arrowLeft.png", 76.0))
-	var title := _label("Title", LocalizationManager.text(key), &"NavLabel")
+	var title := _label("Title", UTFKctHost.text(key), &"NavLabel")
 	column.add_child(title)
 	tile.activated.connect(_on_tile_activated.bind(id))
 	return tile
 
 
 func _on_choice_activated(id: StringName, index: int) -> void:
+	if _host_entries.has(id):
+		# Back on the page before the host applies the choice: a choice that
+		# switches language re-renders through locale_changed, and that render
+		# must draw the page, not the picker.
+		_view = View.PAGE
+		_picker_id = &""
+		var choose := _host_entries[id].get("choose", Callable()) as Callable
+		if choose.is_valid():
+			choose.call(index)
+		_persist()
+		_render()
+		return
 	var profile := _profile()
 	match id:
 		&"acc_dwell":
@@ -729,23 +787,6 @@ func _on_choice_activated(id: StringName, index: int) -> void:
 			# Goes through the manager rather than the field, so a sensor
 			# plugged in later cannot quietly overwrite what the player chose.
 			UTFKctAccessibilityManager.set_player_smoothing(float(SMOOTHING_VALUES[index]))
-		&"acc_trail":
-			profile.trail_style = clampi(index, 0, TRAIL_KEYS.size() - 1)
-			UTFKctAccessibilityManager.set_profile(profile)
-		&"acc_background":
-			profile.background_style = clampi(index, 0, BACKGROUND_KEYS.size() - 1)
-			UTFKctAccessibilityManager.set_profile(profile)
-		&"acc_lang":
-			var locales := LocalizationManager.get_available_locales()
-			_persist()
-			_view = View.PAGE
-			if index < locales.size() and locales[index] != LocalizationManager.get_locale():
-				# set_locale persists and emits locale_changed, whose handler
-				# renders the page in the new language.
-				LocalizationManager.set_locale(locales[index])
-			else:
-				_render()
-			return
 	_persist()
 	_show_page(_page)
 
@@ -754,22 +795,22 @@ func _on_choice_activated(id: StringName, index: int) -> void:
 
 
 func _on_tile_activated(id: StringName) -> void:
+	if _host_entries.has(id):
+		_on_host_tile_activated(id)
+		return
 	match id:
 		&"acc_more":
 			_show_page(PAGE_ACTIONS)
 		&"acc_back":
-			_show_page(PAGE_ACTIONS if _page == PAGE_LOOK else PAGE_SETTINGS)
-		&"acc_look":
-			_show_page(PAGE_LOOK)
+			_show_page(int(_host_page(_page)["parent"]) if _is_host_page(_page) else PAGE_SETTINGS)
 		&"acc_picker_back":
 			_show_page(_page)
-		&"acc_dwell", &"acc_swipe", &"acc_smoothing", &"acc_lang", \
-				&"acc_trail", &"acc_background":
+		&"acc_dwell", &"acc_swipe", &"acc_smoothing":
 			_open_picker(id)
 		&"acc_calibrate":
 			# Calibration saves the profile itself when it finishes, so the
 			# panel does not need to write anything on the way out.
-			SceneManager.open_calibration()
+			calibration_requested.emit()
 		&"acc_done":
 			_close()
 		&"acc_reset":
@@ -787,6 +828,26 @@ func _on_tile_activated(id: StringName) -> void:
 			_refresh_values()
 
 
+func _on_host_tile_activated(id: StringName) -> void:
+	var entry: Dictionary = _host_entries[id]
+	match entry.get("role", &"") as StringName:
+		&"setting":
+			_open_picker(id)
+		&"toggle":
+			var toggle := entry.get("toggle", Callable()) as Callable
+			if toggle.is_valid():
+				toggle.call()
+			_persist()
+			_refresh_values()
+		_:
+			if entry.has("opens_page") and _is_host_page(int(entry["opens_page"])):
+				_show_page(int(entry["opens_page"]))
+				return
+			var activate := entry.get("activate", Callable()) as Callable
+			if activate.is_valid():
+				activate.call()
+
+
 func _toggle_setting(id: StringName) -> void:
 	var profile := _profile()
 	match id:
@@ -794,23 +855,9 @@ func _toggle_setting(id: StringName) -> void:
 			profile.seated_mode = not profile.seated_mode
 		&"acc_motion":
 			profile.reduced_motion = not profile.reduced_motion
-		&"acc_narration":
-			profile.voice_instructions = not profile.voice_instructions
-			AudioManager.set_narration_enabled(profile.voice_instructions)
-		&"acc_timers":
-			profile.timers_enabled = not profile.timers_enabled
 		_:
 			return
 	UTFKctAccessibilityManager.set_profile(profile)
-
-
-## "en" -> "EN", "pt-br" -> "PT": the language part of the locale code,
-## uppercased, never the raw regional code.
-static func _short_code(code: String) -> String:
-	var separator := code.find("-")
-	if separator >= 0:
-		code = code.substr(0, separator)
-	return code.to_upper()
 
 
 ## Comfort settings go back to standard. The calibrated reach does not, because
@@ -825,13 +872,13 @@ func _reset_to_defaults() -> void:
 	fresh.up_limit = current.up_limit
 
 	UTFKctAccessibilityManager.set_profile(fresh)
-	AudioManager.set_narration_enabled(fresh.voice_instructions)
+	defaults_restored.emit()
 	_persist()
 	_show_page(PAGE_SETTINGS)
 
 
 func _persist() -> void:
-	SaveManager.save_profile(_profile())
+	UTFKctAccessibilityManager.save_profile()
 
 
 func _on_profile_changed(_profile_value: UTFKctAccessibilityProfile) -> void:
@@ -855,34 +902,5 @@ func _on_locale_changed(_code: String) -> void:
 
 func _close() -> void:
 	_persist()
-	# A host scene that connected to `closed` decides where the player goes.
-	# With nobody listening the panel would be a dead end, so it falls back to
-	# Energy Slice rather than leaving the player stuck on a settings screen.
-	var listened := not closed.get_connections().is_empty()
 	closed.emit()
-	if not listened:
-		SceneManager.open_energy_slice()
 
-
-## The picker's picture of one trail style: a streak that tapers and fades
-## toward the left into a white-hot head on the right.
-class TrailSwatch extends Control:
-	var palette: Dictionary = {}
-
-	func _draw() -> void:
-		if palette.is_empty():
-			return
-		var edge: Color = palette["edge"]
-		var core: Color = palette["core"]
-		var glow: Color = palette["glow"]
-		var mid := size.y * 0.5
-		var head := Vector2(size.x - mid, mid)
-		var steps := 72
-		for i in steps:
-			var t := float(i) / float(steps - 1)
-			var x := lerpf(8.0, head.x, t)
-			var width := lerpf(2.0, size.y * 0.34, t)
-			draw_circle(Vector2(x, mid), width * 0.5, Color(edge, 0.12 + 0.75 * t * t))
-		draw_circle(head, size.y * 0.42, Color(glow, 0.35))
-		draw_circle(head, size.y * 0.26, edge)
-		draw_circle(head, size.y * 0.15, core)

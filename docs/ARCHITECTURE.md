@@ -22,6 +22,14 @@ survived the cut unchanged, which is the point of keeping hardware code below a
 normalized interface. The Godot project name and the `user://` save folder are
 still "City Power" so existing profiles keep loading.
 
+The Kinect code then moved into `addons/utfpr_kinect/`, a module that runs in
+a game without any of this game's autoloads. It reaches the host only
+through `UTFKctHost` hooks, its own signals and `utfpr_kinect/*` project
+settings. `addons/utfpr_kinect/docs/KINECT_INTEGRATION.md` describes how a
+host wires it up. This game pins the profile and bridge config to
+`user://profile.cfg` and `user://bridge.cfg` and the module theme to its own
+`game_theme.tres`, so it looks and saves as before.
+
 ## Layers
 
 | Layer | Folder | Knows about |
@@ -29,7 +37,7 @@ still "City Power" so existing profiles keep loading.
 | Device input | `addons/utfpr_kinect/core/adapters`, `addons/utfpr_kinect/core/models`, `addons/utfpr_kinect/core/bridge_supervisor.gd` | UDP, JSON, Kinect generations, bridge processes |
 | Normalized input | `addons/utfpr_kinect/core/input_manager.gd`, `addons/utfpr_kinect/core/accessibility_manager.gd`, `addons/utfpr_kinect/core/gestures`, `addons/utfpr_kinect/core/hand_motion_filter.gd` | metres, 0..1 ranges, gesture thresholds |
 | Game | `minigames/energy_slice/` | targets, cuts, score, lives |
-| Session state | `autoload/game_manager.gd`, `autoload/scene_manager.gd`, `autoload/save_manager.gd` | rounds played, best score, which screen is open, the profile on disk |
+| Session state | `autoload/game_manager.gd`, `autoload/scene_manager.gd`, `autoload/save_manager.gd`, `addons/utfpr_kinect/core/profile_store.gd` | rounds played, best score, which screen is open, the profile and game settings on disk |
 | Presentation | `ui/`, `addons/utfpr_kinect/ui/`, `autoload/audio_manager.gd`, `autoload/localization_manager.gd` | how it looks, sounds and reads |
 
 Hardware-specific code stops at `addons/utfpr_kinect/core/adapters/`. If the game script mentions
@@ -40,10 +48,13 @@ a Kinect, that is a bug.
 ```
 /autoload      AudioManager SaveManager LocalizationManager GameManager SceneManager
 /addons/utfpr_kinect   the Kinect module (UTFKct* globals)
+  plugin.cfg plugin.gd  editor plugin: autoloads, project settings, input actions
   /core        accessibility_manager.gd (UTFKctAccessibilityManager)
                input_manager.gd (UTFKctInputManager) accessibility_profile.gd
                bridge_supervisor.gd hand_motion_filter.gd pointer_holds.gd
                control_handoff.gd joint_smoother.gd
+               host.gd (UTFKctHost) settings.gd (UTFKctSettings)
+               profile_store.gd (UTFKctProfileStore)
     /adapters  input_adapter.gd kinect_bridge_adapter.gd
                kinect_v1_adapter.gd kinect_v2_adapter.gd mouse_keyboard_adapter.gd
     /models    generic_joint.gd joint_data.gd player_input_state.gd
@@ -53,7 +64,9 @@ a Kinect, that is a bug.
   /ui          calibration_ui accessibility_ui cursor dwell_progress dwell_tile
                debug_overlay lobby, with calibration.tscn lobby.tscn
                cursor.tscn accessibility_ui.tscn beside their scripts
-  /assets      dwell ring, aim mark and cursor hint panel
+    /theme     utfpr_kinect_theme.tres with its icons, fonts and panels
+  /assets      dwell ring, aim mark, cursor hint panel and hand art
+  /locales     en.json de.json pt-br.json, the module's own words
   /bridge      KinectV1Bridge/ KinectV2Bridge/ SimBridge/ Shared/ Tests/
                (C#, outside the game; .gdignore keeps Godot out)
   /docs        PROTOCOL.md KINECT_INTEGRATION.md MULTIPLAYER.md
@@ -61,8 +74,8 @@ a Kinect, that is a bug.
 /minigames
   /energy_slice energy_slice.gd energy_slice_rules.gd energy_slice_visuals.gd
                hand_trail.gd shaders/
-/ui            boot settings_host
-/data          narration_texts.gd
+/ui            boot settings_host game_settings_pages
+/data          narration_texts.gd game_settings.gd
 /locales       en.json (authoritative), de.json, pt-br.json
 /scenes        main.tscn settings.tscn minigames/energy_slice.tscn
 /assets
@@ -90,7 +103,10 @@ F2 (debug)       --> calibration.tscn --> energy_slice.tscn
 ```
 
 `ui/boot.gd` installs the debug overlay, applies the saved profile, and routes
-on the next frame. Calibration hands off to Energy Slice whether the player
+on the next frame. Module screens never change scenes themselves. Calibration
+emits `finished`, the lobby emits `closed`, the settings panel emits `closed`
+and `calibration_requested`, and the overlay emits `recalibrate_requested` on
+F2. SceneManager and SettingsHost turn those signals into the flow above. Calibration hands off to Energy Slice whether the player
 finishes or skips it. Closing settings always returns to Energy Slice. A round
 ends at zero lives, the overlay shows the score with Play again and Settings, and
 Play again starts a fresh round in the same scene. There is no menu to navigate.
@@ -164,12 +180,15 @@ of targets are fossil.
 ## Localization
 
 Every string the player can read lives in `locales/<code>.json`, nested by
-domain (`ui`, `calibration`) and flattened to dot keys once at load. Game code
+domain (`ui`, `calibration`) and flattened to dot keys once at load. The module
+ships its own words in `addons/utfpr_kinect/locales/`. LocalizationManager
+merges them under the game's tables, so a game key with the same name wins. Game code
 asks `LocalizationManager` for a key and never holds a sentence. Resolution is
 active locale, then English, then the key itself, per key, so a half-finished
 translation still shows real words.
 
-The locale is chosen at boot. The value saved in `profile.cfg` wins, and
+The locale is chosen at boot. The value saved in `settings.cfg` wins (or in
+`profile.cfg` for a save from before the module split), and
 Brazilian Portuguese is the default. The settings panel's language tile opens
 a picker of the shipped locales and saves the choice. It names each language in its own
 words, so it is findable whichever language is active. Narration follows the

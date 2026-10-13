@@ -17,7 +17,17 @@
 ## about to be asked to hold still for a second on a target should meet that idea
 ## here first. And the hand trail is always on screen, because the first thing a
 ## player needs to know is that the machine can see them.
+##
+## The screen never changes scenes. When the player finishes or skips it saves
+## the profile and emits [signal finished]; the host decides where to go next.
+## Run on its own with nothing connected (F6 in the editor), it says so in a
+## warning instead of sitting on "ready" with no explanation.
+class_name UTFKctCalibrationUI
 extends Control
+
+## Emitted once, after the profile is saved. [param skipped] is true when the
+## player skipped and got the default profile.
+signal finished(skipped: bool)
 
 ## UTFKctAccessibilityManager's axis and edge constants, read from its script:
 ## autoload members cannot be read at compile time, and the step table has to
@@ -28,9 +38,10 @@ const AXIS_VERTICAL: int = AccessibilityManagerScript.AXIS_VERTICAL
 const EDGE_MIN: int = AccessibilityManagerScript.EDGE_MIN
 const EDGE_MAX: int = AccessibilityManagerScript.EDGE_MAX
 
-## Order matters: horizontal first, because sideways reach is the one Energy
-## Slice depends on most. Prompt and hint are localization keys, resolved per
-## step; the audio ids are untouched semantic ids for AudioManager.
+## Order matters: horizontal first, because sideways reach is the one most
+## games depend on. Prompt and hint are localization keys, resolved per step;
+## the audio ids are semantic narration ids for the host's
+## UTFKctHost.play_instruction hook.
 const STEPS: Array[Dictionary] = [
 	{
 		"axis": AXIS_HORIZONTAL,
@@ -119,10 +130,15 @@ var _sample_live: bool = false
 ## True while the prompt shows the step's fallback wording.
 var _prompt_fallback: bool = false
 
+## One warning per process when finished has no listener.
+static var _warned_unconnected: bool = false
+
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if theme == null:
+		theme = UTFKctSettings.ui_theme()
 
 	_prompt = get_node_or_null(prompt_label_path) as Label
 	_hint = get_node_or_null(hint_label_path) as Label
@@ -139,7 +155,8 @@ func _ready() -> void:
 	add_child(_dwell)
 
 	if _skip != null:
-		_skip.text = LocalizationManager.text(&"calibration.skip")
+		_skip.text = UTFKctHost.text(&"calibration.skip")
+	UTFKctHost.events.locale_changed.connect(_on_locale_changed)
 
 	_advance_step()
 	set_process(true)
@@ -150,7 +167,7 @@ func _process(delta: float) -> void:
 	if _finished:
 		return
 
-	if Input.is_action_just_pressed(&"calibration_skip"):
+	if InputMap.has_action(&"calibration_skip") and Input.is_action_just_pressed(&"calibration_skip"):
 		_skip_calibration()
 		return
 
@@ -342,13 +359,46 @@ func _advance_step() -> void:
 
 	_prompt_fallback = false
 	if _prompt != null:
-		_prompt.text = LocalizationManager.text(str(step["prompt_key"]))
+		_prompt.text = UTFKctHost.text(str(step["prompt_key"]))
 	if _hint != null:
-		_hint.text = LocalizationManager.text(&"calibration.move_first") if _needs_rearm else LocalizationManager.text(str(step["hint_key"]))
+		_hint.text = UTFKctHost.text(&"calibration.move_first") if _needs_rearm else UTFKctHost.text(str(step["hint_key"]))
 	if _step_label != null:
-		var step_format := LocalizationManager.text(&"calibration.step_count")
-		_step_label.text = step_format % [_step_index + 1, STEPS.size()] if step_format.contains("%d") else step_format
-	AudioManager.play_instruction(step["audio"] as StringName)
+		_step_label.text = _step_count_text()
+	UTFKctHost.play_instruction(step["audio"] as StringName)
+
+
+func _step_count_text() -> String:
+	var step_format := UTFKctHost.text(&"calibration.step_count")
+	return step_format % [_step_index + 1, STEPS.size()] if step_format.contains("%d") else step_format
+
+
+## Puts every visible word back in the new language, in whatever state the
+## screen is in: a step's prompt, its "got it" pause, or the final "ready".
+func _on_locale_changed(_code: String) -> void:
+	if _skip != null:
+		_skip.text = "" if _finished else UTFKctHost.text(&"calibration.skip")
+	if _finished:
+		if _prompt != null:
+			_prompt.text = UTFKctHost.text(&"calibration.ready")
+		return
+	if _step_index < 0 or _step_index >= STEPS.size():
+		return
+	var step := STEPS[_step_index]
+	var got_it := _pause_left > 0.0
+	if _prompt != null:
+		if got_it:
+			_prompt.text = UTFKctHost.text(&"calibration.got_it")
+		else:
+			var key := str(step["fallback_key"]) if _prompt_fallback and step.has("fallback_key") else str(step["prompt_key"])
+			_prompt.text = UTFKctHost.text(key)
+	if _hint != null:
+		if got_it:
+			_hint.text = ""
+		else:
+			_hint.text = UTFKctHost.text(&"calibration.move_first") if _needs_rearm else UTFKctHost.text(str(step["hint_key"]))
+	if _step_label != null:
+		_step_label.text = _step_count_text()
+	_update_status()
 
 
 ## A new edge only arms after a real move in that edge's direction, measured on
@@ -371,7 +421,7 @@ func _try_rearm(offset: Vector3) -> void:
 	_needs_rearm = false
 	_dwell.reset()
 	if _hint != null:
-		_hint.text = LocalizationManager.text(str(step["hint_key"]))
+		_hint.text = UTFKctHost.text(str(step["hint_key"]))
 
 
 ## Snapshot the hand the next step reads, so holding a pose, or the other hand
@@ -397,9 +447,9 @@ func _on_confirm() -> void:
 	if not UTFKctAccessibilityManager.record_calibration_extreme(int(step["axis"]), int(step["edge"])):
 		return
 	_snapshot_rearm_origin()
-	AudioManager.play_sfx(&"confirm")
+	UTFKctHost.play_sfx(&"confirm")
 	if _prompt != null:
-		_prompt.text = LocalizationManager.text(&"calibration.got_it")
+		_prompt.text = UTFKctHost.text(&"calibration.got_it")
 	if _hint != null:
 		_hint.text = ""
 	_pause_left = STEP_PAUSE_SECONDS
@@ -418,17 +468,17 @@ func _update_prompt(sample: Dictionary) -> void:
 		return
 	_prompt_fallback = fallback
 	var key := str(step["fallback_key"]) if fallback else str(step["prompt_key"])
-	_prompt.text = LocalizationManager.text(key)
+	_prompt.text = UTFKctHost.text(key)
 
 
 func _update_status() -> void:
 	if _status == null:
 		return
 	if not _tracked:
-		_status.text = LocalizationManager.text(&"calibration.looking_for_you")
+		_status.text = UTFKctHost.text(&"calibration.looking_for_you")
 		_status.add_theme_color_override("font_color", COLOUR_DIM)
 		return
-	_status.text = LocalizationManager.text(&"calibration.i_can_see_you")
+	_status.text = UTFKctHost.text(&"calibration.i_can_see_you")
 	_status.add_theme_color_override("font_color", COLOUR_TRAIL)
 
 
@@ -436,7 +486,7 @@ func _skip_calibration() -> void:
 	# A fresh default profile, not whatever half-finished capture is in flight.
 	UTFKctAccessibilityManager.cancel_calibration()
 	UTFKctAccessibilityManager.set_profile(UTFKctAccessibilityProfile.new())
-	_hand_off(UTFKctAccessibilityManager.get_profile())
+	_hand_off(UTFKctAccessibilityManager.get_profile(), true)
 
 
 func _complete() -> void:
@@ -445,17 +495,21 @@ func _complete() -> void:
 	_hand_off(UTFKctAccessibilityManager.get_profile())
 
 
-func _hand_off(profile: UTFKctAccessibilityProfile) -> void:
+func _hand_off(profile: UTFKctAccessibilityProfile, skipped: bool = false) -> void:
 	if _finished:
 		return
 	_finished = true
 	set_process(false)
-	SaveManager.save_profile(profile)
+	UTFKctAccessibilityManager.save_profile(profile)
 	if _prompt != null:
-		_prompt.text = LocalizationManager.text(&"calibration.ready")
+		_prompt.text = UTFKctHost.text(&"calibration.ready")
 	if _hint != null:
 		_hint.text = ""
 	if _skip != null:
 		_skip.text = ""
 	queue_redraw()
-	SceneManager.open_energy_slice()
+	if finished.get_connections().is_empty() and not _warned_unconnected:
+		_warned_unconnected = true
+		push_warning("UTFKctCalibrationUI: nothing is connected to finished(skipped), so the screen stays "
+			+ "here. The host connects finished and changes scene from it.")
+	finished.emit(skipped)

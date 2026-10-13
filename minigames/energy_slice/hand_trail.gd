@@ -8,7 +8,7 @@
 extends Node2D
 
 ## Core, edge and glow colours for each trail style, in the order of
-## UTFKctAccessibilityProfile.trail_style: blue, orange, green, purple.
+## GameSettings.trail_style: blue, orange, green, purple.
 const STYLES: Array[Dictionary] = [
 	{"core": Color("e8f6ff"), "edge": Color("2f7dff"), "glow": Color("3d8bff")},
 	{"core": Color("fff0dc"), "edge": Color("ff6414"), "glow": Color("ff7a2e")},

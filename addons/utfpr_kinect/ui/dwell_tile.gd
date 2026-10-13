@@ -59,7 +59,7 @@ const _VARIATIONS := {
 	Kind.CHOICE: &"TileChoice",
 }
 
-const CHECK_ICON := preload("res://assets/ui/theme/icons/gi_checkmark.png")
+const CHECK_ICON := preload("res://addons/utfpr_kinect/ui/theme/icons/gi_checkmark.png")
 
 @export var target_id: StringName = &""
 @export var enabled: bool = true
@@ -272,7 +272,7 @@ func _on_dwell_completed(completed_id: StringName) -> void:
 	if not UTFKctAccessibilityManager.is_reduced_motion():
 		_flash = FLASH_TIME
 	queue_redraw()
-	AudioManager.play_sfx(&"confirm")
+	UTFKctHost.play_sfx(&"confirm")
 	activated.emit()
 
 

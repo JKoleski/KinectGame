@@ -13,6 +13,12 @@ extends SceneTree
 const LOBBY_SCENE := "res://addons/utfpr_kinect/ui/lobby.tscn"
 const ENERGY_SLICE_SCENE := "res://scenes/minigames/energy_slice.tscn"
 const MISSING_SCENE := "res://tests/__no_such_scene__.tscn"
+const CALIBRATION_SCENE := "res://addons/utfpr_kinect/ui/calibration.tscn"
+## The route test skips calibration, which saves a profile. It saves here
+## instead of the player's profile.
+const ROUTE_SCRATCH := "user://lobby_route_test"
+## The language switches below save the choice in the game settings.
+const SETTINGS_PATH := "user://settings.cfg"
 const FRAME_MS: int = 33
 ## Long enough for a held raised hand to join (UTFKctPlayerRoster.join_hold_ms 600).
 const JOIN_MS: int = 800
@@ -26,7 +32,9 @@ var _texts: Dictionary
 var _clock: int = 10000
 var _bodies: Dictionary = {}
 var _unavailable: Array = []
+var _closed: Array = []
 var _config_before: String = ""
+var _settings_before: Variant = null
 var _config_existed: bool = false
 
 var _passed: int = 0
@@ -62,6 +70,8 @@ func _run() -> void:
 	await _test_waiting_and_mouse()
 	await _test_layout_keeps_the_top_clear()
 	await _test_energy_slice_title()
+	await _test_language_switch_while_open()
+	await _test_scene_manager_routes_module_screens()
 
 	_im.call("set_test_bodies", null)
 	_im.call("set_test_clock", -1)
@@ -107,7 +117,7 @@ func _test_words_and_voice() -> void:
 	_expect(same, "every lobby narration id maps to the key its line shows")
 
 	for code in LOCALES:
-		var table: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://locales/%s.json" % code))
+		var table: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://addons/utfpr_kinect/locales/%s.json" % code))
 		var lobby: Dictionary = table["ui"]["lobby"]
 		var numbered := true
 		for i in range(seats):
@@ -219,8 +229,10 @@ func _test_start_keeps_seats_and_back_frees_them(multiplayer_before: bool) -> vo
 	_step_for(JOIN_MS)
 	lobby.call("refresh")
 	_unavailable.clear()
+	_closed.clear()
 	start.emit_signal(&"activated")
 	_expect(not _im.call("is_lobby_open"), "Start closes the session")
+	_expect(_closed == [true], "Start emits closed(true) once (%s)" % [_closed])
 	_expect(_unavailable.has(&"energy_slice"), "Start goes to Energy Slice")
 	_expect_int(_occupied(), 1, "Start keeps the seats")
 	_expect(_im.call("is_multiplayer_enabled"), "Start leaves multiplayer on")
@@ -237,7 +249,9 @@ func _test_start_keeps_seats_and_back_frees_them(multiplayer_before: bool) -> vo
 	_expect_spoken(lobby, [&"lobby_intro", &"lobby_raise_p2"], "a kept seat is not greeted again")
 
 	_unavailable.clear()
+	_closed.clear()
 	lobby.call("_on_back")
+	_expect(_closed == [false], "Back emits closed(false) once (%s)" % [_closed])
 	_expect(not _im.call("is_lobby_open"), "Back closes the session")
 	_expect(_unavailable.has(&"energy_slice"), "Back goes to Energy Slice")
 	_expect_int(_occupied(), 0, "Back frees every seat")
@@ -395,12 +409,108 @@ func _test_energy_slice_title() -> void:
 	await process_frame
 
 
+## The lobby and calibration re-read their words on UTFKctHost's
+## locale_changed, in the same call as the switch, before any frame runs.
+func _test_language_switch_while_open() -> void:
+	_begin("the lobby and calibration follow a language switch while open")
+	var localization := root.get_node(^"LocalizationManager")
+	localization.call("set_locale", "en")
+	_reset_input(2)
+	var lobby := _open_lobby()
+	_step(1)
+	lobby.call("refresh")
+	var title := lobby.get("_title") as Label
+	var english := title.text if title != null else ""
+	var back := _tile(lobby, &"lobby_back")
+	var back_title := back.get_node_or_null(^"Column/Title") as Label if back != null else null
+	localization.call("set_locale", "de")
+	_expect(title != null and title.text == _word("ui.lobby.title") and title.text != english,
+		"the lobby title switches at once (%s)" % [title.text if title != null else "<none>"])
+	_expect(back_title != null and back_title.text == _word("ui.lobby.back"),
+		"and so do the tiles (%s)" % [back_title.text if back_title != null else "<none>"])
+	_im.call("close_lobby_session", false)
+	lobby.queue_free()
+	await process_frame
+
+	localization.call("set_locale", "en")
+	var calibration := (load(CALIBRATION_SCENE) as PackedScene).instantiate()
+	root.add_child(calibration)
+	await process_frame
+	var steps: Array = calibration.get_script().get_script_constant_map()["STEPS"]
+	var prompt := calibration.get("_prompt") as Label
+	var skip := calibration.get("_skip") as Label
+	var english_prompt := prompt.text if prompt != null else ""
+	localization.call("set_locale", "de")
+	_expect(prompt != null and prompt.text == _word(str(steps[0]["prompt_key"])) and prompt.text != english_prompt,
+		"the calibration prompt switches at once (%s)" % [prompt.text if prompt != null else "<none>"])
+	_expect(skip != null and skip.text == _word("calibration.skip"),
+		"and so does the skip line (%s)" % [skip.text if skip != null else "<none>"])
+	root.get_node(^"UTFKctAccessibilityManager").call("cancel_calibration")
+	calibration.queue_free()
+	await process_frame
+	localization.call("set_locale", "en")
+
+
+## The real path: SceneManager._go changes scene, waits for scene_changed and
+## connects the new screen, and the screen's own signal brings the player back
+## to Energy Slice.
+func _test_scene_manager_routes_module_screens() -> void:
+	_begin("SceneManager connects module screens it opens and follows their signals")
+	var access := root.get_node(^"UTFKctAccessibilityManager")
+	var saved_profile := (access.call("get_profile") as Resource).duplicate()
+	var setting := "utfpr_kinect/storage/profile_path"
+	var saved_path: Variant = ProjectSettings.get_setting(setting)
+	ProjectSettings.set_setting(setting, ROUTE_SCRATCH + "/profile.cfg")
+	_reset_input(2)
+
+	_sm.call("open_calibration")
+	var calibration := await _until_scene(CALIBRATION_SCENE)
+	_expect(calibration != null, "open_calibration shows calibration")
+	if calibration != null:
+		_expect(calibration.get_signal_connection_list(&"finished").size() == 1,
+			"SceneManager connected finished once")
+		calibration.call("_skip_calibration")
+		_expect(await _until_scene(ENERGY_SLICE_SCENE) != null, "finishing calibration opens Energy Slice")
+		_expect(_sm.call("get_current_scene_id") == &"energy_slice", "SceneManager records energy_slice")
+
+	_sm.call("open_lobby")
+	var lobby := await _until_scene(LOBBY_SCENE)
+	_expect(lobby != null, "open_lobby shows the lobby")
+	if lobby != null:
+		_expect(lobby.get_signal_connection_list(&"closed").size() == 1, "SceneManager connected closed once")
+		lobby.call("_on_back")
+		_expect(await _until_scene(ENERGY_SLICE_SCENE) != null, "Back from the lobby opens Energy Slice")
+
+	unload_current_scene()
+	await process_frame
+	ProjectSettings.set_setting(setting, saved_path)
+	access.call("set_profile", saved_profile)
+	for file_name in DirAccess.get_files_at(ROUTE_SCRATCH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path("%s/%s" % [ROUTE_SCRATCH, file_name]))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(ROUTE_SCRATCH))
+
+
 # --- Fixtures ----------------------------------------------------------------
 
 
+## The current scene once it is [param path] and SceneManager has had a frame
+## to connect it, or null after two seconds of frames.
+func _until_scene(path: String) -> Node:
+	for i in 120:
+		await process_frame
+		if current_scene != null and current_scene.scene_file_path == path and current_scene.is_node_ready():
+			await process_frame
+			return current_scene
+	return null
+
+
+## Wired the way SceneManager wires the real scene, plus a record of every
+## closed(start) the lobby emits.
 func _open_lobby() -> Control:
 	var lobby := (load(LOBBY_SCENE) as PackedScene).instantiate() as Control
 	root.add_child(lobby)
+	_sm.call("connect_screen", lobby)
+	lobby.connect(&"closed", func(start: bool) -> void: _closed.append(start))
 	return lobby
 
 
@@ -477,6 +587,7 @@ func _config_text() -> String:
 func _backup_config() -> void:
 	_config_existed = FileAccess.file_exists(_config_path())
 	_config_before = _config_text()
+	_settings_before = FileAccess.get_file_as_bytes(SETTINGS_PATH) if FileAccess.file_exists(SETTINGS_PATH) else null
 
 
 func _restore_config() -> void:
@@ -487,6 +598,14 @@ func _restore_config() -> void:
 			file.close()
 	elif FileAccess.file_exists(_config_path()):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(_config_path()))
+	if _settings_before != null:
+		var settings := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
+		if settings != null:
+			settings.store_buffer(_settings_before)
+			settings.close()
+	elif FileAccess.file_exists(SETTINGS_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SETTINGS_PATH))
+	root.get_node(^"SaveManager").call("reload_settings")
 
 
 # --- Harness -----------------------------------------------------------------

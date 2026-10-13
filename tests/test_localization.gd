@@ -34,10 +34,21 @@
 ## take the suite with it. Everything is loaded inside the first process frame.
 extends SceneTree
 
+## The chosen locale lives in the game settings; older builds kept it in the
+## profile, which is still read until settings.cfg exists.
 const PROFILE_PATH: String = "user://profile.cfg"
-const BACKUP_PATH: String = "user://profile.cfg.loctestbackup"
+const SETTINGS_PATH: String = "user://settings.cfg"
+const BACKUP_SUFFIX: String = ".loctestbackup"
 
 const LOCALES_DIRECTORY: String = "res://locales"
+const MODULE_LOCALES_DIRECTORY: String = "res://addons/utfpr_kinect/locales"
+## Module keys this game words its own way. Any other key in both the game and
+## the module tables is a copy that will drift.
+const GAME_OVERRIDES: PackedStringArray = [
+	"ui.accessibility.subtitle_actions",
+	"ui.accessibility.tiles.acc_more",
+	"ui.accessibility.note.acc_motion",
+]
 const FIXTURE_DIRECTORY: String = "res://tests/fixtures/locales"
 const FALLBACK_LOCALE: String = "en"
 const SECOND_LOCALE: String = "de"
@@ -94,6 +105,7 @@ func _process(_delta: float) -> bool:
 	_test_english_completeness()
 	_test_no_orphans()
 	_test_shipped_locales_match()
+	_test_module_tables()
 	_test_set_locale_persists_and_signals()
 	_test_language_tile()
 	_test_voice_selection()
@@ -197,9 +209,13 @@ func _collect_referenced_keys() -> void:
 		_referenced[str(keys[id])] = "narration_texts.gd"
 
 	var access: Dictionary = load("res://addons/utfpr_kinect/ui/accessibility_ui.gd").get_script_constant_map()
-	for source: Array in [access["SETTING_TILES"], access["ACTION_TILES"], access["LOOK_TILES"]]:
+	for source: Array in [access["SETTING_TILES"], access["ACTION_TILES"], access["HOST_PAGE_NAV_TILES"]]:
 		for entry: Dictionary in source:
 			_referenced["ui.accessibility.tiles.%s" % String(entry["id"])] = "accessibility_ui.gd"
+	# This game's tiles on that panel take their titles the same way.
+	var host_tile := RegEx.create_from_string("\"id\": &\"([a-z_]+)\"")
+	for found in host_tile.search_all(FileAccess.get_file_as_string("res://ui/game_settings_pages.gd")):
+		_referenced["ui.accessibility.tiles.%s" % found.get_string(1)] = "game_settings_pages.gd"
 
 
 func _is_localization_key(candidate: String) -> bool:
@@ -266,8 +282,10 @@ func _test_boot_locale_detection() -> void:
 	_begin("boot uses the saved choice, else the pt-br default, never the OS")
 	# The backup at the top of the run holds the original; removing the file
 	# here is what a fresh install looks like to the manager.
-	if FileAccess.file_exists(PROFILE_PATH):
-		DirAccess.remove_absolute(PROFILE_PATH)
+	for path in [PROFILE_PATH, SETTINGS_PATH]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	root.get_node(^"SaveManager").call("reload_settings")
 	_expect(
 		String(_lm.call("_initial_locale")) == "pt-br",
 		"a fresh save boots pt-br (got %s)" % String(_lm.call("_initial_locale"))
@@ -339,9 +357,11 @@ func _test_set_locale_persists_and_signals() -> void:
 ## locale, read from that locale's table.
 func _test_language_tile() -> void:
 	_begin("the settings language picker lists every language, switches, persists and re-renders")
-	var panel := _instantiate("res://addons/utfpr_kinect/ui/accessibility_ui.tscn")
-	if panel == null:
+	# The language tile is this game's, added by the settings scene.
+	var host := _instantiate("res://scenes/settings.tscn")
+	if host == null:
 		return
+	var panel := host.get_node(^"Panel")
 	var locales: PackedStringArray = _lm.call("get_available_locales")
 	_expect(locales.size() >= 2, "at least two locales are shipped")
 	panel.call("_show_page", 1)
@@ -385,9 +405,11 @@ func _test_language_tile() -> void:
 		"the tile's value is the new language's own name"
 	)
 	var page_cue := panel.get_node_or_null(NodePath("Layout/Header/Page")) as Label
+	var expected_cue := str(switched.get("ui.accessibility.page_cue", "")) % [
+		str(switched.get("ui.accessibility.subtitle_actions", "")), 2, 3]
 	_expect(
-		page_cue != null and page_cue.text == str(switched.get("ui.accessibility.subtitle_actions", "")),
-		"the page re-rendered in the new locale"
+		page_cue != null and page_cue.text == expected_cue,
+		"the page re-rendered in the new locale (%s)" % (page_cue.text if page_cue != null else "")
 	)
 
 	# Choosing the language already in use changes nothing.
@@ -399,7 +421,51 @@ func _test_language_tile() -> void:
 	_activate_tile(panel, StringName("acc_lang_choice_%d" % locales.find(before)))
 	_expect(String(_lm.call("get_locale")) == before, "the starting language can be chosen back")
 
-	panel.queue_free()
+	host.queue_free()
+
+
+## The module ships its own words and this game's tables sit on top. Each set
+## covers its own keys in every language, the two overlap only where the game
+## deliberately words a module key its own way, and the module hook serves the
+## game's words while this game runs.
+func _test_module_tables() -> void:
+	_begin("the module tables are complete, and the game overrides only what it means to")
+	var game := _read_tables(LOCALES_DIRECTORY)
+	var module := _read_tables(MODULE_LOCALES_DIRECTORY)
+	_expect(module.has("en") and module.has("pt-br") and module.has("de"),
+		"the module ships en, pt-br and de (%s)" % [module.keys()])
+	for tables: Dictionary in [game, module]:
+		var english: Dictionary = tables.get("en", {})
+		for code: String in tables:
+			var mismatched: PackedStringArray = []
+			for key: String in english:
+				if not (tables[code] as Dictionary).has(key):
+					mismatched.append(key)
+			for key: String in tables[code]:
+				if not english.has(key):
+					mismatched.append(key)
+			_expect(mismatched.is_empty(), "%s matches its English set key for key (%s)" % [code, mismatched])
+	var overlap: PackedStringArray = []
+	for key: String in game.get("en", {}):
+		if (module.get("en", {}) as Dictionary).has(key) and not GAME_OVERRIDES.has(key):
+			overlap.append(key)
+	_expect(overlap.is_empty(), "the game repeats no module key it does not override (%s)" % [overlap])
+	for key in GAME_OVERRIDES:
+		_expect((module.get("en", {}) as Dictionary).has(key), "the module has its own words for %s" % key)
+	_expect(not (game.get("en", {}) as Dictionary).has("calibration.got_it"), "calibration words live in the module")
+	var host_text: String = UTFKctHost.text("ui.accessibility.tiles.acc_more")
+	_expect(host_text == String(_lm.call("text", "ui.accessibility.tiles.acc_more")),
+		"module screens get the game's words through the host hook")
+
+
+func _read_tables(directory: String) -> Dictionary:
+	var tables := {}
+	for file_name in DirAccess.get_files_at(directory):
+		if file_name.ends_with(".json"):
+			var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(directory + "/" + file_name))
+			if parsed is Dictionary:
+				tables[file_name.get_basename()] = UTFKctHost.flatten(parsed)
+	return tables
 
 
 func _test_voice_selection() -> void:
@@ -478,25 +544,29 @@ func _files_under(path: String) -> PackedStringArray:
 
 
 func _backup_profile() -> void:
-	if not FileAccess.file_exists(PROFILE_PATH):
-		return
-	var data := FileAccess.get_file_as_bytes(PROFILE_PATH)
-	var backup := FileAccess.open(BACKUP_PATH, FileAccess.WRITE)
-	if backup != null:
-		backup.store_buffer(data)
-		backup.close()
+	for path in [PROFILE_PATH, SETTINGS_PATH]:
+		if not FileAccess.file_exists(path):
+			continue
+		var data := FileAccess.get_file_as_bytes(path)
+		var backup := FileAccess.open(path + BACKUP_SUFFIX, FileAccess.WRITE)
+		if backup != null:
+			backup.store_buffer(data)
+			backup.close()
 
 
 func _restore_profile() -> void:
-	if FileAccess.file_exists(BACKUP_PATH):
-		var data := FileAccess.get_file_as_bytes(BACKUP_PATH)
-		var restored := FileAccess.open(PROFILE_PATH, FileAccess.WRITE)
-		if restored != null:
-			restored.store_buffer(data)
-			restored.close()
-		DirAccess.remove_absolute(BACKUP_PATH)
-	elif FileAccess.file_exists(PROFILE_PATH):
-		DirAccess.remove_absolute(PROFILE_PATH)
+	for path in [PROFILE_PATH, SETTINGS_PATH]:
+		var backup_path: String = path + BACKUP_SUFFIX
+		if FileAccess.file_exists(backup_path):
+			var data := FileAccess.get_file_as_bytes(backup_path)
+			var restored := FileAccess.open(path, FileAccess.WRITE)
+			if restored != null:
+				restored.store_buffer(data)
+				restored.close()
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(backup_path))
+		elif FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	root.get_node(^"SaveManager").call("reload_settings")
 
 
 func _begin(title: String) -> void:

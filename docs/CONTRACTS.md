@@ -16,6 +16,12 @@ bridge process -> addons/utfpr_kinect/core/adapters -> UTFKctInputManager -> UTF
 
 An arrow is the only permitted direction of dependency. Concretely:
 
+- Nothing under `addons/utfpr_kinect/` may name a game autoload
+  (`LocalizationManager`, `AudioManager`, `SceneManager`, `SaveManager`,
+  `GameManager`) or a `res://` path outside the addon. Module screens reach the
+  game through `UTFKctHost` hooks and their own signals.
+  `tests/test_module_boundary.gd` enforces this.
+
 - Nothing outside `addons/utfpr_kinect/core/adapters/` may mention UDP, JSON, `kinect_v1`, or `kinect_v2`.
 - Nothing in `minigames/` or `ui/` may read raw joints. They consume normalized
   values and signals.
@@ -307,16 +313,114 @@ const MINIMUM_SPAN := 0.06                  # calibration and save repair keep a
 @export var dead_zone: float = 0.02
 @export var seated_mode: bool = true
 @export var reduced_motion: bool = false
-@export var voice_instructions: bool = true
-@export var timers_enabled: bool = false
-@export var trail_style: int = 0            # hand trail colour: 0 blue, 1 orange, 2 green, 3 purple
-@export var background_style: int = 0       # playfield tile: 0 dark, 1 mid, 2 light green
 
 func normalize_joint(state: UTFKctPlayerInputState, id: int) -> Vector2   # clamped 0..1; -1,-1 if absent
 ```
 
-Older saves also hold `preferred_hand` and `auto_hand`. SaveManager ignores
-both keys on load and removes them on the next save.
+The profile holds only module fields. Older saves also hold `preferred_hand`,
+`auto_hand` and `timers_enabled`. `UTFKctProfileStore` ignores those keys on
+load and removes them on the next save. It leaves every other key in the file
+alone, so `trail_style`, `background_style`, `voice_instructions` and `locale`
+in an old `profile.cfg` survive until SaveManager moves them to
+`settings.cfg`.
+
+## addons/utfpr_kinect/core/profile_store.gd  (`UTFKctProfileStore`)
+
+```gdscript
+const LEGACY_KEYS: PackedStringArray = ["preferred_hand", "auto_hand", "timers_enabled"]
+const LEGACY_PATH: String = "user://profile.cfg"
+static func source_path(path: String) -> String  # path if it exists, else LEGACY_PATH if that exists, else path
+static func read(path: String, report: Dictionary = {}) -> UTFKctAccessibilityProfile   # never null
+static func write(p: UTFKctAccessibilityProfile, path: String) -> Error   # creates parent folders
+static func exists(path: String) -> bool
+static func repair(p: UTFKctAccessibilityProfile) -> void
+```
+
+UTFKctAccessibilityManager owns the file through these:
+
+```gdscript
+func set_profile(profile: UTFKctAccessibilityProfile) -> void
+func load_profile() -> UTFKctAccessibilityProfile     # reads utfpr_kinect/storage/profile_path
+func save_profile(profile: UTFKctAccessibilityProfile = null) -> void
+func has_saved_profile() -> bool                      # a calibrated profile is on disk
+func last_load_used_defaults() -> bool
+```
+
+The game must run correctly when the file is missing or corrupt. Every read is
+type checked, and `repair` fixes inverted or zero-width limits. `read` and
+`exists` go through `source_path`, so a profile path with no file yet falls
+back to the legacy `user://profile.cfg`. `write` always writes the configured
+path.
+
+## addons/utfpr_kinect/core/settings.gd  (`UTFKctSettings`)
+
+Reads the module's project settings with
+`ProjectSettings.get_setting(name, default)`, so a project that never set one
+gets the default.
+
+| Setting | Default | This game |
+| --- | --- | --- |
+| `utfpr_kinect/storage/profile_path` | `user://utfpr_kinect/profile.cfg` | `user://profile.cfg` |
+| `utfpr_kinect/storage/bridge_config_path` | `user://utfpr_kinect/bridge.cfg` | `user://bridge.cfg` |
+| `utfpr_kinect/bridge/editor_root` | `addons/utfpr_kinect/bridge` | default |
+| `utfpr_kinect/bridge/export_subfolder` | `bridge` | default |
+| `utfpr_kinect/bridge/udp_port` | `27015` | default |
+| `utfpr_kinect/bridge/autostart` | `true` | default |
+| `utfpr_kinect/bridge/default_variant` | `auto` | default |
+| `utfpr_kinect/multiplayer/max_players` | `6` | default |
+| `utfpr_kinect/multiplayer/join_mode` | `raise_hand` | default |
+| `utfpr_kinect/multiplayer/cursor_mode` | `follow` | default |
+| `utfpr_kinect/ui/theme` | `res://addons/utfpr_kinect/ui/theme/utfpr_kinect_theme.tres` (`""` inherits) | `res://assets/ui/theme/game_theme.tres` |
+
+```gdscript
+const PREFIX := "utfpr_kinect/"
+static func get_value(setting: String) -> Variant      # setting without the prefix
+static func default_of(setting: String) -> Variant
+static func get_string(setting: String) -> String
+static func get_int(setting: String) -> int
+static func get_bool(setting: String) -> bool
+static func profile_path() -> String
+static func bridge_config_path() -> String
+static func udp_port() -> int
+static func ui_theme() -> Theme                        # null when the setting is "": screens inherit
+# ui_theme: unset gives the module theme, a path gives that theme, a path that
+# does not load warns once and gives the module theme.
+static func save_config(config: ConfigFile, path: String) -> Error   # creates parent folders
+```
+
+## addons/utfpr_kinect/core/host.gd  (`UTFKctHost`)
+
+What the module asks of the game: words, narration and sounds. Module screens
+call these static functions, and each runs a replaceable hook.
+
+```gdscript
+const HOOKS: Array[StringName] = [&"text", &"has_text", &"play_instruction",
+	&"stop_instruction", &"set_narration_enabled", &"play_sfx"]
+class Events extends RefCounted:
+	signal locale_changed(code: String)
+static var events: Events                  # connect here; static classes cannot declare signals
+
+static func set_hook(hook: StringName, callable: Callable) -> void   # invalid Callable restores the default
+static func get_hooks() -> Dictionary
+static func set_hooks(hooks: Dictionary) -> void
+static func reset() -> void
+static func text(key: String) -> String
+static func has_text(key: String) -> bool
+static func play_instruction(id: StringName) -> void
+static func stop_instruction() -> void
+static func set_narration_enabled(enabled: bool) -> void
+static func play_sfx(id: StringName) -> void
+static func notify_locale_changed(code: String) -> void    # emits events.locale_changed
+static func set_locale(code: String) -> void               # language of the default text hook
+static func get_locale() -> String
+static func module_tables() -> Dictionary                  # code -> flat {key -> words}
+static func default_text(key: String) -> String
+```
+
+With no hooks set, `text` reads `addons/utfpr_kinect/locales/<code>.json`
+(then `en`, then the key itself) and the sound hooks do nothing.
+LocalizationManager registers `text` and `has_text` and calls
+`notify_locale_changed`. AudioManager registers the other four.
 
 ## addons/utfpr_kinect/core/gestures
 
@@ -487,6 +591,7 @@ signal locale_changed(code: String)
 
 func text(key: String) -> String                  # the words, or the key itself
 func lookup(key: String) -> Dictionary            # {"text": String, "locale": String}
+func text_in(code: String, key: String) -> String # one locale's words, for the language picker
 func has(key: String) -> bool
 func set_locale(code: String) -> void             # persists via SaveManager
 func get_locale() -> String
@@ -516,6 +621,12 @@ warning, saves the choice through `SaveManager.save_locale`, and emits
 `locale_changed`. The settings panel's language tile is the production path to
 `set_locale`. Nothing hardcodes a locale code except `en` (fallback) and
 `pt-br` (default).
+
+Module words. At startup the manager merges the module's tables from
+`addons/utfpr_kinect/locales/` under this game's tables, for the codes this
+game ships. A key in `locales/<code>.json` overrides the module's words for
+the same key. The manager then registers itself as the `UTFKctHost` text hook
+and calls `UTFKctHost.notify_locale_changed` on every switch.
 
 Godot's own `Object.tr()` and the CSV translation server are unused.
 
@@ -565,31 +676,60 @@ func open_settings() -> void
 func open_energy_slice() -> void
 func open_lobby() -> void                         # id &"lobby"
 func get_current_scene_id() -> StringName
+func connect_screen(node: Node) -> void           # wires module screen signals; idempotent
 ```
 
 A missing scene file shows a developer notice with the path and emits
 `scene_unavailable`, never a crash.
 
+Module screens never change scenes. After each scene change SceneManager calls
+`connect_screen` on the new scene. It connects `UTFKctCalibrationUI.finished`
+and `UTFKctPlayLobby.closed` to `open_energy_slice()`.
+
 ## autoload/save_manager.gd  (`SaveManager`)
 
+The game's own settings in `user://settings.cfg`. The profile belongs to the
+module (see `UTFKctProfileStore`).
+
 ```gdscript
-func load_profile() -> UTFKctAccessibilityProfile       # never null
-func save_profile(p: UTFKctAccessibilityProfile) -> void
-func has_profile() -> bool                        # a calibrated profile is on disk
-func last_load_used_defaults() -> bool
+signal settings_changed(settings: GameSettings)
+const SETTINGS_PATH: String = "user://settings.cfg"
+
+func get_settings() -> GameSettings               # never null; loaded once, then shared
+func save_settings(settings: GameSettings = null) -> void
+func reload_settings() -> GameSettings
 func get_saved_locale() -> String                 # "" when none was saved
 func save_locale(code: String) -> void
 ```
 
-The game must run correctly when the save file is missing or corrupt. Every
-read is type checked, and `_repair` fixes inverted or zero-width limits.
+Until `settings.cfg` exists, the four values are read from the `[profile]`
+section of the module's profile file, found the way the module finds it
+(`UTFKctProfileStore.source_path(UTFKctSettings.profile_path())`), so an
+existing save keeps every value.
+The first save writes `settings.cfg` and leaves `profile.cfg` alone. On
+startup and on every save SaveManager passes `voice_instructions` to
+`AudioManager.set_narration_enabled`.
+
+## data/game_settings.gd  (`GameSettings`)
+
+```gdscript
+class_name GameSettings extends RefCounted
+const TRAIL_STYLE_COUNT: int = 4
+const BACKGROUND_COUNT: int = 3
+var trail_style: int = 0          # hand trail colour: 0 blue, 1 orange, 2 green, 3 purple
+var background_style: int = 0     # playfield tile: 0 dark, 1 mid, 2 light green
+var voice_instructions: bool = true
+var locale: String = ""           # "" before the player chose one
+```
 
 ## ui
 
 ```gdscript
 # ui/boot.gd, root of scenes/main.tscn
-# Installs the debug overlay, applies the saved profile, then on the next frame
-# opens Energy Slice when SaveManager.has_profile() is true, calibration otherwise.
+# Installs the debug overlay and connects its recalibrate_requested to
+# SceneManager.open_calibration, applies the saved profile, then on the next
+# frame opens Energy Slice when UTFKctAccessibilityManager.has_saved_profile()
+# is true, calibration otherwise.
 ```
 
 ```gdscript
@@ -604,14 +744,50 @@ func is_hint_visible() -> bool
 ```gdscript
 class_name UTFKctAccessibilityUI            # the settings panel
 signal closed()
+signal calibration_requested()             # the Calibrate tile
+signal defaults_restored()                 # after Reset
+const PAGE_ACTIONS: int = 1                # the second module page
+const FIRST_HOST_PAGE := 2
 @export var allow_calibration: bool = true
 func get_page() -> int
+func get_page_count() -> int               # module pages plus host pages
+func add_page(subtitle_key: StringName, columns: int = 3) -> int
+func add_tile(page: int, entry: Dictionary, position: int = -1) -> void
 func get_visible_target_ids() -> Array[StringName]
 ```
 
+`add_tile` entries take `id`, `role` (`&"setting"`, `&"toggle"` or
+`&"action"`), `icon`, and optional `title_key`, `note_key`, `explain_key`.
+A toggle takes `value` and `toggle` Callables. A setting takes `state`,
+`choices` (each choice may carry a `visual` Control) and `choose`. An action
+takes `activate` or `opens_page`. The panel saves the profile and re-renders
+after every host callback. `addons/utfpr_kinect/docs/KINECT_INTEGRATION.md`
+has the full table.
+
 ```gdscript
 class_name SettingsHost extends Control   # root of scenes/settings.tscn
-# Hosts UTFKctAccessibilityUI and calls SceneManager.open_energy_slice() on closed.
+# Hosts UTFKctAccessibilityUI, calls GameSettingsPages.install(panel), connects
+# calibration_requested to SceneManager.open_calibration and closed to
+# SceneManager.open_energy_slice.
+```
+
+```gdscript
+class_name GameSettingsPages extends RefCounted   # ui/game_settings_pages.gd
+static func install(panel: UTFKctAccessibilityUI) -> void
+static func short_code(code: String) -> String     # "pt-br" -> "PT"
+# Adds acc_lang and acc_narration to PAGE_ACTIONS, an acc_look tile that opens
+# a look page with acc_trail and acc_background, and resets those settings on
+# defaults_restored. Reads and writes GameSettings through SaveManager.
+```
+
+```gdscript
+class_name UTFKctDebugOverlay extends CanvasLayer   # F1
+signal recalibrate_requested()                       # F2
+static func install(tree: SceneTree) -> CanvasLayer
+static func add_section(title: String, rows: Callable) -> void   # rows() -> Dictionary; same title replaces
+static func remove_section(title: String) -> void
+static func get_section_titles() -> PackedStringArray
+# GameManager adds the SESSION section (rounds played, last and best score).
 ```
 
 ```gdscript
@@ -623,9 +799,11 @@ func get_prompt_key() -> String          # locale key of the prompt line
 func get_last_spoken() -> Array[StringName]   # narration ids of the last announcement
 func get_seat_cards() -> Array[PanelContainer]
 func refresh() -> void                   # re-read the roster; runs every frame
+signal closed(start: bool)              # Start true, Back and ui_cancel false
 # Tiles &"lobby_start" (primary) and &"lobby_back" (nav). Opens a lobby session
-# on _ready; Start, Back and ui_cancel close it and open Energy Slice. Leaving
-# any other way while it is open closes it as Start.
+# on _ready; Start, Back and ui_cancel close it and emit closed. The host
+# decides where to go next. Leaving any other way while it is open closes it
+# as Start.
 ```
 
 ```gdscript
@@ -649,8 +827,23 @@ A tile fires once per hold and re-arms only after every hand has left it.
 
 `UTFKctDwellProgress` (a `Sprite2D`) draws the dwell ring; `only_hand` limits it to
 one hand's holds. `addons/utfpr_kinect/ui/calibration_ui.gd` runs the four-step calibration (left
-hand left, right hand right, both hands up, both hands down) and calls
-`SceneManager.open_energy_slice()` when it finishes or is skipped.
+hand left, right hand right, both hands up, both hands down). It saves the
+profile and emits `finished(skipped: bool)` (class `UTFKctCalibrationUI`)
+when it finishes or is skipped. Calibration and the lobby re-read their words
+on `UTFKctHost.events.locale_changed`. Either screen logs one warning per
+process when its signal fires with nothing connected.
+
+## addons/utfpr_kinect/plugin.gd
+
+`plugin.cfg` names this `@tool` EditorPlugin. Enabling the plugin registers
+the module project settings with their hints, adds the autoloads
+`UTFKctAccessibilityManager` then `UTFKctInputManager`, and adds any missing
+input actions (`debug_swipe_left`, `debug_swipe_right`,
+`debug_toggle_overlay`, `debug_recalibrate`, `calibration_skip`). It never replaces an action the
+project already has. If `UTFKctInputManager` is listed before
+`UTFKctAccessibilityManager`, enabling moves it after. Disabling removes the two autoloads and keeps the
+settings and actions. Module code checks `InputMap.has_action` before every
+action lookup, so a missing action costs that shortcut and nothing else.
 
 ## Models
 

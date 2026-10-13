@@ -71,7 +71,7 @@ func _ready() -> void:
 	_on_pointers_changed(UTFKctInputManager.get_pointer_ids())
 
 	_apply_hint_text()
-	LocalizationManager.locale_changed.connect(_on_locale_changed)
+	UTFKctHost.events.locale_changed.connect(_on_locale_changed)
 	if _hint != null:
 		_hint.visible = false
 		_hint.modulate.a = 0.0
@@ -82,7 +82,7 @@ func _ready() -> void:
 
 func _apply_hint_text() -> void:
 	if _hint_label != null and not hint_key.is_empty():
-		_hint_label.text = LocalizationManager.text(hint_key)
+		_hint_label.text = UTFKctHost.text(hint_key)
 
 
 func _on_locale_changed(_locale: String) -> void:

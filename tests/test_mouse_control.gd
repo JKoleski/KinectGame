@@ -16,6 +16,7 @@ extends SceneTree
 
 const BRIDGE_PATH := "user://bridge.cfg"
 const PROFILE_PATH := "user://profile.cfg"
+const SETTINGS_PATH := "user://settings.cfg"
 const SCRATCH_CONFIG := "user://bridge.mousetest.cfg"
 const FRAME_S: float = 1.0 / 30.0
 const FRAME_MS: int = 33
@@ -34,6 +35,7 @@ var _clock: int = 200000
 
 var _saved_bridge: Variant = null
 var _saved_profile: Variant = null
+var _saved_settings: Variant = null
 var _saved: Dictionary = {}
 
 
@@ -544,11 +546,13 @@ func _test_seats_survive_a_hand_off_both_ways() -> void:
 func _backup_files() -> void:
 	_saved_bridge = FileAccess.get_file_as_bytes(BRIDGE_PATH) if FileAccess.file_exists(BRIDGE_PATH) else null
 	_saved_profile = FileAccess.get_file_as_bytes(PROFILE_PATH) if FileAccess.file_exists(PROFILE_PATH) else null
+	_saved_settings = FileAccess.get_file_as_bytes(SETTINGS_PATH) if FileAccess.file_exists(SETTINGS_PATH) else null
 
 
 func _restore_files() -> void:
 	_restore_bytes(BRIDGE_PATH, _saved_bridge)
 	_restore_bytes(PROFILE_PATH, _saved_profile)
+	_restore_bytes(SETTINGS_PATH, _saved_settings)
 
 
 func _restore_bytes(path: String, data: Variant) -> void:

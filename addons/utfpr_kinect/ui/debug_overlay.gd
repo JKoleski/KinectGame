@@ -13,8 +13,15 @@
 ## It installs itself as a child of the window root rather than of a scene, so it
 ## survives every scene change and is available during a minigame that is still
 ## being written.
+##
+## The overlay never changes scenes. F2 emits [signal recalibrate_requested] and
+## the host opens its calibration screen. A host adds its own rows (scores,
+## session state) with [method add_section].
 class_name UTFKctDebugOverlay
 extends CanvasLayer
+
+## F2 was pressed. The host connects this to its calibration screen.
+signal recalibrate_requested()
 
 const BridgeSupervisorScript = preload("res://addons/utfpr_kinect/core/bridge_supervisor.gd")
 
@@ -49,6 +56,31 @@ var _label: RichTextLabel
 var _panel: PanelContainer
 var _bridge_label: RichTextLabel
 var _refresh_left: float = 0.0
+
+## Host sections, in the order they were added: {"title": String, "rows": Callable}.
+static var _sections: Array[Dictionary] = []
+
+
+## Adds a titled block below ADAPTERS. [param rows] returns a Dictionary of
+## label -> value, read on every refresh. Adding a title again replaces it.
+static func add_section(title: String, rows: Callable) -> void:
+	remove_section(title)
+	if title.is_empty() or not rows.is_valid():
+		return
+	_sections.append({"title": title, "rows": rows})
+
+
+static func remove_section(title: String) -> void:
+	for i in range(_sections.size() - 1, -1, -1):
+		if str(_sections[i]["title"]) == title:
+			_sections.remove_at(i)
+
+
+static func get_section_titles() -> PackedStringArray:
+	var titles := PackedStringArray()
+	for section: Dictionary in _sections:
+		titles.append(str(section["title"]))
+	return titles
 
 
 ## Adds the overlay to the window root if it is not already there.
@@ -214,7 +246,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if InputMap.has_action(&"debug_recalibrate") and event.is_action_pressed(&"debug_recalibrate"):
-		SceneManager.open_calibration()
+		recalibrate_requested.emit()
 		get_viewport().set_input_as_handled()
 		return
 	if visible and event is InputEventKey:
@@ -433,11 +465,20 @@ func _compose() -> String:
 		for key: Variant in diagnostics:
 			lines.append("      [color=#7c8a99]%s[/color] %s" % [str(key), _format(diagnostics[key])])
 
-	lines.append("")
-	lines.append("[b]SESSION[/b]")
-	lines.append(_row("rounds played", str(GameManager.get_rounds_played())))
-	lines.append(_row("last score", str(GameManager.get_last_score())))
-	lines.append(_row("best score", str(GameManager.get_best_score())))
+	for section: Dictionary in _sections:
+		var rows := section["rows"] as Callable
+		if not rows.is_valid():
+			continue
+		lines.append("")
+		lines.append("[b]%s[/b]" % str(section["title"]))
+		var values: Variant = rows.call()
+		if values is Dictionary:
+			for key: Variant in values:
+				lines.append(_row(str(key), _format(values[key])))
+	# Frame rate closes the last block, or gets its own when the host added none.
+	if _sections.is_empty():
+		lines.append("")
+		lines.append("[b]FRAME[/b]")
 	lines.append(_row("fps", str(int(Engine.get_frames_per_second()))))
 
 	return "\n".join(lines)

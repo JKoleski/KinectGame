@@ -4,7 +4,7 @@ const Rules = preload("res://minigames/energy_slice/energy_slice_rules.gd")
 const Visuals = preload("res://minigames/energy_slice/energy_slice_visuals.gd")
 const HandTrail = preload("res://minigames/energy_slice/hand_trail.gd")
 const ORB_SHADER := preload("res://minigames/energy_slice/shaders/energy_orb.gdshader")
-## Tiled playfield backgrounds, in the order of UTFKctAccessibilityProfile.background_style.
+## Tiled playfield backgrounds, in the order of GameSettings.background_style.
 const BACKGROUNDS: Array[Texture2D] = [
 	preload("res://assets/ui/backgrounds/leaves_dark.webp"),
 	preload("res://assets/ui/backgrounds/leaves_mid.webp"),
@@ -170,8 +170,9 @@ func _ready() -> void:
 	_rng.randomize()
 	_build_3d_stage()
 	_build_hud()
-	_apply_look(UTFKctAccessibilityManager.get_profile())
-	UTFKctAccessibilityManager.profile_changed.connect(_apply_look)
+	_apply_look()
+	UTFKctAccessibilityManager.profile_changed.connect(_apply_look.unbind(1))
+	SaveManager.settings_changed.connect(_apply_look.unbind(1))
 	_on_resized()
 	LocalizationManager.locale_changed.connect(_on_locale_changed)
 	UTFKctInputManager.pointers_changed.connect(_on_pointers_changed)
@@ -773,15 +774,14 @@ func _draw_background() -> void:
 		y += side
 
 
-## Reads the trail style and background from the profile. Called at start and
-## whenever the settings change.
-func _apply_look(profile: UTFKctAccessibilityProfile) -> void:
-	if profile == null:
-		return
-	var background := profile.background_style
+## Reads the trail style and background from the game settings and reduced
+## motion from the profile. Called at start and whenever either changes.
+func _apply_look() -> void:
+	var settings := SaveManager.get_settings()
+	var background := settings.background_style
 	_background_style = background if background >= 0 and background < BACKGROUNDS.size() else 0
-	_trail_style = clampi(profile.trail_style, 0, HandTrail.STYLES.size() - 1)
-	_look_reduced = profile.reduced_motion
+	_trail_style = clampi(settings.trail_style, 0, HandTrail.STYLES.size() - 1)
+	_look_reduced = UTFKctAccessibilityManager.get_profile().reduced_motion
 	for trail in _hand_trails.values():
 		trail.set_style(_trail_style, _look_reduced)
 	for target in _targets:

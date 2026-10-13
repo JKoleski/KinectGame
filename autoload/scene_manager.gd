@@ -4,6 +4,10 @@
 ## together lobby. The boot scene (scenes/main.tscn) picks the first one and
 ## never comes back.
 ##
+## The calibration screen and the lobby come from the utfpr_kinect module and
+## never change scenes themselves. They emit a signal when the player is done,
+## and connect_screen() routes both back to Energy Slice.
+##
 ## A requested scene that is missing from disk is reported on screen in plain
 ## words while the current scene keeps running, instead of failing into a black
 ## window.
@@ -68,6 +72,31 @@ func _go(id: StringName, path: String) -> void:
 		return
 	_current = id
 	transition_finished.emit(id)
+	# The new scene is in the tree once scene_changed fires.
+	await get_tree().scene_changed
+	connect_screen(get_tree().current_scene)
+
+
+## Routes a module screen's "done" signal to the next scene. Safe to call on
+## any node and more than once; anything that is not a module screen is left
+## alone.
+func connect_screen(node: Node) -> void:
+	if node is UTFKctCalibrationUI:
+		var calibration := node as UTFKctCalibrationUI
+		if not calibration.finished.is_connected(_on_calibration_finished):
+			calibration.finished.connect(_on_calibration_finished)
+	elif node is UTFKctPlayLobby:
+		var lobby := node as UTFKctPlayLobby
+		if not lobby.closed.is_connected(_on_lobby_closed):
+			lobby.closed.connect(_on_lobby_closed)
+
+
+func _on_calibration_finished(_skipped: bool) -> void:
+	open_energy_slice()
+
+
+func _on_lobby_closed(_start: bool) -> void:
+	open_energy_slice()
 
 
 func _report_missing(id: StringName, path: String) -> void:

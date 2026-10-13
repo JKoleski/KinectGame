@@ -28,7 +28,7 @@ extends Node
 signal state_changed(state: StringName)
 signal log_line(line: String)
 
-const CONFIG_PATH := "user://bridge.cfg"
+## The config file is utfpr_kinect/storage/bridge_config_path.
 const CONFIG_SECTION := "bridge"
 const RUNTIME_SECTION := "runtime"
 
@@ -131,16 +131,17 @@ class PacketProbe extends RefCounted:
 
 var backend: ProcessBackend = ProcessBackend.new()
 var probe: PacketProbe = PacketProbe.new()
-var config_path: String = CONFIG_PATH
+var config_path: String = UTFKctSettings.bridge_config_path()
 ## When false, _process does nothing. Tests drive step() by hand.
 var auto_tick: bool = true
 ## Echo state changes and supervisor log lines to stdout.
 var echo_to_stdout: bool = true
 
-# Persisted settings.
-var autostart: bool = true
+# Persisted settings. autostart and variant start from the
+# utfpr_kinect/bridge/* project settings until the config file says otherwise.
+var autostart: bool = UTFKctSettings.get_bool(UTFKctSettings.BRIDGE_AUTOSTART)
 var auto_restart: bool = true
-var variant: String = "auto"
+var variant: String = _default_variant()
 var mask_size: String = MASK_SIZES[0]
 var verbose: bool = false
 var exe_override: String = ""
@@ -213,11 +214,16 @@ static func is_stalled(alive_ms: int, silent_ms: int, startup_timeout_ms: int = 
 	return silent_ms > stall_timeout_ms
 
 
-## Bridge sources and dotnet build output, relative to the project folder.
-const EDITOR_BRIDGE_ROOT: String = "addons/utfpr_kinect/bridge"
+## The variant utfpr_kinect/bridge/default_variant names, or "auto".
+static func _default_variant() -> String:
+	var value := UTFKctSettings.get_string(UTFKctSettings.BRIDGE_DEFAULT_VARIANT)
+	return value if VARIANTS.has(value) else "auto"
+
 
 ## Paths to try for a bridge, most likely first. Editor runs look at the dotnet
-## build output under the addon; exported builds look beside the game exe.
+## build output under utfpr_kinect/bridge/editor_root (relative to the project
+## folder); exported builds look in utfpr_kinect/bridge/export_subfolder beside
+## the game exe, then beside the exe itself.
 static func candidate_paths(bridge_variant: String, is_editor: bool, project_dir: String, exe_dir: String) -> PackedStringArray:
 	var paths: PackedStringArray = []
 	if not BRIDGE_NAMES.has(bridge_variant):
@@ -227,12 +233,14 @@ static func candidate_paths(bridge_variant: String, is_editor: bool, project_dir
 	var file := bridge_name + ".exe"
 	if is_editor:
 		var project := project_dir.trim_suffix("/")
+		var root := UTFKctSettings.get_string(UTFKctSettings.BRIDGE_EDITOR_ROOT).trim_prefix("res://").trim_suffix("/")
 		for config in ["Release", "Debug"]:
-			paths.append("%s/%s/%s/bin/%s/%s/%s" % [project, EDITOR_BRIDGE_ROOT, bridge_name, config, tfm, file])
-		paths.append("%s/%s/%s/%s" % [project, EDITOR_BRIDGE_ROOT, bridge_name, file])
+			paths.append("%s/%s/%s/bin/%s/%s/%s" % [project, root, bridge_name, config, tfm, file])
+		paths.append("%s/%s/%s/%s" % [project, root, bridge_name, file])
 	var base := exe_dir.trim_suffix("/")
-	paths.append("%s/bridge/%s/%s" % [base, bridge_name, file])
-	paths.append("%s/bridge/%s" % [base, file])
+	var folder := UTFKctSettings.get_string(UTFKctSettings.BRIDGE_EXPORT_SUBFOLDER).trim_suffix("/")
+	paths.append("%s/%s/%s/%s" % [base, folder, bridge_name, file])
+	paths.append("%s/%s/%s" % [base, folder, file])
 	paths.append("%s/%s" % [base, file])
 	return paths
 
@@ -259,7 +267,7 @@ static func resolve_exe(bridge_variant: String, override: String, is_editor: boo
 ## SimBridge also gets --players [param players] (1..6).
 static func build_args(bridge_variant: String, mask: String, want_verbose: bool, parent_pid: int,
 		stdin_control: bool, extra: String, want_multi: bool = false, players: int = 0) -> PackedStringArray:
-	var args: PackedStringArray = ["--port", str(UTFKctKinectBridgeAdapter.LISTEN_PORT)]
+	var args: PackedStringArray = ["--port", str(UTFKctSettings.udp_port())]
 	if MASK_VARIANTS.has(bridge_variant) and MASK_SIZES.has(mask):
 		args.append_array(["--mask-size", mask])
 	if want_multi:
@@ -337,7 +345,7 @@ func begin(now_ms: int) -> void:
 		_disable("auto-launch is off (mouse and keyboard only)")
 		return
 	if not bool(probe.get_stats().get("bound", false)):
-		_disable("UDP port %d is held by another program" % UTFKctKinectBridgeAdapter.LISTEN_PORT)
+		_disable("UDP port %d is held by another program" % UTFKctSettings.udp_port())
 		return
 	_probe_until_ms = now_ms + PROBE_MS
 	_set_state(State.PROBING)
@@ -573,7 +581,7 @@ func save_settings() -> void:
 	config.set_value(CONFIG_SECTION, "exe_path", exe_override)
 	config.set_value(CONFIG_SECTION, "extra_args", extra_args)
 	config.set_value(CONFIG_SECTION, "sim_players", sim_players)
-	config.save(config_path)
+	UTFKctSettings.save_config(config, config_path)
 
 
 func _record_child(pid: int, path: String) -> void:
@@ -584,7 +592,7 @@ func _record_child(pid: int, path: String) -> void:
 		config.set_value(RUNTIME_SECTION, "image", path.get_file())
 	elif config.has_section(RUNTIME_SECTION):
 		config.erase_section(RUNTIME_SECTION)
-	config.save(config_path)
+	UTFKctSettings.save_config(config, config_path)
 
 
 func _apply_cmdline(args: PackedStringArray) -> void:
@@ -767,7 +775,7 @@ func _kill_recorded_orphan() -> void:
 	var pid := int(config.get_value(RUNTIME_SECTION, "pid", -1))
 	var image := str(config.get_value(RUNTIME_SECTION, "image", ""))
 	config.erase_section(RUNTIME_SECTION)
-	config.save(config_path)
+	UTFKctSettings.save_config(config, config_path)
 	if pid <= 0 or image.is_empty() or not backend.is_running(pid):
 		return
 	if backend.image_name(pid).to_lower() != image.to_lower():

@@ -17,7 +17,8 @@ The related documents go deeper on single topics:
 ## How the pieces fit
 
 The game never links a Kinect SDK. A separate bridge process reads the sensor
-and sends joints to the game as JSON over loopback UDP, port 27015. On the
+and sends joints to the game as JSON over loopback UDP, port 27015 by default
+(`utfpr_kinect/bridge/udp_port`). On the
 Godot side the chain looks like this:
 
 ```
@@ -67,6 +68,217 @@ Each sensor project checks for its SDK first and fails with a readable message
 when the SDK is missing. `addons/utfpr_kinect/bridge/README.md` has the full build notes, the
 export layout, and the list of hardware checks that are still open.
 
+## Add the module to a game
+
+The module lives in `addons/utfpr_kinect/` and names nothing outside that
+folder. `tests/test_module_boundary.gd` checks this on every run: it scans every
+`.gd`, `.tscn`, and `.tres` in the addon for this game's autoloads and for
+`res://` paths outside the addon, then builds the calibration, lobby, cursor,
+and settings scenes with no host hooks set.
+
+### Enable the plugin
+
+1. Copy `addons/utfpr_kinect/` into your project.
+2. Open **Project > Project Settings > Plugins** and enable **UTFPR Kinect**.
+
+Enabling the plugin does three things and saves `project.godot`:
+
+- It adds the autoloads `UTFKctAccessibilityManager` and `UTFKctInputManager`,
+  in that order. The input manager reads the profile in its own `_ready()`, so
+  the accessibility manager must load first. If a project already lists the
+  input manager first, enabling the plugin moves it after the other.
+- It adds the input actions `debug_swipe_left` (A, Left), `debug_swipe_right`
+  (D, Right), `debug_toggle_overlay` (F1), `debug_recalibrate` (F2), and
+  `calibration_skip` (Space, Enter). An action your project already has keeps
+  your bindings. The module checks `InputMap.has_action()` before every read,
+  so a missing action only turns that key off.
+- It registers the `utfpr_kinect/` project settings below, with their defaults
+  and inspector hints.
+
+Disabling the plugin removes the two autoloads when they still point at the
+addon. It leaves the input actions and the settings in place.
+
+### Project settings
+
+Every setting lives under `utfpr_kinect/` in Project Settings.
+`UTFKctSettings` (`addons/utfpr_kinect/core/settings.gd`) reads each one with
+`ProjectSettings.get_setting(name, default)`, so a project that never enabled
+the plugin still gets the defaults.
+
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| `storage/profile_path` | `user://utfpr_kinect/profile.cfg` | Where the comfort profile is saved. |
+| `storage/bridge_config_path` | `user://utfpr_kinect/bridge.cfg` | Where the bridge and multiplayer settings are saved. |
+| `bridge/editor_root` | `addons/utfpr_kinect/bridge` | The bridge folder when running from the editor. |
+| `bridge/export_subfolder` | `bridge` | The bridge folder next to an exported executable. |
+| `bridge/udp_port` | `27015` | The loopback port the game listens on and passes to the bridge. |
+| `bridge/autostart` | `true` | Whether the supervisor launches a bridge at startup. `bridge.cfg` overrides it. |
+| `bridge/default_variant` | `auto` | `auto`, `v2`, `v1`, or `sim`. `bridge.cfg` overrides it. |
+| `multiplayer/max_players` | `6` | Seats in the roster, 1 to 6. |
+| `multiplayer/join_mode` | `raise_hand` | `raise_hand`, `stand_still`, or `either`. `bridge.cfg` overrides it. |
+| `multiplayer/cursor_mode` | `follow` | `follow` or `both_hands`. `bridge.cfg` overrides it. |
+| `ui/theme` | `res://addons/utfpr_kinect/ui/theme/utfpr_kinect_theme.tres` | The theme the module screens apply. Empty means no theme of their own. |
+
+The module creates the parent folder of each storage path when it saves. This
+game pins the old locations so existing saves keep working:
+
+```
+[utfpr_kinect]
+
+storage/profile_path="user://profile.cfg"
+storage/bridge_config_path="user://bridge.cfg"
+ui/theme="res://assets/ui/theme/game_theme.tres"
+```
+
+### Give the module words, a voice, and sounds
+
+Module screens call the static functions on `UTFKctHost`
+(`addons/utfpr_kinect/core/host.gd`). Each one runs a hook your game can
+replace with `UTFKctHost.set_hook(hook, callable)`:
+
+| Hook | Called as | Default |
+| --- | --- | --- |
+| `HOOK_TEXT` | `text(key) -> String` | The module tables in `addons/utfpr_kinect/locales/<code>.json`: the current language, then English, then the key. |
+| `HOOK_HAS_TEXT` | `has_text(key) -> bool` | Whether those tables have the key. |
+| `HOOK_PLAY_INSTRUCTION` | `play_instruction(id)` | Silent. |
+| `HOOK_STOP_INSTRUCTION` | `stop_instruction()` | Silent. |
+| `HOOK_SET_NARRATION_ENABLED` | `set_narration_enabled(on)` | Nothing. |
+| `HOOK_PLAY_SFX` | `play_sfx(id)` | Silent. |
+
+Narration ids are semantic, for example `calibration_left` and
+`lobby_raise_p2`. Your hook decides what each one says.
+
+The default text hook follows `TranslationServer.get_locale()`, mapped to
+`en`, `pt-br`, or `de`. To pin a language, call `UTFKctHost.set_locale(code)`.
+If your game has its own language switch, call
+`UTFKctHost.notify_locale_changed(code)` after the switch. Open module screens
+listen to `UTFKctHost.events.locale_changed` and re-read their words.
+
+This game sets the hooks in two autoloads. `LocalizationManager` merges the
+module tables under its own `locales/<code>.json`, so a game key overrides the
+module's words for that key, and then sets `HOOK_TEXT` and `HOOK_HAS_TEXT`.
+`AudioManager` sets the narration and sound hooks.
+
+```gdscript
+UTFKctHost.set_hook(UTFKctHost.HOOK_TEXT, LocalizationManager.text)
+UTFKctHost.set_hook(UTFKctHost.HOOK_PLAY_INSTRUCTION, AudioManager.play_instruction)
+```
+
+### Decide where each screen goes next
+
+Module screens never change scenes. Each one emits a signal, and your game
+connects it:
+
+| Screen | Signal | When |
+| --- | --- | --- |
+| `UTFKctCalibrationUI` (`ui/calibration.tscn`) | `finished(skipped: bool)` | After the profile is saved. `skipped` is true for Space or Enter. |
+| `UTFKctPlayLobby` (`ui/lobby.tscn`) | `closed(start: bool)` | After the lobby session is closed. Start keeps the seats, Back frees them. |
+| `UTFKctAccessibilityUI` (`ui/accessibility_ui.tscn`) | `closed()` | The player picked Done. |
+| `UTFKctAccessibilityUI` | `calibration_requested()` | The player picked the calibrate tile. |
+| `UTFKctAccessibilityUI` | `defaults_restored()` | The reset tile put the module profile back to defaults. Reset your own settings here. |
+| `UTFKctDebugOverlay` | `recalibrate_requested()` | F2 was pressed. |
+
+In this game, `SceneManager.connect_screen()` routes calibration and the lobby
+back to Energy Slice after every scene change, `ui/settings_host.gd` connects
+the settings panel, and `ui/boot.gd` connects F2 to
+`SceneManager.open_calibration()`.
+
+If nothing is connected when calibration finishes or the lobby closes, for
+example when you run `calibration.tscn` on its own with F6, the screen stays
+put and logs one warning that names the signal to connect.
+
+To add rows to the debug overlay, register a block. The callable returns a
+`Dictionary` of label to value and runs on every refresh:
+
+```gdscript
+UTFKctDebugOverlay.add_section("SESSION", func() -> Dictionary:
+	return {"best score": str(best_score)})
+```
+
+### Store the profile
+
+`UTFKctAccessibilityManager.load_profile()` reads the profile from
+`storage/profile_path` and makes it active. `save_profile()` writes the active
+one. `has_saved_profile()` tells a first run from a later one. The profile
+holds only the module's settings: the four reach limits, `input_smoothing`,
+`smoothing_chosen`, `dwell_duration`, `swipe_threshold`, `swipe_max_duration`,
+`dead_zone`, `movement_sensitivity`, `seated_mode`, and `reduced_motion`.
+
+A save keeps keys the module does not read, so a game can share the file. It
+drops the retired keys `preferred_hand`, `auto_hand`, and `timers_enabled`.
+
+While no file exists at `storage/profile_path`, the module reads
+`user://profile.cfg`, where builds before the module split saved the profile.
+Changing the path therefore keeps an existing player's calibration. The next
+save writes the new path and leaves the old file alone.
+
+### Change the look
+
+Set `utfpr_kinect/ui/theme` to your own theme. The module screens read these
+type variations and colours, so your theme needs all of them:
+
+- Tiles: `TileSetting`, `TileNav`, `TilePrimary`, `TileChoice`, with the
+  `selected`, `focus`, and `waiting` styleboxes and the `charge` and
+  `charge_track` colours.
+- Labels: `TileTitleLabel`, `TileValueLabel`, `CaptionLabel`, `NavLabel`,
+  `PrimaryLabel`, `AccentLabel`, `ScreenTitleLabel`, `BodyLabel`,
+  `HeadingLabel`, and `PageLabel`.
+- Chips and panels: `ChipOn`, `ChipOff`, `ChipOnLabel`, `ChipOffLabel`,
+  `Card`, and `DwellBar`.
+- Colours of the `GameColors` type: `text`, `text_dark`, `text_soft`,
+  `accent`, `ok`, `background`, and `background_glow`.
+
+`addons/utfpr_kinect/ui/theme/utfpr_kinect_theme.tres` has every one and is a
+working starting point. A screen whose own `theme` is already set keeps it.
+If the path does not load as a theme, the module logs one warning and uses its
+own theme. To have the module screens inherit your project theme instead, set
+`utfpr_kinect/ui/theme` to an empty string.
+
+### Add your own settings
+
+The settings panel owns two pages. A game adds tiles to them and adds pages of
+its own:
+
+```gdscript
+var panel := $Panel as UTFKctAccessibilityUI
+var look := panel.add_page(&"ui.accessibility.subtitle_look", 2)
+panel.add_tile(UTFKctAccessibilityUI.PAGE_ACTIONS, {
+	"id": &"acc_look", "role": &"action", "icon": "res://icons/leaf.svg",
+	"opens_page": look,
+})
+panel.add_tile(look, {
+	"id": &"acc_trail", "role": &"setting", "icon": "res://icons/comet.svg",
+	"state": func() -> Dictionary: return {"label": trail_name(), "index": trail},
+	"choices": trail_choices,
+	"choose": set_trail,
+})
+```
+
+`add_tile(page, entry, position)` puts the tile at grid `position`, or at the
+end with `-1`. A host page gets its own back and Done tiles, and its back tile
+returns to the page that opened it. The page cue counts module and host pages
+together. The `entry` keys:
+
+| Key | Role | Meaning |
+| --- | --- | --- |
+| `id` | all | Unique id. The tile node is `Tile_<id>`. |
+| `role` | all | `setting` opens a picker, `toggle` flips on one hold, `action` does one thing. |
+| `icon` | all | Full `res://` path, or a file name from the module's icon folder. |
+| `title_key` | all | Title text key. Default: `ui.accessibility.tiles.<id>`. |
+| `note_key` | toggle | Line under the title. |
+| `toggle_keys` | toggle | `[on_key, off_key]`. Default: On and Off. |
+| `value` | toggle | `Callable() -> bool`. |
+| `toggle` | toggle | `Callable()` that flips and saves the value. |
+| `explain_key` | setting | Line under the picker title. |
+| `state` | setting | `Callable() -> Dictionary` with `label`, `index`, and an optional `detail`. |
+| `choices` | setting | `Callable() -> Array` of `{name, detail, visual}`. `visual` is an optional `Control` drawn above the name. |
+| `choose` | setting | `Callable(index)` that applies and saves the choice. |
+| `activate` | action | `Callable()`. |
+| `opens_page` | action | A page index from `add_page()`, instead of `activate`. |
+
+This game adds its language picker, its voice toggle, and its look page in
+`ui/game_settings_pages.gd`.
+
 ## How the bridge starts
 
 You do not start a bridge by hand. `UTFKctInputManager` creates a bridge supervisor
@@ -114,7 +326,8 @@ For example, to run the four corners example with SimBridge:
 godot --path . res://addons/utfpr_kinect/examples/four_corners/four_corners.tscn -- --bridge-variant=sim
 ```
 
-The debug overlay saves its settings to `user://bridge.cfg` in the `[bridge]`
+The debug overlay saves its settings to the bridge config file
+(`utfpr_kinect/storage/bridge_config_path`, `user://bridge.cfg` in this game) in the `[bridge]`
 section: `autostart`, `auto_restart`, `variant`, `mask_size`, `verbose`,
 `exe_path`, `extra_args`, and `sim_players`. The `[multiplayer]` section holds
 `enabled` and `join_mode`, written by F11 and Shift+F11. Each key writes only
@@ -428,7 +641,7 @@ A new player joins by the route `get_join_mode()` names, cycled with Shift+F11:
 ring.
 
 Joins only count while `UTFKctInputManager.is_accepting_joins()` is true. The Play
-together lobby (`SceneManager.open_lobby()`, `addons/utfpr_kinect/ui/lobby.tscn`) opens that
+together lobby (`addons/utfpr_kinect/ui/lobby.tscn`) opens that
 gate with `open_lobby_session()` and seats players one at a time. Start closes
 it with `close_lobby_session(true)` and keeps the seats; Back calls
 `close_lobby_session(false)`, which frees them. Pass `-- --accept-joins` to
@@ -450,8 +663,9 @@ stores the player's reach as metres from the shoulder centre:
 `left_limit`, `right_limit`, `down_limit`, and `up_limit`. The defaults are
 -0.35, 0.35, -0.30, and 0.25. The same profile holds `dwell_duration`,
 `input_smoothing`, `swipe_threshold`, `seated_mode`, and the other comfort
-settings. Older saves also hold `preferred_hand` and `auto_hand`. Those keys
-are ignored on load and dropped on the next save, so old profiles still open.
+settings. Older saves also hold `preferred_hand`, `auto_hand`, and
+`timers_enabled`. Those keys are ignored on load and dropped on the next save,
+so old profiles still open.
 
 - The calibration screen (`addons/utfpr_kinect/ui/calibration.tscn`) asks the player to reach
   left with the LEFT hand, right with the RIGHT hand, then up and down with
@@ -461,17 +675,18 @@ are ignored on load and dropped on the next save, so old profiles still open.
   the chosen hand unless the other is 2.5 cm further. Only TRACKED samples
   count, so a flickering hand cannot record a wrong edge. If the named hand
   has not been seen for 3 s the other hand stands in and the prompt drops the
-  hand name, so a player with one arm can still finish. `SaveManager`
-  writes the profile to `user://profile.cfg`.
-- F2 opens the calibration screen at any time. The debug overlay handles F2,
-  so the overlay must be installed. When calibration ends, the game opens
-  Energy Slice, not your scene, so start your scene again afterwards. Space or
-  Enter skips calibration and saves the defaults.
+  hand name, so a player with one arm can still finish. The screen saves the
+  profile to `utfpr_kinect/storage/profile_path` and emits `finished`.
+- F2 makes the debug overlay emit `recalibrate_requested`. In this game,
+  `ui/boot.gd` connects that signal to the calibration screen, so the overlay
+  must be installed. When calibration ends, this game opens Energy Slice, not
+  your scene, so start your scene again afterwards. Space or Enter skips
+  calibration and saves the defaults.
 - `ui/boot.gd` loads the saved profile at startup. A scene you run directly
   skips boot, so load the profile yourself:
 
   ```gdscript
-  UTFKctAccessibilityManager.set_profile(SaveManager.load_profile())
+  UTFKctAccessibilityManager.load_profile()
   ```
 
 - Both hands use the one calibrated range, measured from the shoulder centre.
@@ -556,7 +771,7 @@ profile yourself. Both calls are safe to repeat:
 
 ```gdscript
 UTFKctDebugOverlay.install(get_tree())
-UTFKctAccessibilityManager.set_profile(SaveManager.load_profile())
+UTFKctAccessibilityManager.load_profile()
 ```
 
 The bridge needs nothing from you. The supervisor started with `UTFKctInputManager`.
@@ -694,8 +909,8 @@ autoload.
 F1. If the bridge state is `crashed`, read the last error and the bridge's log
 lines. "no v2 bridge executable" means the bridge is not built. Build it in
 Release. If the state is `disabled`, check for `--no-bridge`, `autostart` set
-to false in `user://bridge.cfg`, a headless run, or another program holding UDP
-port 27015.
+to false in the bridge config file, a headless run, or another program holding
+the UDP port (`utfpr_kinect/bridge/udp_port`, 27015 by default).
 
 **The bridge runs but no player is tracked.** Check the distance. The v1 sensor
 needs about 0.8 m, or 0.4 m in near mode, and the v2 sensor about 0.5 m. Check
@@ -713,7 +928,7 @@ here right now" rather than as an error.
 
 **The cursor covers only part of the screen, or overshoots.** The profile does
 not match this player. Press F2 to recalibrate. If you run a scene directly,
-check that it calls `UTFKctAccessibilityManager.set_profile(SaveManager.load_profile())`.
+check that it calls `UTFKctAccessibilityManager.load_profile()`.
 
 **Left and right look swapped.** Do not flip x. `UTFKctHandCursor.to_screen()` and
 the rest of the game draw a mirror image, which is what a player facing the

@@ -1,208 +1,149 @@
-## The player's profile on disk.
+## The game's own settings on disk: trail, background, narration and language.
+##
+## The accessibility profile is the utfpr_kinect module's to save
+## (UTFKctAccessibilityManager.load_profile / save_profile). What is left here
+## is what only this game knows about, kept in user://settings.cfg.
 ##
 ## The only hard rule here is that nothing this class returns can ever be null
 ## or half-built. A missing file, a truncated file, a file someone edited by
-## hand, a file with a string where a number should be: all of them produce a
-## working default profile and a warning, never a crash and never a stall in
-## front of a player.
+## hand, a file with a string where a number should be: all of them produce
+## working defaults and a warning, never a crash and never a stall in front of
+## a player.
+##
+## Older builds kept these four values in the profile file next to the
+## profile (user://profile.cfg here). Until settings.cfg exists they are read
+## from wherever the module reads the profile, so an existing save keeps every
+## value; the first save writes them to settings.cfg.
 extends Node
 
-const PROFILE_PATH: String = "user://profile.cfg"
-const SECTION_PROFILE: String = "profile"
+## Emitted after any setting is saved.
+signal settings_changed(settings: GameSettings)
+
+const SETTINGS_PATH: String = "user://settings.cfg"
+const SECTION_GAME: String = "game"
 const SECTION_META: String = "meta"
+## Where builds before the module split kept these settings: [profile] in the
+## module's profile file (see _legacy_path).
+const LEGACY_SECTION: String = "profile"
+
+const KEY_TRAIL: String = "trail_style"
+const KEY_BACKGROUND: String = "background_style"
+const KEY_VOICE: String = "voice_instructions"
 ## Chosen language, read and written on LocalizationManager's behalf. Stored
 ## as the locale code ("en", "de"); whether the code is one the game ships is
 ## that manager's question, not this file's.
 const KEY_LOCALE: String = "locale"
-## Keys older builds wrote. They are ignored on load and dropped on the next
-## save, so an old file still loads cleanly.
-const LEGACY_KEYS: PackedStringArray = ["preferred_hand", "auto_hand"]
 
-## Set when the last load had to fall back. The calibration flow reads this to
-## decide whether it is a first run.
-var _last_load_was_default: bool = true
+var _settings: GameSettings = null
 
 
-## Always returns a usable profile.
-func load_profile() -> UTFKctAccessibilityProfile:
-	var profile := UTFKctAccessibilityProfile.new()
-	_last_load_was_default = true
+func _ready() -> void:
+	# Narration follows the saved switch from the first line the game speaks,
+	# not only once the settings screen has been visited.
+	_apply_voice(get_settings())
+	settings_changed.connect(_apply_voice)
 
+
+## Always returns usable settings. Loaded once, then shared.
+func get_settings() -> GameSettings:
+	if _settings == null:
+		_settings = _read()
+	return _settings
+
+
+## Writes every setting and tells listeners. Pass nothing to save the shared
+## settings after changing them in place.
+func save_settings(settings: GameSettings = null) -> void:
+	if settings != null:
+		_settings = settings
+	var current := get_settings()
 	var config := ConfigFile.new()
-	var err := config.load(PROFILE_PATH)
-	if err != OK:
-		if err != ERR_FILE_NOT_FOUND:
-			push_warning(
-				"SaveManager: %s could not be read (error %d). Using default settings."
-				% [PROFILE_PATH, err]
-			)
-		return profile
-
-	if not config.has_section(SECTION_PROFILE):
-		push_warning("SaveManager: %s has no profile section. Using default settings." % PROFILE_PATH)
-		return profile
-
-	# Every read is type checked against the default, so one bad value costs
-	# that one setting and nothing else.
-	profile.left_limit = _read_float(config, "left_limit", profile.left_limit)
-	profile.right_limit = _read_float(config, "right_limit", profile.right_limit)
-	profile.down_limit = _read_float(config, "down_limit", profile.down_limit)
-	profile.up_limit = _read_float(config, "up_limit", profile.up_limit)
-	profile.movement_sensitivity = _read_float(config, "movement_sensitivity", profile.movement_sensitivity)
-	profile.dwell_duration = _read_float(config, "dwell_duration", profile.dwell_duration)
-	profile.input_smoothing = _read_float(config, "input_smoothing", profile.input_smoothing)
-	profile.smoothing_chosen = _read_bool(config, "smoothing_chosen", profile.smoothing_chosen)
-	profile.swipe_threshold = _read_float(config, "swipe_threshold", profile.swipe_threshold)
-	profile.swipe_max_duration = _read_float(config, "swipe_max_duration", profile.swipe_max_duration)
-	profile.dead_zone = _read_float(config, "dead_zone", profile.dead_zone)
-	profile.seated_mode = _read_bool(config, "seated_mode", profile.seated_mode)
-	profile.reduced_motion = _read_bool(config, "reduced_motion", profile.reduced_motion)
-	profile.voice_instructions = _read_bool(config, "voice_instructions", profile.voice_instructions)
-	profile.timers_enabled = _read_bool(config, "timers_enabled", profile.timers_enabled)
-	profile.trail_style = _read_choice(config, "trail_style", profile.trail_style,
-		UTFKctAccessibilityProfile.TRAIL_STYLE_COUNT)
-	profile.background_style = _read_choice(config, "background_style", profile.background_style,
-		UTFKctAccessibilityProfile.BACKGROUND_COUNT)
-
-	_repair(profile)
-	_last_load_was_default = false
-	return profile
-
-
-func save_profile(p: UTFKctAccessibilityProfile) -> void:
-	if p == null:
-		push_warning("SaveManager: refusing to save a null profile.")
-		return
-
-	var config := ConfigFile.new()
-	# Keep whatever else is already in the file, such as the chosen locale.
-	config.load(PROFILE_PATH)
-
-	for key in LEGACY_KEYS:
-		if config.has_section_key(SECTION_PROFILE, key):
-			config.erase_section_key(SECTION_PROFILE, key)
-	config.set_value(SECTION_PROFILE, "left_limit", p.left_limit)
-	config.set_value(SECTION_PROFILE, "right_limit", p.right_limit)
-	config.set_value(SECTION_PROFILE, "down_limit", p.down_limit)
-	config.set_value(SECTION_PROFILE, "up_limit", p.up_limit)
-	config.set_value(SECTION_PROFILE, "movement_sensitivity", p.movement_sensitivity)
-	config.set_value(SECTION_PROFILE, "dwell_duration", p.dwell_duration)
-	config.set_value(SECTION_PROFILE, "input_smoothing", p.input_smoothing)
-	config.set_value(SECTION_PROFILE, "smoothing_chosen", p.smoothing_chosen)
-	config.set_value(SECTION_PROFILE, "swipe_threshold", p.swipe_threshold)
-	config.set_value(SECTION_PROFILE, "swipe_max_duration", p.swipe_max_duration)
-	config.set_value(SECTION_PROFILE, "dead_zone", p.dead_zone)
-	config.set_value(SECTION_PROFILE, "seated_mode", p.seated_mode)
-	config.set_value(SECTION_PROFILE, "reduced_motion", p.reduced_motion)
-	config.set_value(SECTION_PROFILE, "voice_instructions", p.voice_instructions)
-	config.set_value(SECTION_PROFILE, "timers_enabled", p.timers_enabled)
-	config.set_value(SECTION_PROFILE, "trail_style", p.trail_style)
-	config.set_value(SECTION_PROFILE, "background_style", p.background_style)
+	config.load(SETTINGS_PATH)
+	config.set_value(SECTION_GAME, KEY_TRAIL, current.trail_style)
+	config.set_value(SECTION_GAME, KEY_BACKGROUND, current.background_style)
+	config.set_value(SECTION_GAME, KEY_VOICE, current.voice_instructions)
+	if not current.locale.is_empty():
+		config.set_value(SECTION_GAME, KEY_LOCALE, current.locale)
 	config.set_value(SECTION_META, "saved_at", Time.get_unix_time_from_system())
-
-	var err := config.save(PROFILE_PATH)
+	var err := config.save(SETTINGS_PATH)
 	if err != OK:
-		push_warning("SaveManager: could not write %s (error %d)." % [PROFILE_PATH, err])
-		return
-	_last_load_was_default = false
+		push_warning("SaveManager: could not write %s (error %d)." % [SETTINGS_PATH, err])
+	settings_changed.emit(current)
 
 
-## True when a real profile is on disk. The boot scene sends the player to
-## calibration when this is false.
-func has_profile() -> bool:
-	if not FileAccess.file_exists(PROFILE_PATH):
-		return false
-	var config := ConfigFile.new()
-	if config.load(PROFILE_PATH) != OK:
-		return false
-	return config.has_section_key(SECTION_PROFILE, "left_limit")
+## Forgets the loaded settings so the next read comes from disk. Tests use it
+## after swapping files underneath.
+func reload_settings() -> GameSettings:
+	_settings = null
+	return get_settings()
 
 
-## The locale code the player chose last, or "" when none was saved. Type
-## checked like every other read here, so a hand-edited file costs the value
-## and not a crash.
+## The locale code the player chose last, or "" when none was saved.
 func get_saved_locale() -> String:
-	if not FileAccess.file_exists(PROFILE_PATH):
-		return ""
-	var config := ConfigFile.new()
-	if config.load(PROFILE_PATH) != OK:
-		return ""
-	var value: Variant = config.get_value(SECTION_PROFILE, KEY_LOCALE, "")
-	if typeof(value) != TYPE_STRING:
-		return ""
-	return value
+	return get_settings().locale
 
 
-## Records the chosen locale without touching anything else in the file.
+## Records the chosen locale.
 func save_locale(code: String) -> void:
 	if code.is_empty():
 		return
+	get_settings().locale = code
+	save_settings()
+
+
+func _apply_voice(settings: GameSettings) -> void:
+	AudioManager.set_narration_enabled(settings.voice_instructions)
+
+
+func _read() -> GameSettings:
+	var settings := GameSettings.new()
 	var config := ConfigFile.new()
-	config.load(PROFILE_PATH)
-	config.set_value(SECTION_PROFILE, KEY_LOCALE, code)
-	var err := config.save(PROFILE_PATH)
+	var path := SETTINGS_PATH
+	var section := SECTION_GAME
+	if not FileAccess.file_exists(SETTINGS_PATH):
+		# First run of this build over an older save: the values are still in
+		# the combined profile file.
+		path = _legacy_path()
+		section = LEGACY_SECTION
+		if not FileAccess.file_exists(path):
+			return settings
+	var err := config.load(path)
 	if err != OK:
-		push_warning("SaveManager: could not record locale \"%s\" (error %d)." % [code, err])
+		push_warning("SaveManager: %s could not be read (error %d). Using default settings." % [path, err])
+		return settings
+
+	# Every read is type checked against the default, so one bad value costs
+	# that one setting and nothing else.
+	settings.trail_style = _read_choice(config, section, KEY_TRAIL, settings.trail_style,
+		GameSettings.TRAIL_STYLE_COUNT)
+	settings.background_style = _read_choice(config, section, KEY_BACKGROUND, settings.background_style,
+		GameSettings.BACKGROUND_COUNT)
+	settings.voice_instructions = _read_bool(config, section, KEY_VOICE, settings.voice_instructions)
+	var locale: Variant = config.get_value(section, KEY_LOCALE, "")
+	settings.locale = locale if typeof(locale) == TYPE_STRING else ""
+	return settings
 
 
-func last_load_used_defaults() -> bool:
-	return _last_load_was_default
-
-
-## Last line of defence against values that parse but make no sense, such as a
-## hand-edited file with inverted limits or a zero-length dwell.
-func _repair(p: UTFKctAccessibilityProfile) -> void:
-	if p.right_limit < p.left_limit:
-		var swap := p.left_limit
-		p.left_limit = p.right_limit
-		p.right_limit = swap
-	if p.up_limit < p.down_limit:
-		var swap_v := p.down_limit
-		p.down_limit = p.up_limit
-		p.up_limit = swap_v
-	if absf(p.right_limit - p.left_limit) < UTFKctAccessibilityProfile.MINIMUM_SPAN:
-		p.left_limit = UTFKctAccessibilityProfile.DEFAULT_LEFT_LIMIT
-		p.right_limit = UTFKctAccessibilityProfile.DEFAULT_RIGHT_LIMIT
-	if absf(p.up_limit - p.down_limit) < UTFKctAccessibilityProfile.MINIMUM_SPAN:
-		p.down_limit = UTFKctAccessibilityProfile.DEFAULT_DOWN_LIMIT
-		p.up_limit = UTFKctAccessibilityProfile.DEFAULT_UP_LIMIT
-	p.dwell_duration = clampf(p.dwell_duration, 0.3, 10.0)
-	p.input_smoothing = clampf(p.input_smoothing, 0.0, 0.9)
-	p.swipe_threshold = clampf(p.swipe_threshold, 0.02, 0.9)
-	p.swipe_max_duration = clampf(p.swipe_max_duration, 0.1, 5.0)
-	p.dead_zone = clampf(p.dead_zone, 0.0, 0.3)
-	p.movement_sensitivity = clampf(p.movement_sensitivity, 0.1, 5.0)
-
-
-func _read_float(config: ConfigFile, key: String, fallback: float) -> float:
-	var value: Variant = config.get_value(SECTION_PROFILE, key, fallback)
-	var t := typeof(value)
-	if t != TYPE_FLOAT and t != TYPE_INT:
-		return fallback
-	var number := float(value)
-	if is_nan(number) or is_inf(number):
-		return fallback
-	return number
-
-
-func _read_int(config: ConfigFile, key: String, fallback: int) -> int:
-	var value: Variant = config.get_value(SECTION_PROFILE, key, fallback)
-	var t := typeof(value)
-	if t != TYPE_FLOAT and t != TYPE_INT:
-		return fallback
-	return int(value)
+## The module's profile file, with the module's own fallback to the legacy
+## user://profile.cfg, so this reads the same file the profile came from.
+func _legacy_path() -> String:
+	return UTFKctProfileStore.source_path(UTFKctSettings.profile_path())
 
 
 ## An option index. A value from a newer build with more options, or a
 ## hand-edited number, falls back to the default instead of indexing past
 ## the end of a list.
-func _read_choice(config: ConfigFile, key: String, fallback: int, count: int) -> int:
-	var value := _read_int(config, key, fallback)
-	return value if value >= 0 and value < count else fallback
+func _read_choice(config: ConfigFile, section: String, key: String, fallback: int, count: int) -> int:
+	var value: Variant = config.get_value(section, key, fallback)
+	var t := typeof(value)
+	if t != TYPE_FLOAT and t != TYPE_INT:
+		return fallback
+	var index := int(value)
+	return index if index >= 0 and index < count else fallback
 
 
-func _read_bool(config: ConfigFile, key: String, fallback: bool) -> bool:
-	var value: Variant = config.get_value(SECTION_PROFILE, key, fallback)
+func _read_bool(config: ConfigFile, section: String, key: String, fallback: bool) -> bool:
+	var value: Variant = config.get_value(section, key, fallback)
 	if typeof(value) != TYPE_BOOL:
 		return fallback
 	return bool(value)

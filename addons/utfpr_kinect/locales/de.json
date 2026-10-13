@@ -1,0 +1,124 @@
+{
+  "ui": {
+    "cursor": {
+      "hint": "Komm zurück ins Bild"
+    },
+    "accessibility": {
+      "title": "Spieleinstellungen",
+      "instruction": "Hand auf eine Option bewegen und ruhig halten zum Wählen",
+      "subtitle_settings": "Bewegung und Auswahl",
+      "subtitle_actions": "Weitere Einstellungen",
+      "on": "Ein",
+      "off": "Aus",
+      "sitting_down": "Im Sitzen",
+      "standing_up": "Im Stehen",
+      "dwell": {
+        "quick": "Schnell",
+        "standard": "Standard",
+        "slow": "Langsam",
+        "slowest": "Am langsamsten"
+      },
+      "swipe": {
+        "small_movement": "Kleine Bewegung",
+        "standard": "Standard",
+        "big_movement": "Große Bewegung"
+      },
+      "smoothing": {
+        "off": "Aus",
+        "light": "Leicht",
+        "medium": "Mittel",
+        "heavy": "Stark"
+      },
+      "current": "Aktuell",
+      "seconds": "%s s",
+      "decimal": ",",
+      "nav_next": "Nächste Seite",
+      "nav_previous": "Vorherige Seite",
+      "back": "Zurück",
+      "explain": {
+        "acc_dwell": "Wie lange die Hand still auf einer Option bleibt, bis sie gewählt ist.",
+        "acc_swipe": "Wie weit sich die Hand bewegen muss, damit es als Wischen zählt.",
+        "acc_smoothing": "Beruhigt den Zeiger, wenn die Hand zittert. Stärker fühlt sich langsamer an."
+      },
+      "note": {
+        "acc_motion": "Weniger Bewegung und Effekte",
+        "acc_cursors": "Mit wie vielen Händen jeder zeigt"
+      },
+      "tiles": {
+        "acc_dwell": "Auswahlzeit",
+        "acc_swipe": "Bewegungsweite",
+        "acc_smoothing": "Hand stabilisieren",
+        "acc_seated": "Position",
+        "acc_motion": "Ruhigeres Bild",
+        "acc_more": "Weitere Einstellungen",
+        "acc_reset": "Standard wiederherstellen",
+        "acc_calibrate": "Bewegung kalibrieren",
+        "acc_done": "Zurück zum Spiel",
+        "acc_back": "Bewegung und Auswahl",
+        "acc_cursors": "Zeiger in der Gruppe"
+      },
+      "cursors": {
+        "follow": "Einer pro Spieler",
+        "both": "Beide Hände"
+      },
+      "page_cue": "%s · %d von %d"
+    },
+    "lobby": {
+      "title": "Zusammen spielen",
+      "instruction": "Lass uns zusammen spielen! Einer nach dem anderen hebt die Hand.",
+      "raise_hand": {
+        "p1": "Spieler 1, heb deine Hand!",
+        "p2": "Spieler 2, heb deine Hand!",
+        "p3": "Spieler 3, heb deine Hand!",
+        "p4": "Spieler 4, heb deine Hand!",
+        "p5": "Spieler 5, heb deine Hand!",
+        "p6": "Spieler 6, heb deine Hand!"
+      },
+      "joined": {
+        "p1": "Hallo, Spieler 1!",
+        "p2": "Hallo, Spieler 2!",
+        "p3": "Hallo, Spieler 3!",
+        "p4": "Hallo, Spieler 4!",
+        "p5": "Hallo, Spieler 5!",
+        "p6": "Hallo, Spieler 6!"
+      },
+      "player_name": "Spieler %d",
+      "seat_free": "Frei",
+      "seat_joined": "Dabei",
+      "seat_lost": "Komm zurück",
+      "ready": "Wenn alle da sind, halte deine Hand auf Start.",
+      "full": "Alle sind da! Halte deine Hand auf Start zum Spielen.",
+      "mouse_hint": "Mit der Maus: linke Maustaste gedrückt halten hebt die Hand. Nur ein Spieler.",
+      "waiting_sensor": "Die Kamera macht sich bereit. Einen Moment.",
+      "start": "Start",
+      "back": "Zurück"
+    }
+  },
+  "calibration": {
+    "step_count": "Schritt %d von %d",
+    "move_first": "Bewege zuerst die genannte Hand zum nächsten Rand",
+    "left": {
+      "prompt": "Strecke die LINKE HAND so weit nach LINKS, wie es angenehm ist",
+      "hint": "Dann halte sie still",
+      "prompt_any": "Strecke die Hand so weit nach LINKS, wie es angenehm ist"
+    },
+    "right": {
+      "prompt": "Jetzt die RECHTE HAND so weit nach RECHTS, wie es angenehm ist",
+      "hint": "Dann halte sie still",
+      "prompt_any": "Jetzt die Hand so weit nach RECHTS, wie es angenehm ist"
+    },
+    "up": {
+      "prompt": "Jetzt beide Hände so weit nach OBEN, wie es angenehm ist",
+      "hint": "Dann halte sie still"
+    },
+    "down": {
+      "prompt": "Jetzt beide Hände so weit nach UNTEN, wie es angenehm ist",
+      "hint": "Dann halte sie still"
+    },
+    "skip": "Drücke die Leertaste, um mit den Standardeinstellungen zu spielen",
+    "got_it": "Geschafft",
+    "ready": "Bereit",
+    "looking_for_you": "Ich suche dich",
+    "i_can_see_you": "Ich sehe dich"
+  }
+}

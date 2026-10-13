@@ -18,7 +18,8 @@
 class_name UTFKctKinectBridgeAdapter
 extends UTFKctInputAdapter
 
-const LISTEN_PORT: int = 27015
+## The UDP port is utfpr_kinect/bridge/udp_port (27015 unless a host changes
+## it); see UTFKctSettings.udp_port().
 const LISTEN_ADDRESS: String = "127.0.0.1"
 ## No datagram of any kind for this long and the bridge is considered dead.
 const LIVENESS_TIMEOUT_MS: int = 2000
@@ -214,12 +215,13 @@ class SharedReceiver extends BodyTrack:
 			return true
 		if socket == null:
 			socket = PacketPeerUDP.new()
-		var err := socket.bind(LISTEN_PORT, LISTEN_ADDRESS)
+		var port := UTFKctSettings.udp_port()
+		var err := socket.bind(port, LISTEN_ADDRESS)
 		bind_error = err
 		if err != OK:
 			push_warning(
 				"Input bridge: could not bind %s:%d (error %d). Sensor input is off, the fallback adapter still works."
-				% [LISTEN_ADDRESS, LISTEN_PORT, err]
+				% [LISTEN_ADDRESS, port, err]
 			)
 			return false
 		bound = true
@@ -710,7 +712,7 @@ func get_diagnostics() -> Dictionary:
 	var report := {
 		"bound": receiver.bound,
 		"bind_error": receiver.bind_error,
-		"port": LISTEN_PORT,
+		"port": UTFKctSettings.udp_port(),
 		"adapters_sharing_socket": receiver.users,
 		"packets": receiver.packets_seen,
 		"malformed": receiver.malformed_seen,

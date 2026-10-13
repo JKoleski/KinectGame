@@ -45,6 +45,9 @@ var _sample_hand: Dictionary = {}
 var _calibrating_axis: int = -1
 var _captured: Dictionary = {}
 
+## True until a load finds a real profile on disk or a save succeeds.
+var _last_load_was_default: bool = true
+
 
 func get_profile() -> UTFKctAccessibilityProfile:
 	return _profile
@@ -56,6 +59,37 @@ func set_profile(profile: UTFKctAccessibilityProfile) -> void:
 		return
 	_profile = profile
 	profile_changed.emit(_profile)
+
+
+# --- Storage -----------------------------------------------------------------
+
+
+## Reads the profile from utfpr_kinect/storage/profile_path and makes it the
+## active one. Always succeeds: a missing or broken file gives the defaults.
+func load_profile() -> UTFKctAccessibilityProfile:
+	var report := {}
+	var profile := UTFKctProfileStore.read(UTFKctSettings.profile_path(), report)
+	_last_load_was_default = not bool(report.get("loaded", false))
+	set_profile(profile)
+	return profile
+
+
+## Writes [param profile], or the active profile when null. Other keys in the
+## file, a host's own included, are kept.
+func save_profile(profile: UTFKctAccessibilityProfile = null) -> void:
+	var target := profile if profile != null else _profile
+	if UTFKctProfileStore.write(target, UTFKctSettings.profile_path()) == OK:
+		_last_load_was_default = false
+
+
+## True when a calibrated profile is on disk. A host sends a first-time player
+## to calibration when this is false.
+func has_saved_profile() -> bool:
+	return UTFKctProfileStore.exists(UTFKctSettings.profile_path())
+
+
+func last_load_used_defaults() -> bool:
+	return _last_load_was_default
 
 
 ## Remember where each hand is, TRACKED samples only. UTFKctInputManager calls this

@@ -139,8 +139,8 @@ var _bridge_supervisor: BridgeSupervisorScript = null
 var _roster: UTFKctPlayerRoster = UTFKctPlayerRoster.new(1)
 var _multiplayer: bool = false
 ## Upper bound asked for; the roster is further capped by the device.
-var _max_players: int = UTFKctPlayerRoster.HARD_MAX_PLAYERS
-var _cursor_mode: StringName = DEFAULT_CURSOR_MODE
+var _max_players: int = MultiplayerSettings.default_max_players()
+var _cursor_mode: StringName = MultiplayerSettings.default_cursor_mode()
 ## What get_pointer_ids() returns, rebuilt by _sync_pointers().
 var _pointer_ids: Array[StringName] = [HAND_LEFT, HAND_RIGHT]
 ## Joins are only accepted while the lobby is open, unless --accept-joins.
@@ -725,7 +725,7 @@ func _sync_roster_size() -> void:
 
 
 func _connect_roster() -> void:
-	_roster.set_join_mode(DEFAULT_JOIN_MODE)
+	_roster.set_join_mode(MultiplayerSettings.default_join_mode())
 	_roster.player_joined.connect(func(slot: UTFKctPlayerSlot) -> void: roster_player_joined.emit(slot))
 	_roster.player_left.connect(func(slot: UTFKctPlayerSlot) -> void: roster_player_left.emit(slot))
 	_roster.slot_changed.connect(func(slot: UTFKctPlayerSlot, old_id: int) -> void: roster_slot_changed.emit(slot, old_id))
@@ -736,7 +736,7 @@ func _connect_roster() -> void:
 func _multiplayer_config_path() -> String:
 	if is_instance_valid(_bridge_supervisor):
 		return _bridge_supervisor.config_path
-	return BridgeSupervisorScript.CONFIG_PATH
+	return UTFKctSettings.bridge_config_path()
 
 
 func _load_multiplayer_settings() -> void:

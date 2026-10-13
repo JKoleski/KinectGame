@@ -11,7 +11,10 @@ This page says what exists, what is missing, and the order to connect it.
 ## Play together lobby
 
 `addons/utfpr_kinect/ui/lobby.tscn` with `addons/utfpr_kinect/ui/lobby.gd` (`UTFKctPlayLobby`). Energy Slice's title
-card has a Play together button that calls `SceneManager.open_lobby()`.
+card has a Play together button that calls `SceneManager.open_lobby()`. The
+lobby itself never changes scenes. Start and Back close the lobby session and
+emit `closed(start)`, and `SceneManager.connect_screen()` sends both back to
+Energy Slice.
 
 The lobby asks for one seat at a time, always the lowest free one: "Player 1,
 raise your hand", then "Player 2, ..." up to the seats the sensor allows
@@ -27,10 +30,12 @@ state word (free, joined, come back). The badge text carries identity, so no
 one has to tell colours apart. The seat being asked for has a yellow border
 and the prompt repeats its badge.
 
-Every prompt is spoken through `AudioManager` with the words on screen
-(`lobby_intro`, `lobby_raise_p1`..`p6`, `lobby_joined_p1`..`p6`,
-`lobby_ready`, `lobby_full` in `data/narration_texts.gd`). The narration queue
-never interrupts, so the lobby calls `AudioManager.stop_instruction()` before
+Every prompt is spoken through the `UTFKctHost.play_instruction()` hook with
+the words on screen (`lobby_intro`, `lobby_raise_p1`..`p6`,
+`lobby_joined_p1`..`p6`, `lobby_ready`, `lobby_full`). This game's
+`AudioManager` sets that hook and maps the ids in `data/narration_texts.gd`.
+Its narration queue never interrupts, so the lobby calls
+`UTFKctHost.stop_instruction()` before
 a newer announcement. The voice never asks for a seat that is already gone.
 A new player hears "Hello, Player 1!", the Start hint once, then the next
 prompt.
@@ -62,7 +67,7 @@ The session (`UTFKctInputManager.open_lobby_session` / `close_lobby_session`):
 - Back closes the gate, frees every seat, restores the previous multiplayer
   value, and opens Energy Slice.
 - Leaving the scene any other way while the session is open counts as Start.
-- The lobby never writes `user://bridge.cfg`. Seats never survive a restart.
+- The lobby never writes the bridge config file. Seats never survive a restart.
   Reopening the lobby keeps the current seats and greets nobody twice.
 
 Joins only happen while the lobby is open. With multiplayer turned on through
@@ -227,7 +232,10 @@ packet kinds it does not know.
   API: `get_roster()`, `set_multiplayer_enabled()`, `set_join_mode()`,
   `cycle_join_mode()`, `set_max_players()` (capped by `get_device_max_bodies()`),
   and the `roster_*`, `multiplayer_changed` and `join_mode_changed` signals.
-  The flag and join mode persist in `[multiplayer]` of `user://bridge.cfg`.
+  The flag and join mode persist in `[multiplayer]` of the bridge config file
+  (`utfpr_kinect/storage/bridge_config_path`, `user://bridge.cfg` in this
+  game). Before a save exists, `utfpr_kinect/multiplayer/join_mode`,
+  `cursor_mode`, and `max_players` give the starting values.
   F11 and Shift+F11 each write only their own key, so a `--join-mode=` or
   `--multiplayer` override on the command line stays a one-run override.
   The supervisor relaunches an owned bridge with `--multi`, plus

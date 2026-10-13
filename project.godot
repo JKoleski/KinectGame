@@ -32,6 +32,10 @@ window/size/viewport_height=1080
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/utfpr_kinect/plugin.cfg")
+
 [gui]
 
 theme/custom="res://assets/ui/theme/game_theme.tres"
@@ -73,3 +77,9 @@ textures/canvas_textures/default_texture_filter=0
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 environment/defaults/default_clear_color=Color(0.043137, 0.058824, 0.078431, 1)
+
+[utfpr_kinect]
+
+storage/profile_path="user://profile.cfg"
+storage/bridge_config_path="user://bridge.cfg"
+ui/theme="res://assets/ui/theme/game_theme.tres"

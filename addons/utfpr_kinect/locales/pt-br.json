@@ -1,0 +1,124 @@
+{
+  "ui": {
+    "cursor": {
+      "hint": "Volte para o campo de visão"
+    },
+    "accessibility": {
+      "title": "Ajustes do jogo",
+      "instruction": "Mova a mão até uma opção e segure parada para escolher",
+      "subtitle_settings": "Movimento e seleção",
+      "subtitle_actions": "Mais ajustes",
+      "on": "Ligado",
+      "off": "Desligado",
+      "sitting_down": "Sentado",
+      "standing_up": "Em pé",
+      "dwell": {
+        "quick": "Rápido",
+        "standard": "Padrão",
+        "slow": "Devagar",
+        "slowest": "Mais devagar"
+      },
+      "swipe": {
+        "small_movement": "Movimento pequeno",
+        "standard": "Padrão",
+        "big_movement": "Movimento grande"
+      },
+      "smoothing": {
+        "off": "Desligado",
+        "light": "Leve",
+        "medium": "Médio",
+        "heavy": "Forte"
+      },
+      "current": "Atual",
+      "seconds": "%s s",
+      "decimal": ",",
+      "nav_next": "Próxima página",
+      "nav_previous": "Página anterior",
+      "back": "Voltar",
+      "explain": {
+        "acc_dwell": "Quanto tempo a mão fica parada sobre uma opção até ela ser escolhida.",
+        "acc_swipe": "Quanto a mão precisa andar para contar como um gesto de deslizar.",
+        "acc_smoothing": "Deixa o cursor mais firme se a mão treme. Mais forte fica mais lento."
+      },
+      "note": {
+        "acc_motion": "Menos movimento e menos efeitos",
+        "acc_cursors": "Com quantas mãos cada um aponta"
+      },
+      "tiles": {
+        "acc_dwell": "Tempo para selecionar",
+        "acc_swipe": "Distância do movimento",
+        "acc_smoothing": "Estabilizar a mão",
+        "acc_seated": "Posição",
+        "acc_motion": "Tela mais calma",
+        "acc_more": "Mais ajustes",
+        "acc_reset": "Restaurar padrões",
+        "acc_calibrate": "Calibrar movimentos",
+        "acc_done": "Voltar ao jogo",
+        "acc_back": "Movimento e seleção",
+        "acc_cursors": "Ponteiros em grupo"
+      },
+      "cursors": {
+        "follow": "Um por jogador",
+        "both": "Duas mãos"
+      },
+      "page_cue": "%s · %d de %d"
+    },
+    "lobby": {
+      "title": "Jogar juntos",
+      "instruction": "Vamos jogar juntos! Um de cada vez, levante a mão para entrar.",
+      "raise_hand": {
+        "p1": "Jogador 1, levante a mão!",
+        "p2": "Jogador 2, levante a mão!",
+        "p3": "Jogador 3, levante a mão!",
+        "p4": "Jogador 4, levante a mão!",
+        "p5": "Jogador 5, levante a mão!",
+        "p6": "Jogador 6, levante a mão!"
+      },
+      "joined": {
+        "p1": "Oi, Jogador 1!",
+        "p2": "Oi, Jogador 2!",
+        "p3": "Oi, Jogador 3!",
+        "p4": "Oi, Jogador 4!",
+        "p5": "Oi, Jogador 5!",
+        "p6": "Oi, Jogador 6!"
+      },
+      "player_name": "Jogador %d",
+      "seat_free": "Livre",
+      "seat_joined": "Entrou",
+      "seat_lost": "Volte aqui",
+      "ready": "Quando todos estiverem aqui, segure a mão em Começar.",
+      "full": "Todos estão aqui! Segure a mão em Começar para jogar.",
+      "mouse_hint": "Com o mouse, segure o botão esquerdo para levantar a mão. Só um jogador.",
+      "waiting_sensor": "A câmera está se preparando. Um momento.",
+      "start": "Começar",
+      "back": "Voltar"
+    }
+  },
+  "calibration": {
+    "step_count": "Etapa %d de %d",
+    "move_first": "Mova primeiro a mão indicada na direção da próxima borda",
+    "left": {
+      "prompt": "Leve a MÃO ESQUERDA para a ESQUERDA até onde for confortável",
+      "hint": "Depois segure sem mexer",
+      "prompt_any": "Leve a mão para a ESQUERDA até onde for confortável"
+    },
+    "right": {
+      "prompt": "Agora leve a MÃO DIREITA para a DIREITA até onde for confortável",
+      "hint": "Depois segure sem mexer",
+      "prompt_any": "Agora leve a mão para a DIREITA até onde for confortável"
+    },
+    "up": {
+      "prompt": "Agora levante as duas mãos para CIMA até onde for confortável",
+      "hint": "Depois segure sem mexer"
+    },
+    "down": {
+      "prompt": "Agora abaixe as duas mãos para BAIXO até onde for confortável",
+      "hint": "Depois segure sem mexer"
+    },
+    "skip": "Aperte ESPAÇO para pular e usar os ajustes padrão",
+    "got_it": "Isso aí",
+    "ready": "Pronto",
+    "looking_for_you": "Procurando você",
+    "i_can_see_you": "Estou vendo você"
+  }
+}

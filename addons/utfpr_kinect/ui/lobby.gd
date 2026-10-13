@@ -11,22 +11,29 @@
 ##
 ## Every seat has a card with the slot colour, a "P1" badge, the player's name
 ## and a word for its state, so no player has to tell colours apart to find
-## themselves. Every prompt is also spoken (NarrationTexts ids lobby_*), with
+## themselves. Every prompt is also spoken (narration ids lobby_*), with
 ## the same words as on screen. A newer prompt cuts off an older one that has
 ## not finished, so the voice never lags behind the screen.
 ##
 ## Opening the screen opens a lobby session on UTFKctInputManager: multiplayer on
 ## for this run only and joins allowed. Start keeps the seats, Back frees them
-## and puts multiplayer back the way it was. Both go to Energy Slice.
+## and puts multiplayer back the way it was. Both then emit [signal closed]; the
+## screen never changes scenes, so the host decides where the players go. Run
+## on its own with nothing connected (F6 in the editor), it says so in a
+## warning instead of leaving Start and Back silently doing nothing.
 ##
 ## No tile sits in the top 15% of the screen, because with a mouse that strip
 ## is where the synthetic hand counts as raised.
 class_name UTFKctPlayLobby
 extends Control
 
-const ICONS := "res://assets/ui/theme/icons/"
-const HAND_ART := preload("res://assets/ui/kenney/hand_open.svg")
-const CHECK_ICON := preload("res://assets/ui/theme/icons/gi_checkmark.png")
+## Emitted after the lobby session is closed. [param start] is true for Start
+## (seats kept) and false for Back (seats freed).
+signal closed(start: bool)
+
+const ICONS := "res://addons/utfpr_kinect/ui/theme/icons/"
+const HAND_ART := preload("res://addons/utfpr_kinect/assets/kenney/hand_open.svg")
+const CHECK_ICON := preload("res://addons/utfpr_kinect/ui/theme/icons/gi_checkmark.png")
 
 ## The source id of the always-available mouse adapter. It tracks one body,
 ## so the lobby has one seat and says how the mouse raises a hand.
@@ -95,9 +102,14 @@ var _ready_spoken: bool = false
 var _last_spoken: Array[StringName] = []
 var _leaving: bool = false
 
+## One warning per process when closed has no listener.
+static var _warned_unconnected: bool = false
+
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	if theme == null:
+		theme = UTFKctSettings.ui_theme()
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 
@@ -110,12 +122,10 @@ func _ready() -> void:
 	_seats = get_node_or_null(seats_path) as GridContainer
 	_actions = get_node_or_null(actions_path) as VBoxContainer
 
-	# The profile decides whether prompts are spoken, as on every screen.
-	AudioManager.set_narration_enabled(UTFKctAccessibilityManager.get_profile().voice_instructions)
-
 	_build_actions()
 	resized.connect(_keep_top_clear)
 	_keep_top_clear()
+	UTFKctHost.events.locale_changed.connect(_on_locale_changed)
 	UTFKctInputManager.open_lobby_session()
 	refresh()
 
@@ -239,7 +249,7 @@ func _make_tile(id: StringName, kind: UTFKctDwellTile.Kind, icon_file: String,
 	var dark := kind == UTFKctDwellTile.Kind.PRIMARY
 	column.add_child(_icon_rect(load(ICONS + icon_file), 76.0,
 		_color(&"text_dark" if dark else &"text_soft")))
-	var title := _label("Title", LocalizationManager.text(key), variation)
+	var title := _label("Title", UTFKctHost.text(key), variation)
 	title.set_meta(&"key", key)
 	column.add_child(title)
 	return tile
@@ -358,23 +368,23 @@ func _update_card(index: int, slot: UTFKctPlayerSlot) -> void:
 		card.add_theme_stylebox_override(&"panel", _card_box(index, occupied, asked))
 		card.modulate.a = 1.0 if occupied or asked else 0.7
 	(card.get_node(^"Column/Name") as Label).text = \
-		LocalizationManager.text("ui.lobby.player_name") % (index + 1)
+		UTFKctHost.text("ui.lobby.player_name") % (index + 1)
 	var state_key := "ui.lobby.seat_free"
 	if lost:
 		state_key = "ui.lobby.seat_lost"
 	elif occupied:
 		state_key = "ui.lobby.seat_joined"
-	(card.get_node(^"Column/StateRow/State") as Label).text = LocalizationManager.text(state_key)
+	(card.get_node(^"Column/StateRow/State") as Label).text = UTFKctHost.text(state_key)
 	(card.get_node(^"Column/StateRow/Check") as CanvasItem).visible = occupied and not lost
 
 
 func _update_prompt(roster: UTFKctPlayerRoster) -> void:
 	if _title != null:
-		_title.text = LocalizationManager.text("ui.lobby.title")
+		_title.text = UTFKctHost.text("ui.lobby.title")
 	if _subtitle != null:
-		_subtitle.text = LocalizationManager.text("ui.lobby.instruction")
+		_subtitle.text = UTFKctHost.text("ui.lobby.instruction")
 	if _prompt_label != null:
-		_prompt_label.text = LocalizationManager.text(get_prompt_key())
+		_prompt_label.text = UTFKctHost.text(get_prompt_key())
 	if _prompt_badge != null:
 		var asking := not _waiting and _prompt_slot >= 0
 		_prompt_badge.visible = asking
@@ -387,9 +397,9 @@ func _update_prompt(roster: UTFKctPlayerRoster) -> void:
 		# The roster's source, not the cursor's: while the mouse overrides a
 		# sensor the mouse cannot join, so the hint would be wrong.
 		if not _waiting and UTFKctInputManager.get_roster_source() == MOUSE_SOURCE:
-			hints.append(LocalizationManager.text("ui.lobby.mouse_hint"))
+			hints.append(UTFKctHost.text("ui.lobby.mouse_hint"))
 		if not _waiting and _prompt_slot >= 0 and roster.occupied_count() >= 1:
-			hints.append(LocalizationManager.text("ui.lobby.ready"))
+			hints.append(UTFKctHost.text("ui.lobby.ready"))
 		_hint_label.text = "\n".join(hints)
 		_hint_label.visible = not hints.is_empty()
 	if _join_bar != null:
@@ -412,7 +422,7 @@ func _update_start(enabled: bool) -> void:
 			continue
 		var title := tile.get_node_or_null(^"Column/Title") as Label
 		if title != null:
-			title.text = LocalizationManager.text(str(title.get_meta(&"key", "")))
+			title.text = UTFKctHost.text(str(title.get_meta(&"key", "")))
 
 
 ## Speaks what changed: a greeting for each new player, the Start hint once,
@@ -441,9 +451,9 @@ func _narrate(joined: Array[int]) -> void:
 			if _prompt_slot < RAISE_AUDIO.size():
 				lines.append(RAISE_AUDIO[_prompt_slot])
 	_last_spoken = lines
-	AudioManager.stop_instruction()
+	UTFKctHost.stop_instruction()
 	for id in lines:
-		AudioManager.play_instruction(id)
+		UTFKctHost.play_instruction(id)
 
 
 ## Grows the header so the body, and with it every tile, starts below
@@ -474,9 +484,10 @@ func _on_start() -> void:
 	if _leaving or not is_start_enabled():
 		return
 	_leaving = true
-	AudioManager.stop_instruction()
+	UTFKctHost.stop_instruction()
 	UTFKctInputManager.close_lobby_session(true)
-	SceneManager.open_energy_slice()
+	_warn_if_unconnected()
+	closed.emit(true)
 	_leaving = false
 
 
@@ -484,10 +495,25 @@ func _on_back() -> void:
 	if _leaving:
 		return
 	_leaving = true
-	AudioManager.stop_instruction()
+	UTFKctHost.stop_instruction()
 	UTFKctInputManager.close_lobby_session(false)
-	SceneManager.open_energy_slice()
+	_warn_if_unconnected()
+	closed.emit(false)
 	_leaving = false
+
+
+func _warn_if_unconnected() -> void:
+	if closed.get_connections().is_empty() and not _warned_unconnected:
+		_warned_unconnected = true
+		push_warning("UTFKctPlayLobby: nothing is connected to closed(start), so the screen stays here. "
+			+ "The host connects closed and changes scene from it.")
+
+
+## Every label is re-read on the next refresh anyway; doing it now means the
+## switch shows in the same frame as the rest of the game's.
+func _on_locale_changed(_code: String) -> void:
+	if is_inside_tree():
+		refresh()
 
 
 # --- Helpers -----------------------------------------------------------------

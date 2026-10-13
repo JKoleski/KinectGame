@@ -342,12 +342,20 @@ func _check_spawn_and_look(packed: PackedScene) -> void:
 	game._free_target(fossil)
 	_check(orb.is_queued_for_deletion(), "freeing a target frees its orb")
 
+	# The look lives in the game settings; reduced motion in the module profile.
+	var settings: GameSettings = root.get_node(^"SaveManager").call("get_settings")
+	var accessibility := root.get_node(^"UTFKctAccessibilityManager")
+	var was := [settings.trail_style, settings.background_style, accessibility.call("get_profile")]
 	var profile := UTFKctAccessibilityProfile.new()
-	profile.trail_style = 2
-	profile.background_style = 1
 	profile.reduced_motion = true
-	game._apply_look(profile)
+	settings.trail_style = 2
+	settings.background_style = 1
+	accessibility.call("set_profile", profile)
 	_check(game.get_trail_style() == 2 and game.get_background_style() == 1, "the look settings reach the game")
+	_check(game._look_reduced, "reduced motion from the profile reaches the game")
+	settings.trail_style = was[0]
+	settings.background_style = was[1]
+	accessibility.call("set_profile", was[2])
 	var trail: Node2D = load("res://minigames/energy_slice/hand_trail.gd").new()
 	root.add_child(trail)
 	trail.set_style(1, false)

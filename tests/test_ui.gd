@@ -19,7 +19,8 @@
 extends SceneTree
 
 const PROFILE_PATH: String = "user://profile.cfg"
-const BACKUP_PATH: String = "user://profile.cfg.uitestbackup"
+const SETTINGS_PATH: String = "user://settings.cfg"
+const BACKUP_SUFFIX: String = ".uitestbackup"
 
 ## docs/ARCHITECTURE.md: every interactive target is at least 140 px radius at
 ## 1920x1080. Restated here so the test fails if the constant in ui/ is lowered.
@@ -213,9 +214,12 @@ func _test_targets_clear_the_size_floor() -> void:
 func _test_accessibility_ui_writes_through_the_manager() -> void:
 	_begin("the settings panel writes through UTFKctAccessibilityManager")
 
-	var panel := _instantiate("res://addons/utfpr_kinect/ui/accessibility_ui.tscn")
-	if panel == null:
+	# The settings scene, so this game's own tiles (language, voice, look) are
+	# on the panel the way the player meets them.
+	var host := _instantiate("res://scenes/settings.tscn")
+	if host == null:
 		return
+	var panel := host.get_node(^"Panel")
 
 	var ids: Array = panel.call("get_visible_target_ids")
 	_expect_int(ids.size(), 7, "the first page holds seven targets")
@@ -265,26 +269,28 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 	_activate(panel, &"acc_more")
 	var actions: Array = panel.call("get_visible_target_ids")
 	_expect(
-		actions.has(&"acc_lang") and actions.has(&"acc_timers") and actions.has(&"acc_motion")
+		actions.has(&"acc_lang") and not actions.has(&"acc_timers") and actions.has(&"acc_motion")
 		and actions.has(&"acc_narration") and actions.has(&"acc_reset")
 		and actions.has(&"acc_back") and actions.has(&"acc_done"),
 		"the second page offers sound, screen and language, a way back and a way out"
 	)
+	_expect(actions == [&"acc_lang", &"acc_narration", &"acc_motion", &"acc_reset", &"acc_look",
+		&"acc_back", &"acc_done"], "the second page keeps its order with the game's tiles added (%s)" % [actions])
 
 	var reduced_before := profile.reduced_motion
 	_activate(panel, &"acc_motion")
 	profile = _call(_access, "get_profile", [])
 	_expect(profile.reduced_motion != reduced_before, "the calmer-screen tile toggles reduced motion")
 
-	var narration_before := profile.voice_instructions
+	var save := root.get_node(^"SaveManager")
+	var audio := root.get_node(^"AudioManager")
+	var settings: GameSettings = _call(save, "get_settings", [])
+	var narration_before := settings.voice_instructions
 	_activate(panel, &"acc_narration")
-	profile = _call(_access, "get_profile", [])
-	_expect(profile.voice_instructions != narration_before, "the spoken-words tile toggles narration")
-
-	var timers_before := profile.timers_enabled
-	_activate(panel, &"acc_timers")
-	profile = _call(_access, "get_profile", [])
-	_expect(profile.timers_enabled != timers_before, "the timers tile toggles timers")
+	_expect(settings.voice_instructions != narration_before, "the spoken-words tile toggles narration")
+	_expect(bool(audio.call("is_narration_enabled")) == settings.voice_instructions,
+		"and the audio layer follows it")
+	_activate(panel, &"acc_narration")
 
 	# The third page holds how Energy Slice looks: trail colour and background.
 	_activate(panel, &"acc_look")
@@ -297,18 +303,18 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 	_activate(panel, &"acc_trail")
 	_expect(panel.call("get_visible_target_ids").has(&"acc_trail_choice_3"), "the trail picker lists four colours")
 	_activate(panel, &"acc_trail_choice_3")
-	profile = _call(_access, "get_profile", [])
-	_expect_int(profile.trail_style, 3, "picking purple sets the trail style")
+	_expect_int(settings.trail_style, 3, "picking purple sets the trail style")
 	_activate(panel, &"acc_background")
 	_activate(panel, &"acc_background_choice_2")
+	_expect_int(settings.background_style, 2, "picking light green sets the background")
 	profile = _call(_access, "get_profile", [])
-	_expect_int(profile.background_style, 2, "picking light green sets the background")
 	_activate(panel, &"acc_back")
 	_expect_int(int(panel.call("get_page")), 1, "back from the look page returns to the second page")
 
 	# Every change is written to disk as it is made, so a player who walks away
 	# does not lose the settings they just worked to reach.
-	_expect(bool(_call(root.get_node(^"SaveManager"), "has_profile", [])), "the panel saved the profile")
+	_expect(bool(_call(_access, "has_saved_profile", [])), "the panel saved the profile")
+	_expect(FileAccess.file_exists(SETTINGS_PATH), "and the game settings")
 
 	# Reset restores the comfort settings but keeps the reach the player
 	# demonstrated with their own body. It lives on the second page, which is
@@ -332,7 +338,21 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 		"reset keeps the calibrated reach"
 	)
 
-	panel.queue_free()
+	host.queue_free()
+
+	# The module panel alone: two pages, no game tiles, and no game setting
+	# anywhere on it.
+	var bare := _instantiate("res://addons/utfpr_kinect/ui/accessibility_ui.tscn")
+	if bare == null:
+		return
+	_expect_int(int(bare.call("get_page_count")), 2, "the module panel alone has two pages")
+	bare.call("_show_page", 1)
+	var bare_actions: Array = bare.call("get_visible_target_ids")
+	_expect(bare_actions == [&"acc_motion", &"acc_reset", &"acc_back", &"acc_done"],
+		"its second page holds only module tiles (%s)" % [bare_actions])
+	var cue := bare.get_node_or_null(^"Layout/Header/Page") as Label
+	_expect(cue != null and cue.text.contains("2"), "its page cue counts two pages (%s)" % (cue.text if cue else ""))
+	bare.queue_free()
 
 
 ## Both hands always drive their own cursor, so there is no hand to choose. An
@@ -348,7 +368,6 @@ func _test_there_is_no_hand_setting() -> void:
 	_expect(not ids.has(&"acc_hand"), "the settings page has no hand tile")
 	panel.queue_free()
 
-	var save := root.get_node(^"SaveManager")
 	# Older builds saved a preferred hand. Such a file still loads, and the
 	# next save drops the retired keys.
 	var old := ConfigFile.new()
@@ -356,10 +375,10 @@ func _test_there_is_no_hand_setting() -> void:
 	old.set_value("profile", "preferred_hand", UTFKctGenericJoint.Id.HAND_LEFT)
 	old.set_value("profile", "auto_hand", false)
 	old.save("user://profile.cfg")
-	var loaded: UTFKctAccessibilityProfile = _call(save, "load_profile", [])
+	var loaded: UTFKctAccessibilityProfile = _call(_access, "load_profile", [])
 	_expect(loaded != null and is_equal_approx(loaded.left_limit, -0.3),
 		"an old save with hand fields still loads")
-	_call(save, "save_profile", [loaded])
+	_call(_access, "save_profile", [loaded])
 	var resaved := ConfigFile.new()
 	resaved.load("user://profile.cfg")
 	_expect(not resaved.has_section_key("profile", "preferred_hand")
@@ -367,7 +386,8 @@ func _test_there_is_no_hand_setting() -> void:
 		"saving again drops the retired hand keys")
 	var im := root.get_node(^"UTFKctInputManager")
 	_expect(im.get_hand_ids() == [&"left", &"right"], "both hands are always available")
-	_call(save, "save_profile", [UTFKctAccessibilityProfile.new()])
+	_call(_access, "save_profile", [UTFKctAccessibilityProfile.new()])
+	_call(_access, "set_profile", [UTFKctAccessibilityProfile.new()])
 
 
 ## Two hands on one tile: the tile claims one of them and the other only lights
@@ -680,8 +700,20 @@ func _test_boot_scene_routes_into_the_game() -> void:
 		"the project boots through scenes/main.tscn"
 	)
 	var calibration := FileAccess.get_file_as_string("res://addons/utfpr_kinect/ui/calibration_ui.gd")
-	_expect(calibration.contains("SceneManager.open_energy_slice()"),
-		"finishing or skipping calibration opens Energy Slice")
+	_expect(calibration.contains("finished.emit(") and not calibration.contains("SceneManager"),
+		"calibration reports finishing or skipping and leaves the scene change to the host")
+	var scenes := root.get_node_or_null(^"SceneManager")
+	var screen := (load("res://addons/utfpr_kinect/ui/calibration.tscn") as PackedScene).instantiate()
+	# Untyped on purpose: naming the module's class here would compile it before
+	# the autoloads it reads exist.
+	if scenes != null and screen.has_signal(&"finished"):
+		scenes.call("connect_screen", screen)
+		scenes.call("connect_screen", screen)
+		_expect(screen.get_signal_connection_list(&"finished").size() == 1,
+			"SceneManager routes calibration's finished signal once, to Energy Slice")
+	else:
+		_expect(false, "the calibration scene has a finished signal and SceneManager is loaded")
+	screen.free()
 
 
 func _test_settings_scene_comes_back_to_the_game() -> void:
@@ -698,6 +730,8 @@ func _test_settings_scene_comes_back_to_the_game() -> void:
 
 	var host := FileAccess.get_file_as_string("res://ui/settings_host.gd")
 	_expect(host.contains("SceneManager.open_energy_slice()"), "closing settings returns to Energy Slice")
+	_expect(host.contains("calibration_requested.connect(SceneManager.open_calibration)"),
+		"the calibrate tile reaches calibration through the settings host")
 
 	# A host can hide the recalibrate tile when recalibrating would be unsafe.
 	var locked_panel := (load("res://addons/utfpr_kinect/ui/accessibility_ui.tscn") as PackedScene).instantiate()
@@ -780,26 +814,31 @@ func _collect_tiles(node: Node, into: Array[Node]) -> void:
 		_collect_tiles(child, into)
 
 
+## The module profile and the game settings both get written by the panel.
 func _backup_profile() -> void:
-	if not FileAccess.file_exists(PROFILE_PATH):
-		return
-	var data := FileAccess.get_file_as_bytes(PROFILE_PATH)
-	var backup := FileAccess.open(BACKUP_PATH, FileAccess.WRITE)
-	if backup != null:
-		backup.store_buffer(data)
-		backup.close()
+	for path in [PROFILE_PATH, SETTINGS_PATH]:
+		if not FileAccess.file_exists(path):
+			continue
+		var data := FileAccess.get_file_as_bytes(path)
+		var backup := FileAccess.open(path + BACKUP_SUFFIX, FileAccess.WRITE)
+		if backup != null:
+			backup.store_buffer(data)
+			backup.close()
 
 
 func _restore_profile() -> void:
-	if FileAccess.file_exists(BACKUP_PATH):
-		var data := FileAccess.get_file_as_bytes(BACKUP_PATH)
-		var restored := FileAccess.open(PROFILE_PATH, FileAccess.WRITE)
-		if restored != null:
-			restored.store_buffer(data)
-			restored.close()
-		DirAccess.remove_absolute(BACKUP_PATH)
-	elif FileAccess.file_exists(PROFILE_PATH):
-		DirAccess.remove_absolute(PROFILE_PATH)
+	for path in [PROFILE_PATH, SETTINGS_PATH]:
+		var backup_path: String = path + BACKUP_SUFFIX
+		if FileAccess.file_exists(backup_path):
+			var data := FileAccess.get_file_as_bytes(backup_path)
+			var restored := FileAccess.open(path, FileAccess.WRITE)
+			if restored != null:
+				restored.store_buffer(data)
+				restored.close()
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(backup_path))
+		elif FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	root.get_node(^"SaveManager").call("reload_settings")
 
 
 func _begin(title: String) -> void:

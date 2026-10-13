@@ -78,6 +78,15 @@ func _ready() -> void:
 
 	_init_tts()
 
+	# The utfpr_kinect screens speak and click through these hooks. Their
+	# narration ids are the same ids NarrationTexts maps for every other screen.
+	# Only the autoload registers; a private instance in a test leaves them be.
+	if get_parent() == get_tree().root and name == &"AudioManager":
+		UTFKctHost.set_hook(UTFKctHost.HOOK_PLAY_INSTRUCTION, play_instruction)
+		UTFKctHost.set_hook(UTFKctHost.HOOK_STOP_INSTRUCTION, stop_instruction)
+		UTFKctHost.set_hook(UTFKctHost.HOOK_SET_NARRATION_ENABLED, set_narration_enabled)
+		UTFKctHost.set_hook(UTFKctHost.HOOK_PLAY_SFX, play_sfx)
+
 
 func _process(delta: float) -> void:
 	_watchdog_tts(delta)

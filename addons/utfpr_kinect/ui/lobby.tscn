@@ -5,7 +5,7 @@
 
 [ext_resource type="Script" path="res://addons/utfpr_kinect/ui/lobby.gd" id="1_lobby"]
 [ext_resource type="PackedScene" path="res://addons/utfpr_kinect/ui/cursor.tscn" id="2_cursor"]
-[ext_resource type="Texture2D" path="res://assets/ui/kenney/hand_open.svg" id="3_hand"]
+[ext_resource type="Texture2D" path="res://addons/utfpr_kinect/assets/kenney/hand_open.svg" id="3_hand"]
 
 [sub_resource type="Gradient" id="Gradient_glow"]
 offsets = PackedFloat32Array(0, 1)

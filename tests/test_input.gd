@@ -9,8 +9,11 @@
 ## autoloads have finished building their children and the scene tree is idle.
 extends SceneTree
 
+## This game pins utfpr_kinect/storage/profile_path to the pre-module path,
+## so old saves are found where they always were.
 const PROFILE_PATH: String = "user://profile.cfg"
-const BACKUP_PATH: String = "user://profile.cfg.testbackup"
+const SETTINGS_PATH: String = "user://settings.cfg"
+const BACKUP_SUFFIX: String = ".testbackup"
 
 ## Autoload singletons are registered after a --script main loop is compiled,
 ## so they cannot be reached by name from this file. The harness resolves them
@@ -38,6 +41,7 @@ func _process(_delta: float) -> bool:
 	print("")
 
 	_backup_profile()
+	_expect_setting_pinned()
 
 	_test_normalization_spans()
 	_test_normalization_is_device_independent()
@@ -58,6 +62,8 @@ func _process(_delta: float) -> bool:
 	_test_save_manager_recovers_from_corrupt_file()
 	_test_save_manager_recovers_from_wrong_types()
 	_test_save_manager_keeps_look_settings()
+	_test_old_combined_profile_migrates()
+	_test_moved_profile_path_reads_the_legacy_file()
 	_test_chosen_smoothing_survives_a_restart()
 	_test_calibration_capture_and_minimum_span()
 	_test_calibration_reads_the_named_hand()
@@ -647,35 +653,147 @@ func _test_save_manager_recovers_from_wrong_types() -> void:
 
 
 func _test_save_manager_keeps_look_settings() -> void:
-	_begin("the trail style and background are saved, and old saves get defaults")
+	_begin("the trail style and background are game settings, and old saves get defaults")
 
-	var fresh := UTFKctAccessibilityProfile.new()
-	_expect(fresh.trail_style == 0, "a new profile starts with the blue trail")
-	_expect(fresh.background_style == 0, "a new profile starts on the dark background")
+	var fresh := GameSettings.new()
+	_expect(fresh.trail_style == 0, "new settings start with the blue trail")
+	_expect(fresh.background_style == 0, "new settings start on the dark background")
+	_expect(UTFKctAccessibilityProfile.new().get("trail_style") == null, "the module profile has no trail style")
+	_expect(UTFKctAccessibilityProfile.new().get("timers_enabled") == null, "the module profile has no timers switch")
 
-	var chosen := UTFKctAccessibilityProfile.new()
+	var chosen := GameSettings.new()
 	chosen.trail_style = 3
 	chosen.background_style = 2
-	_save.save_profile(chosen)
-	var loaded := _load_profile()
-	_expect(loaded != null and loaded.trail_style == 3, "the purple trail survives a save and load")
-	_expect(loaded != null and loaded.background_style == 2, "the light background survives a save and load")
+	_save.save_settings(chosen)
+	var loaded: GameSettings = _save.reload_settings()
+	_expect(loaded.trail_style == 3, "the purple trail survives a save and load")
+	_expect(loaded.background_style == 2, "the light background survives a save and load")
 
 	# A save from before these settings existed has neither key.
 	var old := ConfigFile.new()
-	old.set_value("profile", "dwell_duration", 1.2)
-	old.save(PROFILE_PATH)
-	loaded = _load_profile()
-	_expect(loaded != null and loaded.trail_style == 0, "an old save gets the default trail")
-	_expect(loaded != null and loaded.background_style == 0, "an old save gets the default background")
+	old.set_value("game", "voice_instructions", false)
+	old.save(SETTINGS_PATH)
+	loaded = _save.reload_settings()
+	_expect(loaded.trail_style == 0, "an old save gets the default trail")
+	_expect(loaded.background_style == 0, "an old save gets the default background")
 
 	var broken := ConfigFile.new()
-	broken.set_value("profile", "trail_style", 9)
-	broken.set_value("profile", "background_style", "light")
-	broken.save(PROFILE_PATH)
-	loaded = _load_profile()
-	_expect(loaded != null and loaded.trail_style == 0, "an out of range trail falls back to the default")
-	_expect(loaded != null and loaded.background_style == 0, "a string background falls back to the default")
+	broken.set_value("game", "trail_style", 9)
+	broken.set_value("game", "background_style", "light")
+	broken.save(SETTINGS_PATH)
+	loaded = _save.reload_settings()
+	_expect(loaded.trail_style == 0, "an out of range trail falls back to the default")
+	_expect(loaded.background_style == 0, "a string background falls back to the default")
+
+
+## A profile.cfg from before the module split holds the module profile and
+## the game settings together, plus keys no build reads any more. Every value
+## lands on the right side, and saving drops only the retired keys.
+func _test_old_combined_profile_migrates() -> void:
+	_begin("an old combined profile.cfg keeps every value after the split")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SETTINGS_PATH))
+	var old := ConfigFile.new()
+	old.set_value("profile", "preferred_hand", 10)
+	old.set_value("profile", "auto_hand", true)
+	old.set_value("profile", "left_limit", -0.336)
+	old.set_value("profile", "right_limit", 0.336)
+	old.set_value("profile", "down_limit", -0.289)
+	old.set_value("profile", "up_limit", 0.239)
+	old.set_value("profile", "movement_sensitivity", 1.3)
+	old.set_value("profile", "dwell_duration", 2.0)
+	old.set_value("profile", "input_smoothing", 0.5)
+	old.set_value("profile", "smoothing_chosen", true)
+	old.set_value("profile", "swipe_threshold", 0.44)
+	old.set_value("profile", "swipe_max_duration", 1.5)
+	old.set_value("profile", "dead_zone", 0.05)
+	old.set_value("profile", "seated_mode", false)
+	old.set_value("profile", "reduced_motion", true)
+	old.set_value("profile", "voice_instructions", false)
+	old.set_value("profile", "timers_enabled", true)
+	old.set_value("profile", "trail_style", 2)
+	old.set_value("profile", "background_style", 1)
+	old.set_value("profile", "locale", "de")
+	old.set_value("meta", "saved_at", 1.0)
+	old.save(PROFILE_PATH)
+
+	_expect(_has_profile(), "the old file counts as a saved profile")
+	var profile := _access.load_profile() as UTFKctAccessibilityProfile
+	_expect(not _access.last_load_used_defaults(), "the module read real values")
+	_expect_near(profile.left_limit, -0.336, "left limit kept")
+	_expect_near(profile.right_limit, 0.336, "right limit kept")
+	_expect_near(profile.down_limit, -0.289, "down limit kept")
+	_expect_near(profile.up_limit, 0.239, "up limit kept")
+	_expect_near(profile.movement_sensitivity, 1.3, "sensitivity kept")
+	_expect_near(profile.dwell_duration, 2.0, "dwell kept")
+	_expect_near(profile.input_smoothing, 0.5, "smoothing kept")
+	_expect(profile.smoothing_chosen, "smoothing stays the player's choice")
+	_expect_near(profile.swipe_threshold, 0.44, "swipe threshold kept")
+	_expect_near(profile.swipe_max_duration, 1.5, "swipe duration kept")
+	_expect_near(profile.dead_zone, 0.05, "dead zone kept")
+	_expect(not profile.seated_mode, "standing kept")
+	_expect(profile.reduced_motion, "reduced motion kept")
+
+	var settings: GameSettings = _save.reload_settings()
+	_expect(settings.trail_style == 2, "trail style moves to the game settings")
+	_expect(settings.background_style == 1, "background moves to the game settings")
+	_expect(not settings.voice_instructions, "voice off moves to the game settings")
+	_expect(settings.locale == "de", "the chosen language moves to the game settings")
+
+	# Saving the profile drops the retired keys and keeps everything else.
+	_access.save_profile()
+	var after := ConfigFile.new()
+	after.load(PROFILE_PATH)
+	_expect(not after.has_section_key("profile", "timers_enabled"), "the timers switch is gone")
+	_expect(not after.has_section_key("profile", "preferred_hand"), "the old hand key is gone")
+	_expect(after.get_value("profile", "trail_style", -1) == 2, "a key the module does not own is left alone")
+	_save.save_settings()
+	var moved := ConfigFile.new()
+	_expect(moved.load(SETTINGS_PATH) == OK, "the first settings save writes settings.cfg")
+	_expect(moved.get_value("game", "locale", "") == "de" and moved.get_value("game", "trail_style", -1) == 2,
+		"settings.cfg holds the migrated values")
+	_expect(_save.reload_settings().background_style == 1, "and they read back from settings.cfg")
+	_set_profile(UTFKctAccessibilityProfile.new())
+
+
+## Pointing utfpr_kinect/storage/profile_path somewhere new must not send an
+## existing player back to calibration. While the new path has no file, the
+## module and SaveManager read the legacy user://profile.cfg; the next save
+## writes the new path and leaves the legacy file as it was.
+func _test_moved_profile_path_reads_the_legacy_file() -> void:
+	_begin("a moved profile path falls back to the legacy profile.cfg")
+	const MOVED_FOLDER := "user://moved_profile_test"
+	const MOVED_PATH := MOVED_FOLDER + "/profile.cfg"
+	var setting := UTFKctSettings.PREFIX + UTFKctSettings.PROFILE_PATH
+	var saved_setting: Variant = ProjectSettings.get_setting(setting)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SETTINGS_PATH))
+	var old := ConfigFile.new()
+	old.set_value("profile", "left_limit", -0.21)
+	old.set_value("profile", "right_limit", 0.27)
+	old.set_value("profile", "dwell_duration", 1.9)
+	old.set_value("profile", "trail_style", 3)
+	old.save(PROFILE_PATH)
+	var legacy_bytes := FileAccess.get_file_as_bytes(PROFILE_PATH)
+	ProjectSettings.set_setting(setting, MOVED_PATH)
+
+	_expect(not FileAccess.file_exists(MOVED_PATH), "the configured file does not exist yet")
+	_expect(_access.has_saved_profile(), "the legacy file still counts as a saved profile")
+	var profile := _access.load_profile() as UTFKctAccessibilityProfile
+	_expect(not _access.last_load_used_defaults(), "the module read the legacy values")
+	_expect_near(profile.left_limit, -0.21, "left limit read from the legacy file")
+	_expect_near(profile.dwell_duration, 1.9, "dwell read from the legacy file")
+	_expect(_save.reload_settings().trail_style == 3, "SaveManager reads the same legacy file")
+
+	_access.save_profile()
+	var moved := ConfigFile.new()
+	_expect(moved.load(MOVED_PATH) == OK, "the next save writes the configured path")
+	_expect_near(float(moved.get_value("profile", "left_limit", 0.0)), -0.21, "with the player's values")
+	_expect(FileAccess.get_file_as_bytes(PROFILE_PATH) == legacy_bytes, "and leaves the legacy file untouched")
+
+	ProjectSettings.set_setting(setting, saved_setting)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(MOVED_PATH))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(MOVED_FOLDER))
+	_save.reload_settings()
+	_set_profile(UTFKctAccessibilityProfile.new())
 
 
 ## The player's own smoothing choice is saved with the profile. Before it was,
@@ -685,10 +803,10 @@ func _test_chosen_smoothing_survives_a_restart() -> void:
 	_begin("a chosen smoothing survives a restart and a device default")
 	var previous_session: Node = load("res://addons/utfpr_kinect/core/accessibility_manager.gd").new()
 	previous_session.set_player_smoothing(0.6)
-	_save.save_profile(previous_session.get_profile())
+	_access.save_profile(previous_session.get_profile())
 	previous_session.free()
 	# What boot.gd does on the next start.
-	_set_profile(_load_profile())
+	_access.load_profile()
 	_access.apply_device_defaults({"smoothing_default": 0.2})
 	_expect_near(_access.get_profile().input_smoothing, 0.6, "the device default leaves the choice alone")
 	_set_profile(UTFKctAccessibilityProfile.new())
@@ -1009,12 +1127,18 @@ func _swipe_threshold() -> float:
 	return _access.get_swipe_threshold()
 
 
+## Reads the file without making it the active profile.
 func _load_profile() -> UTFKctAccessibilityProfile:
-	return _save.load_profile()
+	return UTFKctProfileStore.read(UTFKctSettings.profile_path())
 
 
 func _has_profile() -> bool:
-	return _save.has_profile()
+	return _access.has_saved_profile()
+
+
+func _expect_setting_pinned() -> void:
+	_begin("this game keeps the profile where older builds saved it")
+	_expect(UTFKctSettings.profile_path() == PROFILE_PATH, "profile_path is %s" % UTFKctSettings.profile_path())
 
 
 # --- Helpers -----------------------------------------------------------------
@@ -1123,25 +1247,29 @@ func _silhouette_size(timestamp: int, bid: int, width: int, height: int, bits: P
 
 
 func _backup_profile() -> void:
-	if not FileAccess.file_exists(PROFILE_PATH):
-		return
-	var data := FileAccess.get_file_as_bytes(PROFILE_PATH)
-	var backup := FileAccess.open(BACKUP_PATH, FileAccess.WRITE)
-	if backup != null:
-		backup.store_buffer(data)
-		backup.close()
+	for path in [PROFILE_PATH, SETTINGS_PATH]:
+		if not FileAccess.file_exists(path):
+			continue
+		var data := FileAccess.get_file_as_bytes(path)
+		var backup := FileAccess.open(path + BACKUP_SUFFIX, FileAccess.WRITE)
+		if backup != null:
+			backup.store_buffer(data)
+			backup.close()
 
 
 func _restore_profile() -> void:
-	if FileAccess.file_exists(BACKUP_PATH):
-		var data := FileAccess.get_file_as_bytes(BACKUP_PATH)
-		var restored := FileAccess.open(PROFILE_PATH, FileAccess.WRITE)
-		if restored != null:
-			restored.store_buffer(data)
-			restored.close()
-		DirAccess.remove_absolute(BACKUP_PATH)
-	elif FileAccess.file_exists(PROFILE_PATH):
-		DirAccess.remove_absolute(PROFILE_PATH)
+	for path in [PROFILE_PATH, SETTINGS_PATH]:
+		var backup_path: String = path + BACKUP_SUFFIX
+		if FileAccess.file_exists(backup_path):
+			var data := FileAccess.get_file_as_bytes(backup_path)
+			var restored := FileAccess.open(path, FileAccess.WRITE)
+			if restored != null:
+				restored.store_buffer(data)
+				restored.close()
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(backup_path))
+		elif FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	_save.reload_settings()
 
 
 func _begin(title: String) -> void:

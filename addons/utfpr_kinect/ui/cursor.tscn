@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" path="res://addons/utfpr_kinect/ui/cursor.gd" id="1_cursor"]
 [ext_resource type="Script" path="res://addons/utfpr_kinect/ui/dwell_progress.gd" id="2_dwell"]
-[ext_resource type="Texture2D" path="res://assets/ui/kenney/hand_open.svg" id="3_hand"]
+[ext_resource type="Texture2D" path="res://addons/utfpr_kinect/assets/kenney/hand_open.svg" id="3_hand"]
 [ext_resource type="Texture2D" path="res://addons/utfpr_kinect/assets/kenney/panel.svg" id="4_panel"]
 [ext_resource type="Texture2D" path="res://addons/utfpr_kinect/assets/dwell/dwell_ring_00.svg" id="5_ring"]
 

@@ -17,6 +17,13 @@
 ## through SaveManager and announces it on [signal locale_changed] so a live
 ## screen can re-read its labels.
 ##
+## The utfpr_kinect module ships its own words in
+## addons/utfpr_kinect/locales/<code>.json. They are merged under this game's
+## tables at startup, so a key in locales/<code>.json overrides the module's
+## words for the same key. This manager is also the module's text hook
+## (UTFKctHost), so module screens show the same words as the rest of the game
+## and re-read them on every language switch.
+##
 ## This deliberately replaces nothing: Godot's own Object.tr() and CSV
 ## translation server are unused by this project and stay unused, so the two
 ## systems cannot collide.
@@ -36,11 +43,21 @@ var _active: String = FALLBACK_LOCALE
 var _tables: Dictionary = {}             # code -> flat {dot.key -> String}
 var _available: PackedStringArray = []
 var _missing_reported: Dictionary = {}
+## True on the autoload, which is the module's text hook.
+var _module_host: bool = false
 
 
 func _ready() -> void:
 	_load_locales(LOCALES_DIRECTORY)
+	_merge_module_tables()
 	_active = _initial_locale()
+	# Only the autoload speaks for the module. A private instance (the test
+	# suite makes one for fixtures) leaves the hooks alone.
+	if get_parent() == get_tree().root and name == &"LocalizationManager":
+		_module_host = true
+		UTFKctHost.set_hook(UTFKctHost.HOOK_TEXT, text)
+		UTFKctHost.set_hook(UTFKctHost.HOOK_HAS_TEXT, has)
+		UTFKctHost.notify_locale_changed(_active)
 
 
 ## The words for a key, or the key itself when no locale has words for it.
@@ -66,6 +83,13 @@ func lookup(key: String) -> Dictionary:
 	return {"text": key, "locale": ""}
 
 
+## The words for a key in one given locale, with no fallback: the key itself
+## when that table lacks it. The language picker uses it to name each language
+## in its own words.
+func text_in(code: String, key: String) -> String:
+	return str((_tables.get(code, {}) as Dictionary).get(key, key))
+
+
 ## True when the active locale or English has words for the key. Callers use
 ## it to keep a graceful fallback of their own without tripping the
 ## missing-key log.
@@ -85,6 +109,8 @@ func set_locale(code: String) -> void:
 	_active = code
 	SaveManager.save_locale(code)
 	locale_changed.emit(code)
+	if _module_host:
+		UTFKctHost.notify_locale_changed(code)
 
 
 func get_locale() -> String:
@@ -118,6 +144,15 @@ func _load_locales(directory: String) -> void:
 				push_warning("LocalizationManager: %s is not a JSON object." % file_name)
 		file_name = dir.get_next()
 	_available.sort()
+
+
+## The module's words under this game's: a key both define keeps the game's
+## words. Only codes this game ships are merged, so the module cannot add a
+## language the rest of the game does not speak.
+func _merge_module_tables() -> void:
+	var module := UTFKctHost.module_tables()
+	for code: String in _tables:
+		(_tables[code] as Dictionary).merge(module.get(code, {}), false)
 
 
 ## Nested JSON to one dictionary of dot-key -> String. Named after what the

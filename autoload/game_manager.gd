@@ -13,6 +13,20 @@ var _best_score: int = 0
 var _running: bool = false
 
 
+func _ready() -> void:
+	# The debug overlay belongs to the utfpr_kinect module and knows nothing
+	# about rounds; this block is how they show up on it.
+	UTFKctDebugOverlay.add_section("SESSION", _overlay_rows)
+
+
+func _overlay_rows() -> Dictionary:
+	return {
+		"rounds played": str(_rounds_played),
+		"last score": str(_last_score),
+		"best score": str(_best_score),
+	}
+
+
 func start_round() -> void:
 	_running = true
 	round_started.emit()
