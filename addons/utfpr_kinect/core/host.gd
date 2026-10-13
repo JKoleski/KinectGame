@@ -12,8 +12,11 @@
 ##   set_narration_enabled(on)    nothing
 ##   play_sfx(id)                 nothing
 ##
-## Narration ids are semantic ("calibration_left", "lobby_raise_hand"). The
-## host decides what each one says; the default hooks stay silent.
+## Narration ids are semantic ("calibrate_left", "lobby_raise_p1").
+## [constant NARRATION_KEYS] maps every id a module screen narrates to the text
+## key it shows, so a host that speaks narration_text(id) says the words on
+## screen. A host may map an id to its own key or recording instead. The
+## default hooks stay silent.
 ##
 ## Screens re-read their words on [signal Events.locale_changed]. A host that
 ## switches language calls notify_locale_changed(code) after the switch.
@@ -33,6 +36,33 @@ const HOOKS: Array[StringName] = [
 	HOOK_TEXT, HOOK_HAS_TEXT, HOOK_PLAY_INSTRUCTION, HOOK_STOP_INSTRUCTION,
 	HOOK_SET_NARRATION_ENABLED, HOOK_PLAY_SFX,
 ]
+
+## Narration id -> the module text key for the same words. Every id the
+## calibration screen and the lobby pass to play_instruction is here.
+const NARRATION_KEYS: Dictionary = {
+	# Calibration, mirroring UTFKctCalibrationUI.STEPS.
+	&"calibrate_left": "calibration.left.prompt",
+	&"calibrate_right": "calibration.right.prompt",
+	&"calibrate_up": "calibration.up.prompt",
+	&"calibrate_down": "calibration.down.prompt",
+	# The Play together lobby. One prompt per seat, because "Player 2" is a
+	# different sentence in every language.
+	&"lobby_intro": "ui.lobby.instruction",
+	&"lobby_raise_p1": "ui.lobby.raise_hand.p1",
+	&"lobby_raise_p2": "ui.lobby.raise_hand.p2",
+	&"lobby_raise_p3": "ui.lobby.raise_hand.p3",
+	&"lobby_raise_p4": "ui.lobby.raise_hand.p4",
+	&"lobby_raise_p5": "ui.lobby.raise_hand.p5",
+	&"lobby_raise_p6": "ui.lobby.raise_hand.p6",
+	&"lobby_joined_p1": "ui.lobby.joined.p1",
+	&"lobby_joined_p2": "ui.lobby.joined.p2",
+	&"lobby_joined_p3": "ui.lobby.joined.p3",
+	&"lobby_joined_p4": "ui.lobby.joined.p4",
+	&"lobby_joined_p5": "ui.lobby.joined.p5",
+	&"lobby_joined_p6": "ui.lobby.joined.p6",
+	&"lobby_ready": "ui.lobby.ready",
+	&"lobby_full": "ui.lobby.full",
+}
 
 
 ## Holds the module's one host-facing signal. Static classes cannot declare
@@ -103,6 +133,19 @@ static func has_text(key: String) -> bool:
 	var tables := module_tables()
 	return (tables.get(get_locale(), {}) as Dictionary).has(key) \
 		or (tables.get(FALLBACK_LOCALE, {}) as Dictionary).has(key)
+
+
+## The text key behind a module narration id, or "" for an id the module does
+## not narrate.
+static func narration_key(id: StringName) -> String:
+	return str(NARRATION_KEYS.get(id, ""))
+
+
+## The words for a module narration id through the text hook, so a host that
+## overrides text() also changes what is spoken. "" for an unknown id.
+static func narration_text(id: StringName) -> String:
+	var key := narration_key(id)
+	return "" if key.is_empty() else text(key)
 
 
 static func play_instruction(id: StringName) -> void:

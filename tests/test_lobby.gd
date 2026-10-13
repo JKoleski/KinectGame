@@ -53,7 +53,7 @@ func _process(_delta: float) -> bool:
 func _run() -> void:
 	_im = root.get_node(^"UTFKctInputManager")
 	_sm = root.get_node(^"SceneManager")
-	_texts = load("res://data/narration_texts.gd").get_script_constant_map()["KEYS"]
+	_texts = load("res://data/narration_texts.gd").call("all_keys")
 	_sm.connect(&"scene_unavailable", func(id: StringName, _path: String) -> void: _unavailable.append(id))
 
 	print("")

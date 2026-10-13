@@ -53,7 +53,7 @@ const JOINED_KEYS: Array[String] = [
 	"ui.lobby.joined.p1", "ui.lobby.joined.p2", "ui.lobby.joined.p3",
 	"ui.lobby.joined.p4", "ui.lobby.joined.p5", "ui.lobby.joined.p6",
 ]
-## Narration ids, each mapped in data/narration_texts.gd to the key above.
+## Narration ids, each mapped in UTFKctHost.NARRATION_KEYS to the key above.
 const RAISE_AUDIO: Array[StringName] = [&"lobby_raise_p1", &"lobby_raise_p2", &"lobby_raise_p3", &"lobby_raise_p4", &"lobby_raise_p5", &"lobby_raise_p6"]
 const JOINED_AUDIO: Array[StringName] = [&"lobby_joined_p1", &"lobby_joined_p2", &"lobby_joined_p3", &"lobby_joined_p4", &"lobby_joined_p5", &"lobby_joined_p6"]
 const INTRO_AUDIO: StringName = &"lobby_intro"

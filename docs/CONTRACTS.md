@@ -406,6 +406,9 @@ static func set_hooks(hooks: Dictionary) -> void
 static func reset() -> void
 static func text(key: String) -> String
 static func has_text(key: String) -> bool
+const NARRATION_KEYS: Dictionary          # narration id -> module text key, every id the screens narrate
+static func narration_key(id: StringName) -> String   # "" for an id the module does not narrate
+static func narration_text(id: StringName) -> String  # text(narration_key(id))
 static func play_instruction(id: StringName) -> void
 static func stop_instruction() -> void
 static func set_narration_enabled(enabled: bool) -> void
@@ -561,14 +564,16 @@ so absent audio never blocks play. The shipped sound effect ids are `confirm`,
 
 ## data/narration_texts.gd  (`NarrationTexts`)
 
-The map from narration id to localization key. The only narrated lines are the
-four calibration prompts: `calibrate_left`, `calibrate_right`, `calibrate_up`
-and `calibrate_down`.
+The map from narration id to localization key. Every narrated line today comes
+from a module screen: the four calibration prompts (`calibrate_*`) and the
+lobby (`lobby_*`). Those ids and keys live in `UTFKctHost.NARRATION_KEYS`;
+`KEYS` here is empty and holds only ids the game adds or overrides.
 
 ```gdscript
 class_name NarrationTexts extends RefCounted
-const KEYS: Dictionary                              # narration id -> localization key
-static func key_for(id: StringName) -> String       # "" when the id is unknown
+const KEYS: Dictionary                              # game ids and overrides; empty today
+static func key_for(id: StringName) -> String       # KEYS, then UTFKctHost.narration_key; "" when unknown
+static func all_keys() -> Dictionary                # the module's ids with KEYS on top
 static func line_for(id: StringName) -> Dictionary  # {"text", "locale"}, {} when unwritten
 static func text_for(id: StringName) -> String      # "" when the id has no words
 ```

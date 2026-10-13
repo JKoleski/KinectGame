@@ -1,4 +1,5 @@
-## The narration id -> localization key map.
+## The narration id -> localization key map: the module's ids from
+## UTFKctHost.NARRATION_KEYS, plus any the game adds or overrides here.
 ##
 ## AudioManager plays a recorded file when one is there, and otherwise speaks
 ## the words for the id's key, pulled from LocalizationManager (and so from
@@ -17,36 +18,25 @@
 class_name NarrationTexts
 extends RefCounted
 
-## Narration id -> localization key.
-const KEYS: Dictionary = {
-	# Calibration, mirroring addons/utfpr_kinect/ui/calibration_ui.gd STEPS.
-	&"calibrate_left": "calibration.left.prompt",
-	&"calibrate_right": "calibration.right.prompt",
-	&"calibrate_up": "calibration.up.prompt",
-	&"calibrate_down": "calibration.down.prompt",
-	# The Play together lobby, mirroring addons/utfpr_kinect/ui/lobby.gd. One prompt per seat,
-	# because "Player 2" is a different sentence in every language.
-	&"lobby_intro": "ui.lobby.instruction",
-	&"lobby_raise_p1": "ui.lobby.raise_hand.p1",
-	&"lobby_raise_p2": "ui.lobby.raise_hand.p2",
-	&"lobby_raise_p3": "ui.lobby.raise_hand.p3",
-	&"lobby_raise_p4": "ui.lobby.raise_hand.p4",
-	&"lobby_raise_p5": "ui.lobby.raise_hand.p5",
-	&"lobby_raise_p6": "ui.lobby.raise_hand.p6",
-	&"lobby_joined_p1": "ui.lobby.joined.p1",
-	&"lobby_joined_p2": "ui.lobby.joined.p2",
-	&"lobby_joined_p3": "ui.lobby.joined.p3",
-	&"lobby_joined_p4": "ui.lobby.joined.p4",
-	&"lobby_joined_p5": "ui.lobby.joined.p5",
-	&"lobby_joined_p6": "ui.lobby.joined.p6",
-	&"lobby_ready": "ui.lobby.ready",
-	&"lobby_full": "ui.lobby.full",
-}
+## Narration id -> localization key, for the game's own ids and for module
+## ids the game wants to say differently. Every id the module's screens narrate
+## is already mapped in UTFKctHost.NARRATION_KEYS; key_for() falls back to it.
+## The game narrates nothing of its own yet.
+const KEYS: Dictionary = {}
 
 
 ## The localization key behind a narration id, or "" when the id has none.
 static func key_for(id: StringName) -> String:
-	return str(KEYS.get(id, ""))
+	if KEYS.has(id):
+		return str(KEYS[id])
+	return UTFKctHost.narration_key(id)
+
+
+## Every narration id with its key: the module's, then the game's on top.
+static func all_keys() -> Dictionary:
+	var keys := UTFKctHost.NARRATION_KEYS.duplicate()
+	keys.merge(KEYS, true)
+	return keys
 
 
 ## The words for an id and the locale that served them: `{"text", "locale"}`.

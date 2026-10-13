@@ -9,7 +9,7 @@
 ## Four things are worth testing here, and none of them is how a sound sounds:
 ##  - every SFX id referenced in code resolves to a real file, so a renamed
 ##    asset cannot silently take a cue away;
-##  - the id -> key map in data/narration_texts.gd covers every narration id
+##  - the id -> key map (data/narration_texts.gd over UTFKctHost) covers every narration id
 ##    referenced anywhere in code, scenes and data, both directions, so a new
 ##    prompt cannot ship unmapped;
 ##  - every mapped key follows the convention the screens read
@@ -62,7 +62,7 @@ func _process(_delta: float) -> bool:
 	_fresh = load("res://autoload/audio_manager.gd").new()
 	root.add_child(_fresh)
 	var texts := load("res://data/narration_texts.gd")
-	_keys = (texts.get_script_constant_map()["KEYS"] as Dictionary).duplicate()
+	_keys = (texts.call("all_keys") as Dictionary).duplicate()
 
 	print("")
 	print("=== Energy Slice audio tests ===")

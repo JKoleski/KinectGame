@@ -30,6 +30,10 @@ const CORNERS: Array[Vector2] = [
 ## Target radius as a fraction of the shorter screen side.
 const CORNER_RADIUS := 0.09
 
+## The module's calibration screen. F2 opens it on top of this scene when no
+## host game handles F2 (see _ready).
+const CALIBRATION_SCENE := preload("res://addons/utfpr_kinect/ui/calibration.tscn")
+
 ## The id this scene uses when a hand claims UTFKctInputManager's dwell for the
 ## restart button. Any unique StringName works.
 const RESTART_ID := &"four_corners_restart"
@@ -61,6 +65,9 @@ var _tracked := false
 ## desk. It is a local practice aid, not an UTFKctInputManager feature.
 var _mouse_plays := &"right"
 
+## The calibration screen while F2 has it open, else null.
+var _calibration: Node = null
+
 @onready var _instruction: Label = $Instruction
 @onready var _hint: Label = $Hint
 @onready var _lost: Label = $Lost
@@ -76,7 +83,12 @@ func _ready() -> void:
 	# Running this scene directly (F6) skips ui/boot.gd, which normally does
 	# these two things. Both are safe to repeat.
 	# The F1 debug overlay installs itself on the window root.
-	UTFKctDebugOverlay.install(get_tree())
+	var overlay := UTFKctDebugOverlay.install(get_tree()) as UTFKctDebugOverlay
+	# F2 only asks for calibration; the host decides how to show it. A game
+	# that runs this scene has connected its own handler already. On its own,
+	# the scene opens the calibration screen on top of itself.
+	if overlay.recalibrate_requested.get_connections().is_empty():
+		overlay.recalibrate_requested.connect(open_calibration)
 	# Load the player's calibrated reach from the profile file
 	# (utfpr_kinect/storage/profile_path). Without this the default profile is
 	# used, which suits the mouse but not a real player.
@@ -108,6 +120,9 @@ func _exit_tree() -> void:
 
 
 func _process(delta: float) -> void:
+	# Calibration has the hands. Nothing here moves until it finishes.
+	if is_instance_valid(_calibration):
+		return
 	_hands_px = _read_hands()
 	step(_hands_px, _tracked, delta)
 	_update_restart()
@@ -184,6 +199,28 @@ func step(hands: Dictionary, tracked: bool, delta: float) -> void:
 		_reset_hold()
 		if not corners_done.has(false):
 			_next_phase()
+
+
+## Shows the calibration screen over this scene. It saves the new reach to
+## the profile itself and emits finished; then the round starts over, because
+## the corners now sit somewhere else for the player's hands.
+func open_calibration() -> void:
+	if is_instance_valid(_calibration):
+		return
+	_release_restart()
+	_calibration = CALIBRATION_SCENE.instantiate()
+	_calibration.finished.connect(_on_calibration_finished)
+	add_child(_calibration)
+
+
+func is_calibrating() -> bool:
+	return is_instance_valid(_calibration)
+
+
+func _on_calibration_finished(_skipped: bool) -> void:
+	_calibration.queue_free()
+	_calibration = null
+	restart()
 
 
 ## &"left" in phase 1, &"right" in phase 2.

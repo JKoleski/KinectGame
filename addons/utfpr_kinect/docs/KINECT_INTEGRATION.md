@@ -145,8 +145,12 @@ replace with `UTFKctHost.set_hook(hook, callable)`:
 | `HOOK_SET_NARRATION_ENABLED` | `set_narration_enabled(on)` | Nothing. |
 | `HOOK_PLAY_SFX` | `play_sfx(id)` | Silent. |
 
-Narration ids are semantic, for example `calibration_left` and
-`lobby_raise_p2`. Your hook decides what each one says.
+Narration ids are semantic, for example `calibrate_left` and
+`lobby_raise_p2`. `UTFKctHost.NARRATION_KEYS` maps every id the calibration
+screen and the lobby narrate to the text key that screen shows, and
+`UTFKctHost.narration_text(id)` returns those words through your text hook. A
+hook that speaks `narration_text(id)` says exactly what is on screen. Your hook
+can still say something else for an id, or play a recording.
 
 The default text hook follows `TranslationServer.get_locale()`, mapped to
 `en`, `pt-br`, or `de`. To pin a language, call `UTFKctHost.set_locale(code)`.
@@ -157,7 +161,9 @@ listen to `UTFKctHost.events.locale_changed` and re-read their words.
 This game sets the hooks in two autoloads. `LocalizationManager` merges the
 module tables under its own `locales/<code>.json`, so a game key overrides the
 module's words for that key, and then sets `HOOK_TEXT` and `HOOK_HAS_TEXT`.
-`AudioManager` sets the narration and sound hooks.
+`AudioManager` sets the narration and sound hooks. Its id map,
+`data/narration_texts.gd`, falls back to `UTFKctHost.narration_key(id)`, so the
+game only lists ids of its own or ones it wants to say differently.
 
 ```gdscript
 UTFKctHost.set_hook(UTFKctHost.HOOK_TEXT, LocalizationManager.text)
@@ -681,7 +687,10 @@ so old profiles still open.
   `ui/boot.gd` connects that signal to the calibration screen, so the overlay
   must be installed. When calibration ends, this game opens Energy Slice, not
   your scene, so start your scene again afterwards. Space or Enter skips
-  calibration and saves the defaults.
+  calibration and saves the defaults. A scene that also runs on its own can
+  connect F2 itself when nobody else has: `four_corners.gd` checks
+  `recalibrate_requested.get_connections()` and, if it is empty, opens the
+  calibration screen on top of itself and restarts the round on `finished`.
 - `ui/boot.gd` loads the saved profile at startup. A scene you run directly
   skips boot, so load the profile yourself:
 

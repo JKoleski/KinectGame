@@ -204,7 +204,7 @@ func _collect_referenced_keys() -> void:
 					_referenced[candidate] = file_path.get_file()
 
 	# The narration id -> key mapping is itself a set of references.
-	var keys: Dictionary = load("res://data/narration_texts.gd").get_script_constant_map()["KEYS"]
+	var keys: Dictionary = load("res://data/narration_texts.gd").call("all_keys")
 	for id: String in keys:
 		_referenced[str(keys[id])] = "narration_texts.gd"
 

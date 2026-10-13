@@ -157,6 +157,27 @@ func _run() -> void:
 	game._unhandled_input(tab)
 	mouse.set_normalized_for_test(Vector2(0.5, 0.5))
 
+	# --- F2 with no host handler: calibration opens over the scene ----------------
+	# Nothing here saves: finished is emitted by hand rather than through a
+	# skip, which would write the profile file.
+	var access := root.get_node(^"UTFKctAccessibilityManager")
+	var overlay: Node = load("res://addons/utfpr_kinect/ui/debug_overlay.gd").call("install", self)
+	var handlers: Array = overlay.get("recalibrate_requested").get_connections()
+	_check(handlers.size() == 1, "run on its own, the scene handles F2 itself")
+	game.restart()
+	overlay.emit_signal(&"recalibrate_requested")
+	await process_frame
+	_check(game.is_calibrating(), "F2 opens calibration over the scene")
+	var frozen_time: float = game.phase_times[0]
+	await process_frame
+	_check(game.phase_times[0] == frozen_time, "the round does not run while calibration is open")
+	var calibration: Node = game.get("_calibration")
+	calibration.emit_signal(&"finished", true)
+	await process_frame
+	_check(not game.is_calibrating() and game.phase == LEFT, "finishing calibration closes it and restarts the round")
+	access.cancel_calibration()
+	access.set_profile(UTFKctAccessibilityProfile.new())
+
 	game.queue_free()
 	await process_frame
 	_check(_input.get_target_hand(&"four_corners_restart") == &"", "leaving the scene releases the restart button")

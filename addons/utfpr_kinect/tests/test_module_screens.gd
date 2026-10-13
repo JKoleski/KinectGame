@@ -156,7 +156,20 @@ func _test_default_hooks_speak_the_module_tables() -> void:
 		"text() reads the module table")
 	_expect(UTFKctHost.has_text("ui.lobby.title") and not UTFKctHost.has_text("ui.energy_slice.title"),
 		"has_text() knows module keys and nothing of the game's")
-	UTFKctHost.play_instruction(&"calibration_left")
+	var narrated: Array[StringName] = []
+	for step: Dictionary in load(ADDON + "/ui/calibration_ui.gd").get_script_constant_map()["STEPS"]:
+		narrated.append(step["audio"])
+	var lobby: Dictionary = load(ADDON + "/ui/lobby.gd").get_script_constant_map()
+	narrated.append_array(lobby["RAISE_AUDIO"])
+	narrated.append_array(lobby["JOINED_AUDIO"])
+	narrated.append_array([lobby["INTRO_AUDIO"], lobby["READY_AUDIO"], lobby["FULL_AUDIO"]])
+	var unmapped: Array = narrated.filter(func(id: StringName) -> bool: return not _english.has(UTFKctHost.narration_key(id)))
+	_expect(unmapped.is_empty(), "every id the screens narrate maps to a key in the module table (%s)" % [unmapped])
+	var orphans: Array = UTFKctHost.NARRATION_KEYS.keys().filter(func(id: StringName) -> bool: return not narrated.has(id))
+	_expect(orphans.is_empty(), "and the module maps no id its screens never narrate (%s)" % [orphans])
+	_expect(UTFKctHost.narration_text(&"calibrate_left") == str(_english.get("calibration.left.prompt", "?")),
+		"narration_text() speaks the words the screen shows")
+	UTFKctHost.play_instruction(&"calibrate_left")
 	UTFKctHost.stop_instruction()
 	UTFKctHost.play_sfx(&"tile_select")
 	_expect(true, "the narration and sound hooks are silent no-ops")

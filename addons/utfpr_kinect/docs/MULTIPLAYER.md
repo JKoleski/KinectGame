@@ -32,8 +32,9 @@ and the prompt repeats its badge.
 
 Every prompt is spoken through the `UTFKctHost.play_instruction()` hook with
 the words on screen (`lobby_intro`, `lobby_raise_p1`..`p6`,
-`lobby_joined_p1`..`p6`, `lobby_ready`, `lobby_full`). This game's
-`AudioManager` sets that hook and maps the ids in `data/narration_texts.gd`.
+`lobby_joined_p1`..`p6`, `lobby_ready`, `lobby_full`).
+`UTFKctHost.NARRATION_KEYS` maps each id to the key the lobby shows. A host
+sets the hook to speak them; Energy Slice's `AudioManager` does.
 Its narration queue never interrupts, so the lobby calls
 `UTFKctHost.stop_instruction()` before
 a newer announcement. The voice never asks for a seat that is already gone.
