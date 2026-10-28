@@ -87,8 +87,12 @@ cursor.
 
 The start panel also has a Play together button. It opens a lobby that asks
 each player in turn to raise a hand: Player 1 first, then Player 2, up to six
-with Kinect v2. Each seated player gets a coloured cursor on the menus, and any
-of them can hold Start. The round itself still follows Player 1.
+with Kinect v2. Each seated player keeps a coloured hand cursor and player
+label during menus and play, and any participant can hold Start. You play
+together on one board with a shared score and lives. Both-hands mode lets each
+player slice with both hands. Kinect body shadows show the active participants,
+and the round keeps going if one player loses tracking while another remains.
+The participant with the lowest player number controls pause during play.
 
 To test with a simulated sensor, start the simulator bridge first:
 
@@ -131,6 +135,7 @@ game's own suites live in `tests/`:
 
 ```bash
 godot --headless --path . --script tests/test_energy_slice.gd
+godot --headless --path . --script tests/test_energy_slice_multiplayer.gd
 godot --headless --path . --script tests/test_calibration_flow.gd
 godot --headless --path . --script tests/test_ui.gd
 godot --headless --path . --script tests/test_audio.gd

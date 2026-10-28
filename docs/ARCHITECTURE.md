@@ -162,6 +162,13 @@ together seats players, it holds one pointer per seat (two in the
 `both_hands` cursor mode), each tinted in its seat colour with a "P1" badge,
 and the single-player calls follow the lead seat.
 
+Energy Slice reads those seated pointers for slicing and keeps their labelled
+cursors visible during the round. Participants share targets, score, and lives.
+Readiness and the tracking hold consider all seated players, so losing the lead
+does not stop another active player. A followed-hand switch or body-id rebind
+clears that pointer's cut anchor. `get_player_silhouettes()` supplies a fresh
+depth mask per active seated body, which the scene draws as separate layers.
+
 ## Rules
 
 `energy_slice_rules.gd` holds the scoring and has no scene dependencies, so
@@ -235,4 +242,5 @@ and the licence.
 - `addons/utfpr_kinect/bridge/SimBridge` must drive the game with the sensor adapters selected,
   proving the adapter switch and the protocol without hardware.
 - Every suite listed in the README's Tests section exits 0, including
-  `tests/test_lobby.gd` and `addons/utfpr_kinect/tests/test_player_cursors.gd`.
+  `tests/test_lobby.gd`, `tests/test_energy_slice_multiplayer.gd`, and
+  `addons/utfpr_kinect/tests/test_player_cursors.gd`.

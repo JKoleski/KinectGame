@@ -375,7 +375,7 @@ func _test_energy_slice_title() -> void:
 			_expect(fits, "%s %dx%d: the title card fits" % [code, screen.x, screen.y])
 	root.get_node(^"LocalizationManager").call("set_locale", "en")
 
-	# Seated players see their own cursors over the menu, never over play.
+	# Seated players keep their own cursors from the menu into shared play.
 	_im.call("set_multiplayer_enabled", true)
 	_im.call("set_accepting_joins", true)
 	_bodies[1] = _body(1, -0.5, true)
@@ -395,7 +395,7 @@ func _test_energy_slice_title() -> void:
 	_expect(game.call("_dwell_hands") == both, "over a menu every seated player can press (%s)" % [both])
 	game.call("_close_overlay")
 	await process_frame
-	_expect(game.get("_player_cursors") == null, "the cursors go when the menu closes")
+	_expect(game.get("_player_cursors") != null, "the player cursors stay when the menu closes")
 	var lead_pointers: Array = game.call("_dwell_hands")
 	_expect(lead_pointers.size() == 1 and int(_im.call("get_pointer_slot", lead_pointers[0])) == 0,
 		"during play only the lead can press pause (%s)" % [lead_pointers])

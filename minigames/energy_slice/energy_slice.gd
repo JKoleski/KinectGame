@@ -105,6 +105,8 @@ var _paused := false
 var _mouse_dragging := false
 var _hands: Dictionary = {}
 var _anchors: Dictionary = {}
+## A pointer can follow a different hand or be rebound to a new sensor body.
+var _hand_sources: Dictionary = {}
 var _hand_trails: Dictionary = {}
 var _trail_layer: Node2D
 var _orb_layer: Control
@@ -120,7 +122,7 @@ var _life_label: Label
 var _pause_button: Button
 var _overlay: Control
 var _overlay_orb: Control
-## Seated players' cursors, only while a menu is open and players are seated.
+## Seated players' labelled cursors, over menus and the shared playfield.
 var _player_cursors: CanvasLayer
 ## Overlay and pause holds: either hand can charge a button, one hold at a
 ## time, so two hands on one button cannot fire it twice.
@@ -159,9 +161,10 @@ var _stage_camera: Camera3D
 var _actors: Node3D
 var _fx: Control
 var _silhouette_texture: ImageTexture
-var _silhouette_timestamp := -1
-var _silhouette_body_id := -1
+var _silhouette_layers: Dictionary = {}
 var _silhouette_visible := false
+var _shadow_view: TextureRect
+var _shadow_key := ""
 
 
 func _ready() -> void:
@@ -190,10 +193,10 @@ func _process(delta: float) -> void:
 	if not _running or _paused:
 		_hold_frame()
 		return
-	var tracked := UTFKctInputManager.is_player_tracked()
+	var tracked := _has_active_player()
 	if _phase != Phase.PLAY:
 		# Readiness waits for a TRACKED hand, not just a body in view.
-		_advance_readiness(delta, UTFKctInputManager.is_any_hand_tracked())
+		_advance_readiness(delta, _has_tracked_hand())
 		_hold_frame()
 		return
 	# A lost sensor must not silently spend lives while the player cannot act.
@@ -271,6 +274,18 @@ func _input(event: InputEvent) -> void:
 
 
 func _build_3d_stage() -> void:
+	_shadow_view = TextureRect.new()
+	_shadow_view.name = "ComposedShadows"
+	_shadow_view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_shadow_view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_shadow_view.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_shadow_view.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_shadow_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var shadow_material := ShaderMaterial.new()
+	shadow_material.shader = preload("res://minigames/energy_slice/shadow.gdshader")
+	_shadow_view.material = shadow_material
+	_shadow_view.hide()
+	add_child(_shadow_view)
 	# Orbs sit behind the 3D props, so they are a layer under the stage.
 	_orb_layer = Control.new()
 	_orb_layer.name = "Orbs"
@@ -331,8 +346,7 @@ func _build_3d_stage() -> void:
 
 func _read_hands(delta: float) -> void:
 	var pointers: Dictionary = {}
-	# Menu pointers: both hands alone, or every seated player's pointer while
-	# playing together. Slicing reads _hands below and stays the lead player's.
+	# The same seated pointers drive menus, visible hands and slicing.
 	for hand: StringName in UTFKctInputManager.get_pointer_ids():
 		var cursor := UTFKctInputManager.get_hand_cursor(hand)
 		pointers[hand] = Vector2(cursor.x * size.x, (1.0 - cursor.y) * size.y)
@@ -340,16 +354,54 @@ func _read_hands(delta: float) -> void:
 	var next: Dictionary = {}
 	# Every TRACKED hand cuts. The mouse drives the right hand only, so its
 	# synthetic resting arm can never cut a target.
-	if UTFKctInputManager.is_player_tracked():
-		for key: StringName in UTFKctInputManager.get_hand_ids():
-			if not UTFKctInputManager.is_hand_tracked(key):
-				continue
-			var normalized := UTFKctInputManager.get_hand_cursor(key)
-			next[key] = Vector2(normalized.x * size.x, (1.0 - normalized.y) * size.y)
+	for key: StringName in _game_hand_ids():
+		if not UTFKctInputManager.is_hand_tracked(key):
+			continue
+		var slot_index := UTFKctInputManager.get_pointer_slot(key)
+		var body_id := UTFKctInputManager.get_player_state().body_id
+		if slot_index >= 0:
+			body_id = UTFKctInputManager.get_roster().get_slot(slot_index).body_id
+		var source: Array = [UTFKctInputManager.get_active_source(), body_id,
+			UTFKctInputManager.get_pointer_hand(key)]
+		if _hand_sources.get(key, []) != source:
+			_anchors.erase(key)
+			_last_pointers.erase(key)
+			_hand_speeds.erase(key)
+			if _hand_trails.has(key):
+				_hand_trails[key].clear()
+		_hand_sources[key] = source
+		var normalized := UTFKctInputManager.get_hand_cursor(key)
+		next[key] = Vector2(normalized.x * size.x, (1.0 - normalized.y) * size.y)
 	_hands = next
 	for key in _anchors.keys():
 		if not _hands.has(key):
 			_anchors.erase(key)
+	for key in _hand_sources.keys():
+		if not _hands.has(key):
+			_hand_sources.erase(key)
+			_last_pointers.erase(key)
+			_hand_speeds.erase(key)
+
+
+func _game_hand_ids() -> Array[StringName]:
+	return UTFKctInputManager.get_pointer_ids() if UTFKctInputManager.is_together_active() \
+		else UTFKctInputManager.get_hand_ids()
+
+
+func _has_tracked_hand() -> bool:
+	for hand: StringName in _game_hand_ids():
+		if UTFKctInputManager.is_hand_tracked(hand):
+			return true
+	return false
+
+
+func _has_active_player() -> bool:
+	if not UTFKctInputManager.is_together_active():
+		return UTFKctInputManager.is_player_tracked()
+	for slot: UTFKctPlayerSlot in UTFKctInputManager.get_roster().get_slots():
+		if slot.is_active() and slot.state != null and slot.state.player_tracked:
+			return true
+	return false
 
 
 func _reset_anchors() -> void:
@@ -370,15 +422,71 @@ func _redraw_stage() -> void:
 
 func _update_silhouette() -> void:
 	_silhouette_visible = false
-	if not _running or _paused or not UTFKctInputManager.is_player_tracked():
+	_shadow_view.hide()
+	if not _running or _paused or not _has_active_player():
 		return
 	if UTFKctInputManager.get_active_source() == UTFKctInputAdapter.SOURCE_MOUSE:
 		return
-	_apply_silhouette(UTFKctInputManager.get_player_silhouette())
+	var composed := UTFKctInputManager.get_shadow_frame()
+	if not composed.is_empty():
+		_apply_shadow_frame(composed)
+		return
+	_apply_silhouettes(UTFKctInputManager.get_player_silhouettes())
+
+
+func _apply_shadow_frame(frame: Dictionary) -> void:
+	_shadow_view.hide()
+	_silhouette_visible = false
+	_silhouette_layers.clear()
+	var image := frame.get("image") as Image
+	var labels := int(frame.get("visible_labels", 0))
+	if image == null or image.get_size() != Vector2i(1280, 720) or labels == 0 \
+			or Time.get_ticks_msec() - int(frame.get("timestamp_ms", -1)) > 200:
+		return
+	var key := "%s:%s" % [frame.get("session", 0), frame.get("sensor_timestamp_ms", -1)]
+	if key != _shadow_key or _shadow_view.texture == null:
+		var texture := _shadow_view.texture as ImageTexture
+		if texture == null:
+			texture = ImageTexture.create_from_image(image)
+			_shadow_view.texture = texture
+		else:
+			texture.update(image)
+		_shadow_key = key
+	(_shadow_view.material as ShaderMaterial).set_shader_parameter("visible_labels", labels)
+	_shadow_view.show()
 
 
 func _apply_silhouette(silhouette: Dictionary) -> void:
+	_apply_silhouettes({int(silhouette.get("body_id", -1)): silhouette})
+
+
+func _apply_silhouettes(silhouettes: Dictionary) -> void:
+	if _shadow_view != null:
+		_shadow_view.hide()
 	_silhouette_visible = false
+	var current: Dictionary = {}
+	for silhouette: Dictionary in silhouettes.values():
+		if not _valid_silhouette(silhouette):
+			continue
+		var body_id := int(silhouette["body_id"])
+		var timestamp := int(silhouette["timestamp_ms"])
+		var dimensions := Vector2(int(silhouette["width"]), int(silhouette["height"]))
+		var layer: Dictionary = _silhouette_layers.get(body_id, {})
+		var texture := layer.get("texture") as ImageTexture
+		if texture == null or int(layer.get("timestamp", -1)) != timestamp \
+				or texture.get_size() != dimensions:
+			var image := _silhouette_image(silhouette)
+			if texture == null or texture.get_size() != dimensions:
+				texture = ImageTexture.create_from_image(image)
+			else:
+				texture.update(image)
+		current[body_id] = {"texture": texture, "timestamp": timestamp}
+	_silhouette_layers = current
+	_silhouette_visible = not current.is_empty()
+	_silhouette_texture = current.values()[0]["texture"] if _silhouette_visible else null
+
+
+func _valid_silhouette(silhouette: Dictionary) -> bool:
 	var width := int(silhouette.get("width", 0))
 	var height := int(silhouette.get("height", 0))
 	var bits: PackedByteArray = silhouette.get("bits", PackedByteArray())
@@ -386,16 +494,14 @@ func _apply_silhouette(silhouette: Dictionary) -> void:
 	var body_id := int(silhouette.get("body_id", -1))
 	if width <= 0 or height <= 0 or width > 512 or height > 424 \
 			or bits.size() != (width * height + 7) / 8 or body_id < 0 or timestamp < 0:
-		return
-	if Time.get_ticks_msec() - timestamp > 300:
-		return
-	_silhouette_visible = true
-	if timestamp == _silhouette_timestamp and body_id == _silhouette_body_id \
-			and _silhouette_texture != null \
-			and _silhouette_texture.get_size() == Vector2(width, height):
-		return
-	_silhouette_timestamp = timestamp
-	_silhouette_body_id = body_id
+		return false
+	return Time.get_ticks_msec() - timestamp <= 300
+
+
+func _silhouette_image(silhouette: Dictionary) -> Image:
+	var width := int(silhouette["width"])
+	var height := int(silhouette["height"])
+	var bits: PackedByteArray = silhouette["bits"]
 	var image := Image.create_empty(width, height, false, Image.FORMAT_RGBA8)
 	for y in range(height):
 		for x in range(width):
@@ -414,10 +520,7 @@ func _apply_silhouette(silhouette: Dictionary) -> void:
 						neighbors += 1
 			var alpha := 0.58 if core else (0.20 if neighbors >= 3 else 0.0)
 			image.set_pixel(x, y, Color(0.36, 0.52, 0.62, alpha))
-	if _silhouette_texture == null or _silhouette_texture.get_size() != Vector2(width, height):
-		_silhouette_texture = ImageTexture.create_from_image(image)
-	else:
-		_silhouette_texture.update(image)
+	return image
 
 
 func _board_top() -> float:
@@ -747,12 +850,14 @@ func _flash(text: String, extra: String = "") -> void:
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color("101827"))
 	_draw_background()
-	if _silhouette_visible and _silhouette_texture != null:
-		var image_size := Vector2(_silhouette_texture.get_size())
-		var scale := minf(size.x / image_size.x, size.y / image_size.y)
-		var display_size := image_size * scale
-		var silhouette_rect := Rect2((size - display_size) * 0.5, display_size)
-		draw_texture_rect(_silhouette_texture, silhouette_rect, false)
+	if _silhouette_visible:
+		for layer: Dictionary in _silhouette_layers.values():
+			var texture: ImageTexture = layer["texture"]
+			var image_size := Vector2(texture.get_size())
+			var scale := minf(size.x / image_size.x, size.y / image_size.y)
+			var display_size := image_size * scale
+			var silhouette_rect := Rect2((size - display_size) * 0.5, display_size)
+			draw_texture_rect(texture, silhouette_rect, false)
 
 
 ## The chosen leaf tile, repeated across the whole screen at a fixed on-screen
@@ -804,7 +909,7 @@ func get_trail_style() -> int:
 ## check and the countdown too, but not under an overlay, which has its own
 ## hand marker.
 func _update_trails(delta: float) -> void:
-	var show := UTFKctInputManager.is_player_tracked() and _overlay == null
+	var show := not _hands.is_empty() and _overlay == null
 	var width := clampf(26.0 * size.y / 1080.0, 14.0, 34.0)
 	for key in _hand_trails.keys():
 		if not show or not _hands.has(key):
@@ -1058,7 +1163,7 @@ func _update_prep() -> void:
 	_ready_card.visible = checking
 	_countdown.visible = counting
 	if checking:
-		var seen := UTFKctInputManager.is_any_hand_tracked()
+		var seen := _has_tracked_hand()
 		var key := "hand_searching"
 		if seen:
 			key = "mouse_ready" if UTFKctInputManager.get_active_source() == &"mouse_keyboard" else "hand_found"
@@ -1268,12 +1373,9 @@ func _close_overlay() -> void:
 	_sync_player_cursors.call_deferred()
 
 
-## While players are seated, every seated player's cursor (colour and "P1"
-## badge) is drawn over a menu, so each can see where they point. Only over a
-## menu: during play the hand trails show the lead player, and other players'
-## cursors must never cover the targets.
+## Every seated player keeps the same colour and badge from menu to play.
 func _sync_player_cursors() -> void:
-	var wanted := _overlay != null and UTFKctInputManager.is_together_active()
+	var wanted := UTFKctInputManager.is_together_active()
 	if wanted and _player_cursors == null:
 		_player_cursors = PLAYER_CURSORS.instantiate()
 		_player_cursors.name = "PlayerCursors"
@@ -1379,9 +1481,8 @@ func _update_dwell(delta: float) -> void:
 ## The primary hand first, so a tie between two free hands is stable. While
 ## players are seated the pointers are theirs, in seat order.
 ## The pointers that can press a button now. Over a menu that is every
-## pointer. During play only the lead player can pause: the others have no
-## cursor on screen, so their press would come from nowhere. Alone, left/right
-## and the lead slot are both -1, so both hands still count.
+## pointer. During play the lead player controls pause for the group. Alone,
+## left/right and the lead slot are both -1, so both hands still count.
 func _dwell_hands() -> Array[StringName]:
 	var order := _hand_order()
 	if _overlay != null:
