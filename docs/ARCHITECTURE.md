@@ -166,8 +166,10 @@ Energy Slice reads those seated pointers for slicing and keeps their labelled
 cursors visible during the round. Participants share targets, score, and lives.
 Readiness and the tracking hold consider all seated players, so losing the lead
 does not stop another active player. A followed-hand switch or body-id rebind
-clears that pointer's cut anchor. `get_player_silhouettes()` supplies a fresh
-depth mask per active seated body, which the scene draws as separate layers.
+clears that pointer's cut anchor. `get_shadow_frame()` supplies one label
+image of every tracked body; `shadow.gdshader` shows only the labels of the
+seats playing now. With an older bridge, `get_player_silhouettes()` supplies
+one mask per seated body instead, and the scene draws those as separate layers.
 
 ## Rules
 

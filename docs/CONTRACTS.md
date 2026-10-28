@@ -88,6 +88,8 @@ func get_priority() -> int                  # kinect 100, mouse_keyboard 0
 func get_source_id() -> StringName
 func get_device_info() -> Dictionary        # {} until a hello arrives
 func get_player_silhouette() -> Dictionary  # {} when the source has no mask
+func get_player_silhouettes() -> Dictionary # body id -> mask; base wraps the single mask
+func get_shadow_frame() -> Dictionary       # one 1280x720 label image of every tracked body, {} without one
 func is_fallback() -> bool                  # true only for mouse_keyboard
 
 const SOURCE_MOUSE := &"mouse_keyboard"     # compare get_source_id() with these,
@@ -136,6 +138,11 @@ func get_player_state() -> UTFKctPlayerInputState
 func get_active_source() -> StringName          # the source driving the cursors
 func get_roster_source() -> StringName          # the arbitration winner; the roster reads it
 func get_device_info() -> Dictionary
+
+# Body shadows. See addons/utfpr_kinect/docs/KINECT_INTEGRATION.md, "Composed shadows".
+func get_shadow_frame() -> Dictionary           # label image plus visible_labels for the seats playing now; {} with the mouse
+func get_player_silhouettes() -> Dictionary     # body id -> legacy mask for those seats; {} with the mouse
+func get_player_silhouette() -> Dictionary      # the single-player body's legacy mask
 
 # Kinect / mouse hand-off. See addons/utfpr_kinect/docs/KINECT_INTEGRATION.md.
 const CONTROL_KINECT := &"kinect"               # Kinect hands on screen: OS cursor hidden, mouse ignored

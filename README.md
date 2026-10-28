@@ -128,10 +128,48 @@ bridge process -> input adapter -> UTFKctInputManager -> UTFKctAccessibilityMana
   per-player pointers and what is still missing for several players.
 - `docs/ASSETS.md` says where each asset came from and its licence.
 
+## Using this project as a template
+
+This game is the reference integration of `addons/utfpr_kinect`. Everything the
+module needs from a host is in these files, in the order a new game would add
+them:
+
+1. `project.godot`. The plugin is enabled, the two `UTFKct*` autoloads come
+   before the game's own, and the `[utfpr_kinect]` section pins the profile
+   and bridge config paths and the UI theme.
+2. `ui/boot.gd`. The first scene installs the F1 debug overlay, connects its
+   F2 signal to calibration, loads the saved profile, and opens calibration or
+   the game depending on `has_saved_profile()`.
+3. `autoload/scene_manager.gd`. Module screens never change scenes. Calibration
+   emits `finished` and the lobby emits `closed`; `connect_screen()` routes both
+   back to Energy Slice.
+4. `autoload/localization_manager.gd` and `autoload/audio_manager.gd`. They
+   install the `UTFKctHost` hooks, so module screens speak with the game's
+   words, voice and sound effects.
+5. `ui/settings_host.gd` and `ui/game_settings_pages.gd`. The module's settings
+   panel is hosted in a game scene, which adds its own tiles and pages to it.
+6. `minigames/energy_slice/energy_slice.gd`. Gameplay reads
+   `get_pointer_ids()`, `get_hand_cursor()` and `is_hand_tracked()` for every
+   hand, the roster for who may pause, and `get_shadow_frame()` for the body
+   shadows. It never names a sensor.
+7. `tests/test_module_boundary.gd`. Fails when a module source names a game
+   autoload or a path outside the addon, so the module stays reusable.
+
+`addons/utfpr_kinect/examples/four_corners/` is the smaller example: one
+scene, no autoloads of its own.
+
 ## Tests
 
-Each suite is a headless `SceneTree` script and exits 0 on success. The
-game's own suites live in `tests/`:
+Each suite is a headless `SceneTree` script and exits 0 on success.
+`tests/run_tests.sh` and `tests/run_tests.ps1` import the project once and run
+every suite below with `user://` redirected, so saved profiles stay untouched:
+
+```bash
+GODOT=/path/to/godot tests/run_tests.sh
+GODOT=/path/to/godot tests/run_tests.sh test_lobby.gd test_shadow_receiver.gd
+```
+
+The game's own suites live in `tests/`:
 
 ```bash
 godot --headless --path . --script tests/test_energy_slice.gd
@@ -142,6 +180,7 @@ godot --headless --path . --script tests/test_audio.gd
 godot --headless --path . --script tests/test_localization.gd
 godot --headless --path . --script tests/test_input.gd
 godot --headless --path . --script tests/test_lobby.gd
+godot --headless --path . --script tests/test_shadow_gameplay.gd
 godot --headless --path . --script tests/test_module_boundary.gd
 ```
 
@@ -156,6 +195,7 @@ godot --headless --path . --script res://addons/utfpr_kinect/tests/test_bridge_s
 godot --headless --path . --script res://addons/utfpr_kinect/tests/test_mouse_control.gd
 godot --headless --path . --script res://addons/utfpr_kinect/tests/test_multiplayer.gd
 godot --headless --path . --script res://addons/utfpr_kinect/tests/test_multiplayer_receiver.gd
+godot --headless --path . --script res://addons/utfpr_kinect/tests/test_shadow_receiver.gd
 godot --headless --path . --script res://addons/utfpr_kinect/tests/test_player_cursors.gd
 ```
 
