@@ -1,0 +1,16 @@
+# Store text with LF; each OS checks out its native line ending.
+* text=auto
+
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+*.png binary
+*.jpg binary
+*.ttf binary
+*.ogg binary
+*.wav binary
+*.mp3 binary
+*.glb binary
+*.exe binary
+*.dll binary
+*.pdb binary
