@@ -1,37 +1,23 @@
-## A comet trail that follows one hand: a glowing head on the hand, a tapered
-## ribbon along the hand's recent path, and sparkles shed along the tail.
-##
-## The ribbon is a Line2D, so its points are the hand's last few positions and
-## the shaders get UV.x running from the oldest sample (0) to the hand (1).
-## A still hand lets its samples age out, so the tail shrinks back into the
-## head instead of hanging in the air.
+## A comet trail that follows one hand: a glowing head, a tapered Line2D ribbon and sparkles along the tail.
+## A still hand lets its samples age out, so the tail shrinks back into the head instead of hanging in the air.
 extends Node2D
-
-## Core, edge and glow colours for each trail style, in the order of
-## GameSettings.trail_style: blue, orange, green, purple.
-const STYLES: Array[Dictionary] = [
-	{"core": Color("e8f6ff"), "edge": Color("2f7dff"), "glow": Color("3d8bff")},
-	{"core": Color("fff0dc"), "edge": Color("ff6414"), "glow": Color("ff7a2e")},
-	{"core": Color("eaffdf"), "edge": Color("20c048"), "glow": Color("3ce05e")},
-	{"core": Color("fbeaff"), "edge": Color("a23cf0"), "glow": Color("b85cff")},
-]
 
 const RIBBON_SHADER := preload("res://minigames/energy_slice/shaders/trail_ribbon.gdshader")
 const GLOW_SHADER := preload("res://minigames/energy_slice/shaders/trail_glow.gdshader")
 const HEAD_SHADER := preload("res://minigames/energy_slice/shaders/trail_head.gdshader")
+const Config = preload("res://minigames/energy_slice/energy_slice_config.gd")
 
-## Seconds of path the tail remembers. Reduced motion keeps a short tail: long
-## enough to show which way the hand went, short enough not to sweep the screen.
-const TAIL_SECONDS := 0.30
-const REDUCED_TAIL_SECONDS := 0.12
-const MAX_SAMPLES := 48
+## Seconds of path the tail remembers. The reduced-motion tail still shows which way the hand went.
+const TAIL_SECONDS := Config.TRAIL_SECONDS
+const REDUCED_TAIL_SECONDS := Config.TRAIL_REDUCED_SECONDS
+const MAX_SAMPLES := Config.TRAIL_MAX_SAMPLES
 ## Samples closer than this are merged, so a slow hand does not pile points up.
-const MIN_STEP := 3.0
+const MIN_STEP := Config.TRAIL_MIN_STEP
 ## Sparkles only while the hand actually moves, in pixels per second.
-const SPARKLE_SPEED := 260.0
+const SPARKLE_SPEED := Config.SPARKLE_SPEED
 
 ## Width of the ribbon at the head, in pixels at 1080 p. The host scales it.
-var width := 26.0:
+var width := Config.TRAIL_WIDTH:
 	set(value):
 		width = value
 		_apply_sizes()
@@ -70,9 +56,9 @@ func _init() -> void:
 
 ## Picks the colours and how much motion the trail shows.
 func set_style(index: int, reduced_motion: bool) -> void:
-	_style = clampi(index, 0, STYLES.size() - 1)
+	_style = clampi(index, 0, GameSettings.TRAILS.size() - 1)
 	_reduced = reduced_motion
-	var palette: Dictionary = STYLES[_style]
+	var palette: Dictionary = GameSettings.TRAILS[_style]
 	var ribbon := _ribbon.material as ShaderMaterial
 	ribbon.set_shader_parameter(&"core_color", palette["core"])
 	ribbon.set_shader_parameter(&"edge_color", palette["edge"])
@@ -115,8 +101,7 @@ func feed(point: Vector2, delta: float) -> void:
 		var last: Dictionary = _samples.back()
 		speed = point.distance_to(last["point"]) / maxf(delta, 0.001)
 		if point.distance_to(last["point"]) < MIN_STEP:
-			# Keep the newest position without adding a sample, so a resting
-			# hand's tail still ages away.
+			# Move the newest sample instead of adding one, so a resting hand's tail still ages away.
 			last["point"] = point
 			_samples[_samples.size() - 1] = last
 		else:
@@ -169,9 +154,9 @@ func _apply_sizes() -> void:
 	if _ribbon == null:
 		return
 	_ribbon.width = width
-	_glow_line.width = width * 2.6
-	_head.size = Vector2.ONE * width * 1.9
-	_bloom.size = Vector2.ONE * width * 5.0
+	_glow_line.width = width * Config.TRAIL_GLOW_SCALE
+	_head.size = Vector2.ONE * width * Config.HAND_SPHERE_SCALE
+	_bloom.size = Vector2.ONE * width * Config.HAND_GLOW_SCALE
 	_sparkles.scale_amount_min = width * 0.012
 	_sparkles.scale_amount_max = width * 0.028
 	_rebuild()
@@ -189,7 +174,7 @@ func _make_line(shader: Shader) -> Line2D:
 	line.begin_cap_mode = Line2D.LINE_CAP_NONE
 	line.end_cap_mode = Line2D.LINE_CAP_ROUND
 	var taper := Curve.new()
-	taper.add_point(Vector2(0.0, 0.08))
+	taper.add_point(Vector2(0.0, Config.TRAIL_TAIL_WIDTH))
 	taper.add_point(Vector2(1.0, 1.0))
 	line.width_curve = taper
 	add_child(line)
@@ -210,8 +195,8 @@ func _make_sparkles() -> CPUParticles2D:
 	var particles := CPUParticles2D.new()
 	particles.name = "Sparkles"
 	particles.emitting = false
-	particles.amount = 28
-	particles.lifetime = 0.45
+	particles.amount = Config.SPARKLE_AMOUNT
+	particles.lifetime = Config.SPARKLE_LIFETIME
 	particles.local_coords = false
 	particles.texture = _spark_texture()
 	particles.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE

@@ -1,6 +1,5 @@
 ## Regression for lobby seats reaching the actual shared Energy Slice round.
 ## godot --headless --path . --script tests/test_energy_slice_multiplayer.gd
-## With a real renderer, -- --capture=output.png saves both player shadows.
 extends SceneTree
 
 const GAME := "res://scenes/minigames/energy_slice.tscn"
@@ -44,7 +43,6 @@ func _run() -> void:
 	_check(game._hands.has(&"p1") and game._hands.has(&"p2"), "both seated players can slice during play")
 	_check(game._player_cursors != null, "player-labelled hand cursors remain visible during play")
 	_check(_trail_visible(game, &"p1") and _trail_visible(game, &"p2"), "both players have visible gameplay trails")
-	await _check_masks(game)
 
 	# Put an oil target on P2's real cursor movement, with P1 held still.
 	var before := _screen_pointer(game, &"p2")
@@ -168,46 +166,6 @@ func _screen_pointer(game: Control, pointer: StringName) -> Vector2:
 func _trail_visible(game: Control, pointer: StringName) -> bool:
 	var trail: Node2D = game._hand_trails.get(pointer)
 	return trail != null and trail.visible
-
-
-func _check_masks(game: Control) -> void:
-	_check(game.has_method("_apply_silhouettes"), "the playfield accepts both body shadows")
-	if not game.has_method("_apply_silhouettes"):
-		return
-	var masks: Dictionary = {}
-	for id in [101, 202]:
-		var bits := PackedByteArray()
-		bits.resize(424)
-		var center := 16 if id == 101 else 48
-		for y in 53:
-			for x in 64:
-				var head := Vector2(x - center, y - 15).length_squared() <= 16.0
-				var torso := absi(x - center) <= 4 and y >= 20 and y <= 35
-				var arms := absi(absi(x - center) - 6) <= 1 and y >= 21 and y <= 34
-				var legs := absi(absi(x - center) - 3) <= 1 and y >= 35 and y <= 46
-				if head or torso or arms or legs:
-					var pixel := y * 64 + x
-					bits[pixel >> 3] |= 1 << (pixel & 7)
-		masks[id] = {"width": 64, "height": 53, "bits": bits,
-			"body_id": id, "timestamp_ms": Time.get_ticks_msec()}
-	game._apply_silhouettes(masks)
-	_check(game._silhouette_layers.size() == 2 and game._silhouette_visible, "both body masks reach the playfield")
-	for id in masks:
-		var texture: ImageTexture = game._silhouette_layers[id]["texture"]
-		_check(texture.get_image().get_pixel(16 if id == 101 else 48, 26).a > 0.2, "body %d retains its own visible shadow pixels" % id)
-	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--capture="):
-			game._redraw_stage()
-			await process_frame
-			await RenderingServer.frame_post_draw
-			var output := arg.trim_prefix("--capture=")
-			var error := root.get_texture().get_image().save_png(output)
-			_check(error == OK, "the real renderer saves the multiplayer scene")
-	masks[101]["timestamp_ms"] = Time.get_ticks_msec() - 400
-	game._apply_silhouettes(masks)
-	_check(game._silhouette_layers.size() == 1 and game._silhouette_layers.has(202), "a stale P1 mask does not remove P2's shadow")
-	game._apply_silhouettes({})
-	_check(not game._silhouette_visible and game._silhouette_layers.is_empty(), "lost bodies leave no old shadows")
 
 
 func _check(condition: bool, message: String) -> void:

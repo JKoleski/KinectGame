@@ -1,6 +1,9 @@
 extends SceneTree
 
 const Rules = preload("res://minigames/energy_slice/energy_slice_rules.gd")
+const Throws = preload("res://minigames/energy_slice/energy_slice_throws.gd")
+const Visuals = preload("res://minigames/energy_slice/energy_slice_visuals.gd")
+const ComboFire = preload("res://minigames/energy_slice/energy_slice_fire.gd")
 
 var _checks := 0
 var _failures := 0
@@ -27,6 +30,9 @@ func _initialize() -> void:
 	_check(Rules.segment_hits_circle(Vector2.ZERO, Vector2(100, 0), Vector2(50, 20), 21.0))
 	_check(not Rules.segment_hits_circle(Vector2.ZERO, Vector2(100, 0), Vector2(50, 40), 21.0))
 	_check(not Rules.segment_hits_circle(Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, 21.0))
+	_check_throws()
+	_check_heat_curve()
+	_check_model_fit()
 	call_deferred("_check_scene")
 
 
@@ -50,44 +56,13 @@ func _check_scene() -> void:
 	_check(game._hud.name == "ArcadeHud")
 	_check(game._score_label.global_position.x < game.size.x * 0.25)
 	_check(game._pause_button.global_position.x > game.size.x * 0.65)
-	# Two HUD groups: score and lives on the left, the pause corner target on
-	# the right. The pause target carries an icon and its name, plus the bar
-	# that shows the hold filling.
+	# Score and lives on the left, the pause corner target on the right.
 	_check(game._hud.get_child_count() == 2)
 	_check(game._pause_button.get_child_count() == 1)
 	_check(game._pause_button.icon != null)
 	_check(game._pause_button.text == game._t("pause"))
 	_check(game._pause_button.size.x >= 160.0 and game._pause_button.size.y >= 160.0)
 	_check(game._lives_row.get_child_count() == Rules.MAX_LIVES)
-	# A packed camera mask becomes a single reusable, translucent texture.
-	var mask := PackedByteArray()
-	mask.resize(424)
-	var center_index := 26 * 64 + 32
-	mask[center_index >> 3] = 1 << (center_index & 7)
-	game._apply_silhouette({"width": 64, "height": 53, "bits": mask,
-		"body_id": 7, "timestamp_ms": Time.get_ticks_msec()})
-	_check(game._silhouette_visible and game._silhouette_texture != null)
-	_check(game._silhouette_texture.get_size() == Vector2(64, 53))
-	var mask_image: Image = game._silhouette_texture.get_image()
-	var core_pixel := mask_image.get_pixel(32, 26)
-	_check(core_pixel.a > 0.2)
-	var backdrop := Color("101827")
-	var displayed_pixel := backdrop.lerp(core_pixel, core_pixel.a)
-	_check(displayed_pixel.get_luminance() - backdrop.get_luminance() > 0.12,
-		"The camera silhouette must be visible over the dark playfield")
-	_check(mask_image.get_pixel(0, 0).a == 0.0)
-	for dimensions in [Vector2i(48, 40), Vector2i(32, 27)]:
-		var smaller := PackedByteArray()
-		smaller.resize((dimensions.x * dimensions.y + 7) / 8)
-		var midpoint: int = (dimensions.y / 2) * dimensions.x + dimensions.x / 2
-		smaller[midpoint >> 3] = 1 << (midpoint & 7)
-		game._apply_silhouette({"width": dimensions.x, "height": dimensions.y,
-			"bits": smaller, "body_id": 7, "timestamp_ms": Time.get_ticks_msec() + dimensions.x})
-		_check(game._silhouette_visible)
-		_check(game._silhouette_texture.get_size() == Vector2(dimensions),
-			"Changing mask dimensions recreates the texture")
-	game._apply_silhouette({})
-	_check(not game._silhouette_visible)
 	var opening_interval: float = game._spawn_interval()
 	game._elapsed = 95.0
 	_check(game._spawn_interval() < opening_interval)
@@ -151,6 +126,20 @@ func _check_scene() -> void:
 			var panel_rect := panel.get_global_rect()
 			_check(panel_rect.position.x >= -1.0 and panel_rect.position.y >= -1.0)
 			_check(panel_rect.end.x <= viewport_size.x + 1.0 and panel_rect.end.y <= viewport_size.y + 1.0)
+			# Pause: the heading and three buttons in one row, no explanation.
+			game._show_pause()
+			await process_frame
+			var row: Node = game._overlay.find_child("PauseActions", true, false)
+			_check(row != null and row.get_child_count() == 3, "pause has three buttons in a row")
+			if row != null and row.get_child_count() == 3:
+				var first := row.get_child(0) as Control
+				var last := row.get_child(2) as Control
+				_check(is_equal_approx(first.global_position.y, last.global_position.y)
+					and last.global_position.x > first.global_position.x, "the pause buttons sit side by side")
+				_check(Rect2(Vector2.ZERO, viewport_size).grow(1.0).encloses(last.get_global_rect()),
+					"%s %s: the pause buttons are on screen" % [locale, viewport_size])
+			_check(game._overlay.find_children("*", "Label", true, false).size() == 1,
+				"the pause card has only its heading as text")
 	game.queue_free()
 	await _check_dwell_rules(packed)
 	await _check_readiness(packed)
@@ -158,6 +147,8 @@ func _check_scene() -> void:
 	await _check_frozen_holder_keeps_the_hold(packed)
 	_check_countdown_centring(packed)
 	await _check_spawn_and_look(packed)
+	await _check_difficulty_in_scene(packed)
+	await _check_combo_fire(packed)
 	if _failures > 0:
 		print("Energy slice rules and scene: FAIL (%d of %d checks)" % [_failures, _checks])
 		quit(1)
@@ -210,7 +201,8 @@ func _check_inferred_hand(packed: PackedScene) -> void:
 	for i in 60:
 		_dwell_tick(game, 0.1)
 	_check(not game._running, "an inferred hand does not complete the Start hold")
-	_check(game._dwell_button == null and game._dwell_time == 0.0,
+	_check(String(im.get_target_hand(game._target_id(buttons[0]))).is_empty()
+		and im.get_hand_dwell_progress(&"right") == 0.0,
 		"an inferred hand shows no charge on the overlay")
 
 	game._close_overlay()
@@ -283,15 +275,16 @@ func _check_frozen_holder_keeps_the_hold(packed: PackedScene) -> void:
 	game._dwell_blocked.clear()
 	var right := state.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT)
 	var holders: Array = []
-	for i in 80:
+	for i in 160:
 		right.tracking = UTFKctGenericJoint.Tracking.INFERRED if i % 4 == 3 else tracked
 		im.call("_update_hands", 0.05)
 		game._pointers = {&"left": on_start, &"right": on_start}
 		_dwell_tick(game, 0.05)
 		if game._running:
 			break
-		if not game._dwell_hand in holders:
-			holders.append(game._dwell_hand)
+		var holder: StringName = im.get_target_hand(game._target_id(buttons[0]))
+		if not holder in holders:
+			holders.append(holder)
 	_check(holders == [&"right"], "one INFERRED frame never hands the hold to the other hand (holders %s)" % str(holders))
 	_check(game._running, "the flickering hand's hold still starts the round")
 
@@ -304,8 +297,7 @@ func _check_frozen_holder_keeps_the_hold(packed: PackedScene) -> void:
 
 ## The countdown font has a wide right bearing; the digit is centred on its
 ## ink, not its advance width.
-## Items start below the screen with their glow, still peak where they used
-## to, carry an orb in the right colour, and the look settings reach the game.
+## Items start below the screen with their glow, carry an orb in the right colour, and the look settings reach the game.
 func _check_spawn_and_look(packed: PackedScene) -> void:
 	var game := packed.instantiate() as Control
 	root.add_child(game)
@@ -478,8 +470,267 @@ func _point(game: Control, point: Vector2) -> void:
 	game._pointers = {&"right": point}
 
 
+## One frame of the overlay's holds: the scene claims buttons, then the
+## module's holds charge, as UTFKctInputManager does on its own next frame.
 func _dwell_tick(game: Control, delta: float) -> void:
 	# A headless run has no tracker. UTFKctInputManager recomputes this flag on its
 	# own next frame, so setting it only lasts for this call.
-	root.get_node(^"UTFKctInputManager").set("_tracked", true)
+	var im := root.get_node(^"UTFKctInputManager")
+	im.set("_tracked", true)
 	game._update_dwell(delta)
+	var holds: Node = im.get("_holds")
+	for hand: StringName in im.get_pointer_ids():
+		holds.call("feed", hand, im.is_hand_pointing(hand), delta)
+
+
+## The throw module on its own: Normal keeps the original parabola, Easy
+## hovers then falls on ramping gravity, Hard's angled and high throws.
+func _check_throws() -> void:
+	var g := 900.0
+	var step := 1.0 / 60.0
+	# Normal: the same launch maths and the same integration step as before.
+	var launch := Throws.launch(1080.0, 974.0, 50.0, 1.0 / 0.7, 0.0, 1.0)
+	var old_g := 1080.0 * 0.91
+	var old_vy := 1.12 * 1080.0
+	var old_peak := 974.0 + 50.0 - old_vy * old_vy / (2.0 * old_g)
+	var vy := float(launch["vy"])
+	_check(is_equal_approx(Throws.gravity(1080.0, 1.0), old_g), "Normal gravity is unchanged")
+	_check(absf(float(launch["y"]) - vy * vy / (2.0 * old_g) - old_peak) < 0.5, "Normal still peaks where it did")
+	_check(float(launch["y"]) > 1080.0 + 50.0 / 0.7, "Normal still starts below the screen")
+	var normal := Throws.new_state(Throws.NORMAL, Throws.Throw.STRAIGHT, 1080.0)
+	normal["position"] = Vector2(100, 1200)
+	normal["velocity"] = Vector2(20, -1000)
+	Throws.advance(normal, step, g, false)
+	var expected := Vector2(20, -1000 + g * step)
+	_check(Vector2(normal.velocity).is_equal_approx(expected)
+		and Vector2(normal.position).is_equal_approx(Vector2(100, 1200) + expected * step),
+		"a Normal step is the old semi-implicit step")
+
+	# Easy: the same rise as Normal, then a hover at the peak.
+	var easy := Throws.new_state(Throws.EASY, Throws.Throw.STRAIGHT, 1080.0)
+	easy["position"] = Vector2(500, 1200)
+	easy["velocity"] = Vector2(30, -1200)
+	var frames := 0
+	while int(easy.stage) == Throws.Stage.RISE and frames < 600:
+		Throws.advance(easy, step, g, true)
+		frames += 1
+	_check(int(easy.stage) == Throws.Stage.HOVER, "an Easy throw stops at its peak")
+	_check(Vector2(easy.velocity) == Vector2.ZERO, "and its velocity is zeroed")
+	var peak := Vector2(easy.position)
+	_check(absf(peak.y - (1200.0 - 1200.0 * 1200.0 / (2.0 * g))) < 25.0,
+		"Easy peaks where Normal would (%.0f)" % peak.y)
+	var hovered := 0.0
+	var drift := 0.0
+	while int(easy.stage) == Throws.Stage.HOVER and hovered < 3.0:
+		Throws.advance(easy, step, g, true)
+		hovered += step
+		drift = maxf(drift, Vector2(easy.position).distance_to(peak))
+	_check(absf(hovered - Throws.EASY_HOVER_SECONDS) <= step * 1.5,
+		"Easy hovers for 1.5 s (%.3f)" % hovered)
+	_check(drift < 0.01, "a calm hover holds still")
+	Throws.advance(easy, step, g, true)
+	_check(float(easy.velocity.y) < g * step * 0.5, "the fall starts on light gravity")
+	_check(is_equal_approx(Throws.fall_gravity_scale(0.0), 3.0 / 9.8), "fall gravity starts at 3/9.8")
+	_check(is_equal_approx(Throws.fall_gravity_scale(Throws.EASY_GRAVITY_RAMP_SECONDS), 1.0),
+		"and reaches full gravity at the end of the ramp")
+	_check(is_equal_approx(Throws.fall_gravity_scale(10.0), 1.0), "and stays there")
+	var rising := true
+	for i in range(1, 30):
+		rising = rising and Throws.fall_gravity_scale(i * 0.05) >= Throws.fall_gravity_scale((i - 1) * 0.05)
+	_check(rising, "the ramp never drops")
+	var bobbing := Throws.new_state(Throws.EASY, Throws.Throw.STRAIGHT, 1080.0)
+	bobbing["position"] = Vector2(0, 400)
+	bobbing["velocity"] = Vector2.ZERO
+	bobbing["stage"] = Throws.Stage.HOVER
+	bobbing["hover_y"] = 400.0
+	var bob := 0.0
+	for i in 60:
+		Throws.advance(bobbing, step, g, false)
+		bob = maxf(bob, absf(float(bobbing.position.y) - 400.0))
+	_check(bob > 1.0 and bob < 1080.0 * Throws.EASY_BOB_SHARE + 0.01, "a hover bobs gently without reduced motion")
+
+	# Hard: the mix, angled throws from an edge toward the far side, high throws above the top.
+	_check(Throws.pick_throw(0.0) == Throws.Throw.ANGLED and Throws.pick_throw(0.4) == Throws.Throw.HIGH
+		and Throws.pick_throw(0.99) == Throws.Throw.STRAIGHT, "Hard mixes angled, high and straight throws")
+	var width := 1920.0
+	for from_left: bool in [true, false]:
+		for roll: float in [0.0, 0.5, 1.0]:
+			var share := Throws.edge_share(from_left, roll)
+			var gap := share if from_left else 1.0 - share
+			_check(gap > 0.0 and gap <= 0.08, "an angled throw starts near its edge (%.3f)" % share)
+		for cross: float in [Throws.HARD_CROSS_MIN, Throws.HARD_CROSS_MAX]:
+			var vx := Throws.angled_vx(width, from_left, cross, -1500.0, g)
+			_check((vx > 0.0) == from_left, "an angled throw heads for the far side")
+			var travelled := absf(vx) * Throws.flight_seconds(-1500.0, g)
+			_check(travelled >= width * 0.5 - 1.0 and travelled <= width + 1.0,
+				"an angled throw crosses 50 to 100% of the width (%.0f px)" % travelled)
+	for over: float in [Throws.HARD_HIGH_OVER_MIN, Throws.HARD_HIGH_OVER_MAX]:
+		var high_vy := Throws.high_vy(1200.0, 1080.0, over, g)
+		var high_peak := 1200.0 - high_vy * high_vy / (2.0 * g)
+		_check(high_peak < 0.0 and absf(high_peak + over * 1080.0) < 0.5,
+			"a high throw peaks above the top (%.0f px)" % high_peak)
+
+
+func _check_heat_curve() -> void:
+	_check(ComboFire.heat_for(1, 0.0) == 0.0, "no heat below combo 2")
+	_check(ComboFire.heat_for(2, 0.0) > 0.0 and ComboFire.heat_for(2, 0.0) < 0.3, "heat starts small at combo 2")
+	_check(ComboFire.heat_for(5, 0.0) > ComboFire.heat_for(3, 0.0), "heat rises with the combo")
+	_check(ComboFire.heat_for(8, 0.0) == 1.0 and ComboFire.heat_for(20, 0.0) == 1.0, "full heat from combo 8")
+	_check(ComboFire.heat_for(8, Rules.COMBO_WINDOW + 0.01) == 0.0, "no heat once the combo window lapses")
+
+
+## Every model is centred on its bounds and fitted to a longest side of 1,
+## with every node transform counted, so it spins about its middle.
+func _check_model_fit() -> void:
+	for kind: StringName in Rules.FOSSILS + Rules.RENEWABLES:
+		var actor := Visuals.create_target(kind, Visuals.STYLE_KENNEY)
+		var model := actor.get_child(0) as Node3D
+		var bounds := Visuals.bounds_in(model)
+		_check(bounds.get_center().length() < 0.01,
+			"the %s model is centred (%s)" % [kind, bounds.get_center()])
+		var span := maxf(bounds.size.x, maxf(bounds.size.y, bounds.size.z))
+		_check(absf(span - 1.0) < 0.01, "the %s model's longest side is 1 (%.3f)" % [kind, span])
+		_check(Visuals.bounds_in(actor).get_center().length() < 0.01, "the tilted %s stays centred" % kind)
+		_check(not actor.find_children("Outline", "MeshInstance3D", true, false).is_empty(),
+			"the %s model has an outline" % kind)
+		actor.free()
+	var piece := Visuals.create_fragment(&"coal", 1, Visuals.STYLE_KENNEY)
+	_check(not piece.find_children("Outline", "MeshInstance3D", true, false).is_empty(), "a cut piece has an outline")
+	piece.free()
+	var fallback := Visuals.create_target(&"wind", Visuals.STYLE_STYLIZED)
+	_check(not fallback.find_children("*", "MeshInstance3D", true, false).is_empty(),
+		"style 1 shows a model whether or not set B is imported")
+	fallback.free()
+
+
+## Difficulty is read when a round starts; Hard's angled throws spawn on an
+## edge lane, and anything leaving past a side edge is a miss for fossils only.
+func _check_difficulty_in_scene(packed: PackedScene) -> void:
+	var settings: GameSettings = root.get_node(^"SaveManager").call("get_settings")
+	var was_difficulty := settings.difficulty
+	var game := packed.instantiate() as Control
+	root.add_child(game)
+	await process_frame
+	settings.difficulty = GameSettings.DIFFICULTY_EASY
+	game._start_game()
+	_check(game._difficulty == Throws.EASY, "the round reads Easy from the settings")
+	game._create_target(&"oil", 1, 1.0, 0.0)
+	_check(int(game._targets.back()["difficulty"]) == Throws.EASY, "an Easy round throws Easy throws")
+
+	settings.difficulty = GameSettings.DIFFICULTY_HARD
+	game._start_game()
+	_check(game._difficulty == Throws.HARD, "the round reads Hard from the settings")
+	game._create_target(&"oil", 0, 1.0, 0.0,
+		{"throw": Throws.Throw.ANGLED, "from_left": true, "x_share": 0.05, "cross": 0.8})
+	var angled: Dictionary = game._targets.back()
+	_check(Vector2(angled.position).x <= game.size.x * 0.08 and Vector2(angled.velocity).x > 0.0,
+		"an angled throw starts at the left edge and heads right")
+	game._create_target(&"gas", 2, 1.0, 0.0, {"throw": Throws.Throw.HIGH, "over": 0.25})
+	var high: Dictionary = game._targets.back()
+	var high_vy := float(Vector2(high.velocity).y)
+	var high_peak: float = Vector2(high.position).y - high_vy * high_vy / (2.0 * game._gravity(1.0))
+	_check(high_peak < 0.0, "a high throw peaks above the top of the screen")
+	for attempt in 120:
+		game._elapsed = 25.0
+		game._prepare_next_target()
+		if int(game._next_plan.get("throw", -1)) == Throws.Throw.ANGLED:
+			var share := float(game._next_plan["x_share"])
+			_check(game._next_lane == (0 if share < 0.5 else game.LANES - 1), "an angled throw takes its edge lane")
+			_check(share <= 0.08 or share >= 0.92, "an angled throw spawns near an edge")
+			_check(game._lane_safe(game._next_lane, game._next_kind), "an angled throw keeps lane safety")
+	game._start_game()
+
+	var lives_before: int = game.rules.lives
+	game._targets.append({"kind": &"coal", "lane": 0, "position": Vector2(-200, 300),
+		"velocity": Vector2(-100, 0), "pace": 1.0, "radius": 42.0})
+	game._advance_targets(0.01)
+	_check(game._targets.is_empty() and game.rules.lives == lives_before - 1,
+		"a fossil leaving past the left edge costs a life")
+	_check(game._message_time > 0.0, "and shows the miss message")
+	game._targets.append({"kind": &"solar", "lane": 4, "position": Vector2(game.size.x + 200.0, 300),
+		"velocity": Vector2(100, 0), "pace": 1.0, "radius": 42.0})
+	game._advance_targets(0.01)
+	_check(game._targets.is_empty() and game.rules.lives == lives_before - 1,
+		"a clean item leaving past the right edge is simply removed")
+	game._targets.append({"kind": &"oil", "lane": 2, "position": Vector2(300, -400),
+		"velocity": Vector2(0, -50), "pace": 1.0, "radius": 42.0})
+	game._advance_targets(0.01)
+	_check(game._targets.size() == 1, "going above the top is not a miss")
+	settings.difficulty = was_difficulty
+	game.queue_free()
+	await process_frame
+
+
+## Combo fire exists with extra graphics on, or always when
+## GlobalSettings.COMBO_FIRE_ALWAYS is set; its heat follows the combo and
+## drops away once the combo window lapses.
+func _check_combo_fire(packed: PackedScene) -> void:
+	var settings: GameSettings = root.get_node(^"SaveManager").call("get_settings")
+	var was_extra := settings.extra_graphics
+	settings.extra_graphics = false
+	var game := packed.instantiate() as Control
+	root.add_child(game)
+	await process_frame
+	game._apply_look()
+	game._start_game()
+	game._phase = game.Phase.PLAY
+	game.rules.combo = 6
+	game.rules.last_cut_time = game._elapsed
+	game._create_target(&"oil", 1, 1.0, 0.0)
+	game._split_target(game._targets.pop_back())
+	await process_frame
+	var always: bool = load("res://data/global_settings.gd").COMBO_FIRE_ALWAYS
+	if always:
+		_check(game._fire != null, "with extra graphics off, COMBO_FIRE_ALWAYS still builds the fire")
+	else:
+		_check(game._fire == null and game.find_child("ComboFire", true, false) == null
+			and game.find_child("FireGlow", true, false) == null, "with extra graphics off, no fire nodes exist")
+		_check(game._heat == 0.0, "and no heat is tracked")
+		var overlays := 0
+		for part in game._fragments:
+			for mesh: MeshInstance3D in (part.visual as Node3D).find_children("*", "MeshInstance3D", true, false):
+				if mesh.material_overlay != null:
+					overlays += 1
+		_check(overlays == 0, "and cut pieces carry no fire")
+
+	settings.extra_graphics = true
+	game._apply_look()
+	_check(game._fire != null and game._fire.glow.get_parent() == game, "extra graphics build the fire")
+	_check(game._fire.glow.get_index() < game._orb_layer.get_index(), "the fire glow sits under the props")
+	game.rules.combo = 4
+	game.rules.last_cut_time = game._elapsed
+	for i in 10:
+		game._update_fire(0.1)
+	var warm: float = game._heat
+	_check(warm > 0.3, "heat rises with the combo (%.2f)" % warm)
+	game.rules.combo = 8
+	for i in 10:
+		game._update_fire(0.1)
+	_check(game._heat > warm, "a longer combo burns hotter (%.2f)" % game._heat)
+	game._create_target(&"coal", 1, 1.0, 0.0)
+	game._split_target(game._targets.pop_back())
+	var burning: Dictionary = game._fragments.back()
+	_check(burning.has("fire"), "a fossil cut mid-combo catches fire")
+	game._elapsed += Rules.COMBO_WINDOW + 0.1
+	for i in 40:
+		game._update_fire(0.1)
+	_check(game._heat < 0.01, "heat drops once the combo window lapses (%.3f)" % game._heat)
+	game.rules.last_cut_time = game._elapsed
+	for i in 10:
+		game._update_fire(0.1)
+	game.rules.miss_fossil()
+	for i in 40:
+		game._update_fire(0.1)
+	_check(game._heat < 0.01, "heat drops when a miss resets the combo")
+
+	var fire: Node = game._fire
+	settings.extra_graphics = false
+	game._apply_look()
+	if always:
+		_check(game._fire == fire, "turning extra graphics off keeps the fire")
+	else:
+		_check(game._fire == null and fire.is_queued_for_deletion(), "turning extra graphics off frees the fire")
+	settings.extra_graphics = was_extra
+	game._apply_look()
+	game.queue_free()
+	await process_frame

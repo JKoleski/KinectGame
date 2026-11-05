@@ -1,9 +1,13 @@
 class_name EnergySliceRules
 extends RefCounted
 
-const MAX_LIVES := 3
-const RECOVERY_CUTS := 12
-const COMBO_WINDOW := 1.4
+const Config = preload("res://minigames/energy_slice/energy_slice_config.gd")
+
+const MAX_LIVES := Config.MAX_LIVES
+const RECOVERY_CUTS := Config.RECOVERY_CUTS
+const COMBO_WINDOW := Config.COMBO_WINDOW
+const FOSSILS: Array[StringName] = [&"oil", &"gas", &"coal"]
+const RENEWABLES: Array[StringName] = [&"water", &"wind", &"solar"]
 
 var score: int = 0
 var lives: int = MAX_LIVES
@@ -13,7 +17,7 @@ var last_cut_time: float = -100.0
 
 
 static func is_fossil(kind: StringName) -> bool:
-	return kind == &"oil" or kind == &"gas" or kind == &"coal"
+	return kind in FOSSILS
 
 
 func cut(kind: StringName, elapsed: float) -> Dictionary:
@@ -25,7 +29,7 @@ func cut(kind: StringName, elapsed: float) -> Dictionary:
 
 	combo = combo + 1 if elapsed - last_cut_time <= COMBO_WINDOW else 1
 	last_cut_time = elapsed
-	var points := 10 * mini(combo, 5)
+	var points := Config.POINTS_PER_CUT * mini(combo, Config.COMBO_MAX_MULTIPLIER)
 	score += points
 	var life_gained := false
 	if lives < MAX_LIVES:
@@ -37,6 +41,11 @@ func cut(kind: StringName, elapsed: float) -> Dictionary:
 	else:
 		recovery_progress = 0
 	return {"points": points, "life_gained": life_gained, "mistake": false}
+
+
+## Stops the combo window for [param delta] seconds, for frames with nothing to cut.
+func hold_combo(delta: float) -> void:
+	last_cut_time += delta
 
 
 func miss_fossil() -> void:

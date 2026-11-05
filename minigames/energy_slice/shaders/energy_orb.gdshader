@@ -1,10 +1,5 @@
-// A translucent glowing orb behind a thrown item, on a square quad centred on
-// it. The orb body fills `body` of the quad's radius; the rest is outer glow,
-// so the quad is larger than the item's hit circle.
-//
-// Fill: a faint tint inside. Rim: a fresnel-like ramp that brightens toward
-// the edge, which is what outlines the item on both dark and light
-// backgrounds. Halo: a short soft falloff outside the rim.
+// Glowing orb behind a thrown item. The body fills `body` of the quad's radius and the rest is glow, so the quad is larger than the hit circle.
+// The bright rim is what outlines the item on both dark and light backgrounds.
 shader_type canvas_item;
 render_mode blend_mix, unshaded;
 
