@@ -44,9 +44,6 @@ func _run() -> void:
 	quit(1 if _failed > 0 else 0)
 
 
-# --- Source scan -------------------------------------------------------------
-
-
 func _test_sources_stay_inside_the_addon() -> void:
 	_begin("no addon source names a game autoload or a path outside the addon")
 	var files := _files_under(ADDON)
@@ -75,9 +72,6 @@ func _files_under(folder: String) -> PackedStringArray:
 			continue
 		found.append_array(_files_under("%s/%s" % [folder, child]))
 	return found
-
-
-# --- Helpers -----------------------------------------------------------------
 
 
 func _begin(title: String) -> void:

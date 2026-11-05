@@ -1,44 +1,26 @@
-## This game's own settings, added to the module's settings panel.
-##
-## The panel only knows the module's comfort settings. This game adds three
-## things through the panel's host API (UTFKctAccessibilityUI.add_tile and
-## add_page): the language picker and the voice toggle on the second page, and
-## a third page for how Energy Slice looks. All of them read and write
-## [GameSettings] through SaveManager, never the module profile.
+## This game's own settings, added to the module's settings panel. They go through SaveManager, never the module profile.
 class_name GameSettingsPages
 extends RefCounted
 
 const ICONS := "res://assets/ui/theme/icons/"
-const HandTrailScript := preload("res://minigames/energy_slice/hand_trail.gd")
-
-## Energy Slice's hand trail colours and backgrounds, in GameSettings index order.
-const TRAIL_KEYS: Array = [
-	&"ui.accessibility.trail.blue",
-	&"ui.accessibility.trail.orange",
-	&"ui.accessibility.trail.green",
-	&"ui.accessibility.trail.purple",
-]
-const BACKGROUND_KEYS: Array = [
-	&"ui.accessibility.background.dark",
-	&"ui.accessibility.background.mid",
-	&"ui.accessibility.background.light",
-]
-const BACKGROUND_TEXTURES: Array[Texture2D] = [
-	preload("res://assets/ui/backgrounds/leaves_dark.webp"),
-	preload("res://assets/ui/backgrounds/leaves_mid.webp"),
-	preload("res://assets/ui/backgrounds/leaves_light.webp"),
+const VISUALS := preload("res://minigames/energy_slice/energy_slice_visuals.gd")
+## The props each model style sample shows, left to right.
+const SAMPLE_KINDS: Array[StringName] = [&"oil", &"wind", &"solar"]
+## In GameSettings.DIFFICULTIES order: how the items move at that difficulty.
+const DIFFICULTY_DETAILS: Array[StringName] = [
+	&"ui.accessibility.difficulty_detail.easy",
+	&"ui.accessibility.difficulty_detail.normal",
+	&"ui.accessibility.difficulty_detail.hard",
 ]
 
 
-## Adds the language and voice tiles and the look page to [param panel].
+## Adds the language, difficulty and voice tiles and the look page, with the font tile, to [param panel].
 static func install(panel: UTFKctAccessibilityUI) -> void:
 	if panel == null:
 		return
-	var look_page := panel.add_page(&"ui.accessibility.subtitle_look", 2)
+	var look_page := panel.add_page(&"ui.accessibility.subtitle_look", 3)
 
-	# The language tile's title is "Idioma"-style, the same in every language,
-	# and its value is each language's own name, so the switcher is findable
-	# whichever language is active.
+	# The tile reads the same in every language, so a player lost in the wrong one can still find it.
 	panel.add_tile(UTFKctAccessibilityUI.PAGE_ACTIONS, {
 		"id": &"acc_lang", "role": &"setting", "icon": ICONS + "globe.svg",
 		"title_key": &"ui.accessibility.language",
@@ -48,11 +30,24 @@ static func install(panel: UTFKctAccessibilityUI) -> void:
 		"choose": _choose_language,
 	}, 0)
 	panel.add_tile(UTFKctAccessibilityUI.PAGE_ACTIONS, {
+		"id": &"acc_difficulty", "role": &"setting", "icon": ICONS + "gi_target.png",
+		"explain_key": &"ui.accessibility.explain.acc_difficulty",
+		"state": _difficulty_state,
+		"choices": _difficulty_choices,
+		"choose": _choose_difficulty,
+	}, 1)
+	panel.add_tile(UTFKctAccessibilityUI.PAGE_ACTIONS, {
+		"id": &"acc_sort_hard_items", "role": &"toggle", "icon": ICONS + "bin.svg",
+		"note_key": &"ui.accessibility.note.acc_sort_hard_items",
+		"value": func() -> bool: return SaveManager.get_settings().sort_it_remove_hard_items,
+		"toggle": _toggle_sort_hard_items,
+	}, 2)
+	panel.add_tile(UTFKctAccessibilityUI.PAGE_ACTIONS, {
 		"id": &"acc_narration", "role": &"toggle", "icon": ICONS + "gi_sound_on.png",
 		"note_key": &"ui.accessibility.note.acc_narration",
 		"value": func() -> bool: return SaveManager.get_settings().voice_instructions,
 		"toggle": _toggle_voice,
-	}, 1)
+	}, 3)
 	panel.add_tile(UTFKctAccessibilityUI.PAGE_ACTIONS, {
 		"id": &"acc_look", "role": &"action", "icon": ICONS + "leaf.svg",
 		"opens_page": look_page,
@@ -72,13 +67,36 @@ static func install(panel: UTFKctAccessibilityUI) -> void:
 		"choices": _background_choices,
 		"choose": _choose_background,
 	})
+	panel.add_tile(look_page, {
+		"id": &"acc_models", "role": &"setting", "icon": ICONS + "leaf.svg",
+		"explain_key": &"ui.accessibility.explain.acc_models",
+		"state": _models_state,
+		"choices": _models_choices,
+		"choose": _choose_models,
+	})
+	panel.add_tile(look_page, {
+		"id": &"acc_extra_graphics", "role": &"toggle", "icon": ICONS + "gi_contrast.png",
+		"note_key": &"ui.accessibility.note.acc_extra_graphics",
+		"value": func() -> bool: return SaveManager.get_settings().extra_graphics,
+		"toggle": _toggle_extra_graphics,
+	})
+	panel.add_tile(look_page, {
+		"id": &"acc_traffic_one_signal", "role": &"toggle", "icon": ICONS + "traffic_light.svg",
+		"note_key": &"ui.accessibility.note.acc_traffic_one_signal",
+		"value": func() -> bool: return SaveManager.get_settings().traffic_one_signal,
+		"toggle": _toggle_traffic_one_signal,
+	})
+	# The title is always in OpenDyslexic, so a player who needs it can recognise the tile before turning it on.
+	panel.add_tile(look_page, {
+		"id": &"acc_dyslexic_font", "role": &"toggle", "icon": ICONS + "letters.svg",
+		"title_font": GameFonts.dyslexic_font(),
+		"title_font_size": GameFonts.TITLE_SIZE,
+		"value": func() -> bool: return SaveManager.get_settings().dyslexic_font,
+		"toggle": _toggle_dyslexic_font,
+	})
 
-	# Reset puts this game's settings back too. The calibrated reach and the
-	# language stay, as before the split.
+	# Reset puts this game's settings back too. The calibrated reach and the language stay.
 	panel.defaults_restored.connect(_restore_defaults)
-
-
-# --- Language ----------------------------------------------------------------
 
 
 static func _language_state() -> Dictionary:
@@ -90,8 +108,7 @@ static func _language_state() -> Dictionary:
 	}
 
 
-## Each language in its own words, read from its own table, so a player lost
-## in the wrong language can still find theirs.
+## Each language in its own words, so a player lost in the wrong language can still find theirs.
 static func _language_choices() -> Array:
 	var choices: Array = []
 	for code: String in LocalizationManager.get_available_locales():
@@ -104,14 +121,11 @@ static func _language_choices() -> Array:
 
 static func _choose_language(index: int) -> void:
 	var locales := LocalizationManager.get_available_locales()
-	# set_locale saves the choice and emits locale_changed, which re-renders
-	# the panel in the new language.
 	if index < locales.size() and locales[index] != LocalizationManager.get_locale():
 		LocalizationManager.set_locale(locales[index])
 
 
-## "en" -> "EN", "pt-br" -> "PT": the language part of the locale code,
-## uppercased, never the raw regional code.
+## "en" -> "EN", "pt-br" -> "PT": the language part only, never the regional code.
 static func short_code(code: String) -> String:
 	var separator := code.find("-")
 	if separator >= 0:
@@ -119,7 +133,10 @@ static func short_code(code: String) -> String:
 	return code.to_upper()
 
 
-# --- Voice -------------------------------------------------------------------
+static func _toggle_sort_hard_items() -> void:
+	var settings := SaveManager.get_settings()
+	settings.sort_it_remove_hard_items = not settings.sort_it_remove_hard_items
+	SaveManager.save_settings()
 
 
 ## SaveManager applies the new value to AudioManager when it saves.
@@ -129,56 +146,118 @@ static func _toggle_voice() -> void:
 	SaveManager.save_settings()
 
 
-# --- Look --------------------------------------------------------------------
-
-
 static func _trail_state() -> Dictionary:
-	var index := clampi(SaveManager.get_settings().trail_style, 0, TRAIL_KEYS.size() - 1)
-	return {"label": LocalizationManager.text(TRAIL_KEYS[index]), "index": index, "count": TRAIL_KEYS.size()}
+	var trails := GameSettings.TRAILS
+	var index := clampi(SaveManager.get_settings().trail_style, 0, trails.size() - 1)
+	return {"label": LocalizationManager.text(trails[index]["key"]), "index": index, "count": trails.size()}
 
 
 static func _trail_choices() -> Array:
 	var choices: Array = []
-	for i in TRAIL_KEYS.size():
-		choices.append({"name": LocalizationManager.text(TRAIL_KEYS[i]), "visual": _trail_visual(i)})
+	for i in GameSettings.TRAILS.size():
+		choices.append({"name": LocalizationManager.text(GameSettings.TRAILS[i]["key"]), "visual": _trail_visual(i)})
 	return choices
 
 
 static func _choose_trail(index: int) -> void:
-	SaveManager.get_settings().trail_style = clampi(index, 0, TRAIL_KEYS.size() - 1)
+	SaveManager.get_settings().trail_style = clampi(index, 0, GameSettings.TRAILS.size() - 1)
 	SaveManager.save_settings()
 
 
 static func _background_state() -> Dictionary:
-	var index := clampi(SaveManager.get_settings().background_style, 0, BACKGROUND_KEYS.size() - 1)
-	return {"label": LocalizationManager.text(BACKGROUND_KEYS[index]), "index": index, "count": BACKGROUND_KEYS.size()}
+	var backgrounds := GameSettings.BACKGROUNDS
+	var index := clampi(SaveManager.get_settings().background_style, 0, backgrounds.size() - 1)
+	return {"label": LocalizationManager.text(backgrounds[index]["key"]), "index": index, "count": backgrounds.size()}
 
 
 static func _background_choices() -> Array:
 	var choices: Array = []
-	for i in BACKGROUND_KEYS.size():
-		choices.append({"name": LocalizationManager.text(BACKGROUND_KEYS[i]), "visual": _background_visual(i)})
+	for i in GameSettings.BACKGROUNDS.size():
+		choices.append({"name": LocalizationManager.text(GameSettings.BACKGROUNDS[i]["key"]), "visual": _background_visual(i)})
 	return choices
 
 
 static func _choose_background(index: int) -> void:
-	SaveManager.get_settings().background_style = clampi(index, 0, BACKGROUND_KEYS.size() - 1)
+	SaveManager.get_settings().background_style = clampi(index, 0, GameSettings.BACKGROUNDS.size() - 1)
 	SaveManager.save_settings()
 
 
+static func _difficulty_state() -> Dictionary:
+	var difficulties := GameSettings.DIFFICULTIES
+	var index := clampi(SaveManager.get_settings().difficulty, 0, difficulties.size() - 1)
+	return {"label": LocalizationManager.text(difficulties[index]["key"]), "index": index, "count": difficulties.size()}
+
+
+static func _difficulty_choices() -> Array:
+	var choices: Array = []
+	for i in GameSettings.DIFFICULTIES.size():
+		choices.append({
+			"name": LocalizationManager.text(GameSettings.DIFFICULTIES[i]["key"]),
+			"detail": LocalizationManager.text(DIFFICULTY_DETAILS[i]),
+		})
+	return choices
+
+
+static func _choose_difficulty(index: int) -> void:
+	SaveManager.get_settings().difficulty = clampi(index, 0, GameSettings.DIFFICULTIES.size() - 1)
+	SaveManager.save_settings()
+
+
+static func _models_state() -> Dictionary:
+	var styles := GameSettings.MODEL_STYLES
+	var index := clampi(SaveManager.get_settings().model_style, 0, styles.size() - 1)
+	return {"label": LocalizationManager.text(styles[index]["key"]), "index": index, "count": styles.size()}
+
+
+static func _models_choices() -> Array:
+	var choices: Array = []
+	for i in GameSettings.MODEL_STYLES.size():
+		choices.append({"name": LocalizationManager.text(GameSettings.MODEL_STYLES[i]["key"]), "visual": _models_visual(i)})
+	return choices
+
+
+static func _choose_models(index: int) -> void:
+	SaveManager.get_settings().model_style = clampi(index, 0, GameSettings.MODEL_STYLES.size() - 1)
+	SaveManager.save_settings()
+
+
+static func _toggle_extra_graphics() -> void:
+	var settings := SaveManager.get_settings()
+	settings.extra_graphics = not settings.extra_graphics
+	SaveManager.save_settings()
+
+
+static func _toggle_traffic_one_signal() -> void:
+	var settings := SaveManager.get_settings()
+	settings.traffic_one_signal = not settings.traffic_one_signal
+	SaveManager.save_settings()
+
+
+static func _toggle_dyslexic_font() -> void:
+	var settings := SaveManager.get_settings()
+	settings.dyslexic_font = not settings.dyslexic_font
+	SaveManager.save_settings()
+
+
+## The dyslexia font stays as it is, like the language: a player who needs it could not read the screen to turn it back on.
 static func _restore_defaults() -> void:
 	var defaults := GameSettings.new()
 	var settings := SaveManager.get_settings()
 	settings.voice_instructions = defaults.voice_instructions
 	settings.trail_style = defaults.trail_style
 	settings.background_style = defaults.background_style
+	settings.difficulty = defaults.difficulty
+	settings.sort_it_remove_hard_items = defaults.sort_it_remove_hard_items
+	settings.traffic_one_signal = defaults.traffic_one_signal
+	settings.model_style = defaults.model_style
+	settings.extra_graphics = defaults.extra_graphics
 	SaveManager.save_settings()
 
 
 ## A still comet in the trail's colours: a tapering streak into a bright head.
 static func _trail_visual(style: int) -> Control:
 	var swatch := TrailSwatch.new()
-	swatch.palette = HandTrailScript.STYLES[clampi(style, 0, HandTrailScript.STYLES.size() - 1)]
+	swatch.palette = GameSettings.TRAILS[clampi(style, 0, GameSettings.TRAILS.size() - 1)]
 	swatch.custom_minimum_size = Vector2(300, 80)
 	swatch.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	return swatch
@@ -187,7 +266,7 @@ static func _trail_visual(style: int) -> Control:
 ## A crop of the background tile itself, framed so it reads as a sample.
 static func _background_visual(index: int) -> Control:
 	var sample := TextureRect.new()
-	sample.texture = BACKGROUND_TEXTURES[clampi(index, 0, BACKGROUND_TEXTURES.size() - 1)]
+	sample.texture = GameSettings.BACKGROUNDS[clampi(index, 0, GameSettings.BACKGROUNDS.size() - 1)]["texture"]
 	sample.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	sample.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	sample.custom_minimum_size = Vector2(220, 150)
@@ -195,8 +274,48 @@ static func _background_visual(index: int) -> Control:
 	return sample
 
 
-## The picker's picture of one trail style: a streak that tapers and fades
-## toward the left into a white-hot head on the right.
+## Oil, wind and solar from one model set, lit and side by side on a clear background.
+static func _models_visual(style: int) -> Control:
+	var frame := SubViewportContainer.new()
+	frame.stretch = true
+	frame.custom_minimum_size = Vector2(300, 150)
+	frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var view := SubViewport.new()
+	view.size = Vector2i(300, 150)
+	view.own_world_3d = true
+	view.transparent_bg = true
+	view.msaa_3d = Viewport.MSAA_4X
+	frame.add_child(view)
+
+	var camera := Camera3D.new()
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.keep_aspect = Camera3D.KEEP_WIDTH
+	camera.size = 3.6
+	camera.position = Vector3(0.0, 0.0, 10.0)
+	camera.current = true
+	view.add_child(camera)
+	var environment := WorldEnvironment.new()
+	environment.environment = Environment.new()
+	environment.environment.background_mode = Environment.BG_CLEAR_COLOR
+	environment.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.environment.ambient_light_color = Color("a7c9d0")
+	environment.environment.ambient_light_energy = 0.75
+	view.add_child(environment)
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-28.0, -24.0, 0.0)
+	light.light_energy = 1.5
+	view.add_child(light)
+
+	var clamped := clampi(style, 0, GameSettings.MODEL_STYLES.size() - 1)
+	for i in SAMPLE_KINDS.size():
+		var prop: Node3D = VISUALS.create_target(SAMPLE_KINDS[i], clamped)
+		prop.position.x = (float(i) - 1.0) * 1.15
+		view.add_child(prop)
+	return frame
+
+
+## The picker's picture of one trail style.
 class TrailSwatch extends Control:
 	var palette: Dictionary = {}
 

@@ -3,28 +3,10 @@
 ##
 ##     godot --headless --path . --script tests/test_audio.gd
 ##
-## Exits 0 when everything passes, 1 otherwise, matching tests/test_ui.gd so
-## both drop into the same build step.
+## Exits 0 when everything passes, 1 otherwise.
 ##
-## Four things are worth testing here, and none of them is how a sound sounds:
-##  - every SFX id referenced in code resolves to a real file, so a renamed
-##    asset cannot silently take a cue away;
-##  - the id -> key map (data/narration_texts.gd over UTFKctHost) covers every narration id
-##    referenced anywhere in code, scenes and data, both directions, so a new
-##    prompt cannot ship unmapped;
-##  - every mapped key follows the convention the screens read
-##    (calibration.<edge>.prompt), which is what
-##    keeps the spoken words and the words on screen the same words — the
-##    words themselves live in locales/en.json and are guarded by
-##    tests/test_localization.gd;
-##  - under the headless display server, where TTS does not exist, a queued
-##    narration drains instantly and never stalls, and the "no audio" log only
-##    fires for ids with neither a file nor a sentence.
-##
-## Nothing under test is named at compile time. A --script main loop is
-## compiled before the autoloads are registered, so a static reference to any
-## class that says `UTFKctInputManager` would fail to compile that class and take
-## the suite with it. Everything is loaded inside the first process frame.
+## Nothing under test is named at compile time: a --script main loop compiles before the autoloads
+## are registered, so everything loads inside the first process frame.
 extends SceneTree
 
 ## The game's SFX vocabulary. The drift test below proves every id here is
@@ -210,9 +192,6 @@ func _test_narration_enabled_gate() -> void:
 	_expect(_fresh.call("is_narration_enabled") == true, "gate reports on again")
 
 
-# --- helpers ------------------------------------------------------------
-
-
 func _find_sfx_file(id: String) -> String:
 	for extension in AUDIO_EXTENSIONS:
 		var path := SFX_DIRECTORY + id + extension
@@ -221,10 +200,7 @@ func _find_sfx_file(id: String) -> String:
 	return ""
 
 
-## Every &"..." id on any line that mentions audio, in .gd/.tscn/.tres under
-## the scanned folders. That one net catches calibration STEPS entries and
-## literal play_instruction(&"...") call sites. Lines with play_sfx are skipped:
-## those are the SFX vocabulary, not narration.
+## Every &"..." id on any line that mentions audio under the scanned folders, skipping play_sfx lines.
 func _collect_narration_references() -> void:
 	_referenced = {}
 	var regex := RegEx.create_from_string("&\"([a-z0-9_]+)\"")

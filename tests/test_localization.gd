@@ -2,36 +2,10 @@
 ##
 ##     godot --headless --path . --script tests/test_localization.gd
 ##
-## Exits 0 when everything passes, 1 otherwise, matching tests/test_ui.gd so
-## both drop into the same build step.
+## Exits 0 when everything passes, 1 otherwise. It tests the fallback chain and the key nets, not the words.
 ##
-## What is worth testing here is the fallback chain and the key nets, not the
-## words themselves:
-##  - a fixture locale with half its keys deliberately gone resolves missing
-##    keys to the English values, keeps the keys it has, and lookup() reports
-##    which locale actually served each answer;
-##  - every key referenced by code, scenes and data exists in en.json, and
-##    every key in en.json is referenced somewhere, so the table can rot in
-##    neither direction;
-##  - every shipped locale covers exactly the en key set, in both directions,
-##    and no shipped value is empty;
-##  - boot uses the saved locale, then the pt-br default, and never consults
-##    the host OS;
-##  - set_locale() persists through SaveManager and announces itself;
-##  - the settings language tile cycles the shipped locales, persists the
-##    switch, and re-renders the page through its locale_changed consumer;
-##  - the TTS voice selector prefers the line's language, then English, then
-##    the first voice.
-##
-## The suite pins the autoload to English right after backing up the profile,
-## so a host that booted into German (a saved locale or a German OS language)
-## sees exactly the same assertions. Every content check reads a table
-## directly or a fixture value; none reads "whatever the host booted with".
-##
-## Nothing under test is named at compile time. A --script main loop is
-## compiled before the autoloads are registered, so a static reference to any
-## class that says `LocalizationManager` would fail to compile that class and
-## take the suite with it. Everything is loaded inside the first process frame.
+## Nothing under test is named at compile time: a --script main loop compiles before the autoloads
+## are registered, so everything loads inside the first process frame.
 extends SceneTree
 
 ## The chosen locale lives in the game settings; older builds kept it in the
@@ -48,6 +22,8 @@ const GAME_OVERRIDES: PackedStringArray = [
 	"ui.accessibility.subtitle_actions",
 	"ui.accessibility.tiles.acc_more",
 	"ui.accessibility.note.acc_motion",
+	"ui.accessibility.title",
+	"ui.accessibility.tiles.acc_done",
 ]
 const FIXTURE_DIRECTORY: String = "res://tests/fixtures/locales"
 const FALLBACK_LOCALE: String = "en"
@@ -93,10 +69,7 @@ func _process(_delta: float) -> bool:
 
 	_backup_profile()
 
-	# Pin the autoload to English for the whole run. A host that booted into
-	# German (saved locale or OS language) would otherwise make every content
-	# assertion a coin flip. The profile on disk is restored from the backup
-	# at the end.
+	# Pin English for the whole run, or a host that booted into another locale makes every content check a coin flip.
 	_lm.call("set_locale", FALLBACK_LOCALE)
 
 	_test_tables_load()
@@ -212,6 +185,12 @@ func _collect_referenced_keys() -> void:
 	for source: Array in [access["SETTING_TILES"], access["ACTION_TILES"], access["HOST_PAGE_NAV_TILES"]]:
 		for entry: Dictionary in source:
 			_referenced["ui.accessibility.tiles.%s" % String(entry["id"])] = "accessibility_ui.gd"
+	# Sort it builds its item and bin keys from ids.
+	var rules: Script = load("res://minigames/sort_it/sort_it_rules.gd")
+	for entry: Dictionary in rules.get_script_constant_map()["ITEMS"]:
+		_referenced[String(rules.call("item_key", entry["id"]))] = "sort_it_rules.gd"
+	for bin: StringName in rules.get_script_constant_map()["BIN_COLOURS"]:
+		_referenced[String(rules.call("bin_key", bin))] = "sort_it_rules.gd"
 	# This game's tiles on that panel take their titles the same way.
 	var host_tile := RegEx.create_from_string("\"id\": &\"([a-z_]+)\"")
 	for found in host_tile.search_all(FileAccess.get_file_as_string("res://ui/game_settings_pages.gd")):
@@ -274,14 +253,10 @@ func _test_shipped_locales_match() -> void:
 	_expect(empty.is_empty(), "no shipped value is empty (%s)" % [empty])
 
 
-## Boot locale choice: a saved choice wins, and a fresh save boots the game's
-## default, Brazilian Portuguese, whatever the host OS reports. The decision
-## under test is `_initial_locale` against the real shipped set and against a
-## fixture set that ships no pt-br at all.
+## Boot locale choice: a saved choice wins, and a fresh save boots pt-br whatever the host OS reports.
 func _test_boot_locale_detection() -> void:
 	_begin("boot uses the saved choice, else the pt-br default, never the OS")
-	# The backup at the top of the run holds the original; removing the file
-	# here is what a fresh install looks like to the manager.
+	# Removing the file is what a fresh install looks like; the backup holds the original.
 	for path in [PROFILE_PATH, SETTINGS_PATH]:
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
@@ -349,12 +324,7 @@ func _test_set_locale_persists_and_signals() -> void:
 	_expect(fired.size() == 2, "no signal fired for the refused code")
 
 
-## The settings screen's language tile, driven the way a player drives it: a
-## hold on the tile opens a picker listing every shipped language in its own
-## words, and a hold on one of them switches to it. The switch lands on disk,
-## and the page re-renders because the panel listens to locale_changed, so
-## the tile's name, its value and the page cue all come back in the new
-## locale, read from that locale's table.
+## The settings language tile, driven by holds the way a player drives it. The switch lands on disk and re-renders the page.
 func _test_language_tile() -> void:
 	_begin("the settings language picker lists every language, switches, persists and re-renders")
 	# The language tile is this game's, added by the settings scene.
@@ -404,7 +374,7 @@ func _test_language_tile() -> void:
 		_tile_label(panel, &"acc_lang", "Value") == str(switched.get("ui.accessibility.tiles.acc_lang", "")),
 		"the tile's value is the new language's own name"
 	)
-	var page_cue := panel.get_node_or_null(NodePath("Layout/Header/Page")) as Label
+	var page_cue := panel.get_node_or_null(NodePath("Layout/Header/PageCue/Page")) as Label
 	var expected_cue := str(switched.get("ui.accessibility.page_cue", "")) % [
 		str(switched.get("ui.accessibility.subtitle_actions", "")), 2, 3]
 	_expect(
@@ -424,10 +394,7 @@ func _test_language_tile() -> void:
 	host.queue_free()
 
 
-## The module ships its own words and this game's tables sit on top. Each set
-## covers its own keys in every language, the two overlap only where the game
-## deliberately words a module key its own way, and the module hook serves the
-## game's words while this game runs.
+## The module's tables under this game's: each covers its own keys, and they overlap only where the game rewords a module key.
 func _test_module_tables() -> void:
 	_begin("the module tables are complete, and the game overrides only what it means to")
 	var game := _read_tables(LOCALES_DIRECTORY)
@@ -459,13 +426,7 @@ func _test_module_tables() -> void:
 
 
 func _read_tables(directory: String) -> Dictionary:
-	var tables := {}
-	for file_name in DirAccess.get_files_at(directory):
-		if file_name.ends_with(".json"):
-			var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(directory + "/" + file_name))
-			if parsed is Dictionary:
-				tables[file_name.get_basename()] = UTFKctHost.flatten(parsed)
-	return tables
+	return UTFKctHost.load_tables(directory)
 
 
 func _test_voice_selection() -> void:
@@ -493,9 +454,6 @@ func _test_voice_selection() -> void:
 	_expect(String(am.call("select_voice", voices, "")) == "voice_english", "an empty language still gets English over first")
 
 
-# --- helpers -------------------------------------------------------------
-
-
 func _instantiate(path: String) -> Node:
 	var packed := load(path) as PackedScene
 	if packed == null:
@@ -506,9 +464,7 @@ func _instantiate(path: String) -> Node:
 	return node
 
 
-## Fires a tile the way a completed hold would, without waiting out a real
-## dwell. Same harness trick as tests/test_ui.gd, so the confirm SFX and the
-## activated signal take the same path a player's hold takes.
+## Fires a tile the way a completed hold would, without waiting out a real dwell.
 func _activate_tile(panel: Node, target_id: StringName) -> void:
 	var tile := panel.find_child("Tile_%s" % String(target_id), true, false)
 	if tile == null:

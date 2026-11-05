@@ -2,18 +2,17 @@
 ##
 ##     godot --path . -s tests/capture_ui.gd -- <state> <output.png> [WxH]
 ##
+## Flags: "+dys" turns the dyslexia font on, "+scores" plays two rounds first.
 ## States: settings, settings_page2, settings_page3, picker, picker_lang,
 ## picker_trail, picker_background, two_hands, calibration_hands, title, readiness, countdown,
-## hud, pause, calibration, lobby, play_bg0, play_bg1, play_bg2 (a round with items
-## mid-air and two hand trails on each background), trails (all four trail
-## styles, large). two_hands and calibration_hands pose a fake body with both
-## hands raised over the settings page and the calibration screen. Any other
-## name shows the Energy Slice title overlay.
+## hud, pause, calibration, lobby, hub, play_bg0, play_bg1, play_bg2, play_hard,
+## play_combo_fire, trails. Any other name shows the Energy Slice title overlay.
 ##
-## Runs windowed (a real renderer is needed to read the viewport back). The
-## optional size sets the window, so 1280x720 shows the same logical layout
-## the canvas_items stretch mode produces on a smaller screen.
+## Runs windowed because reading the viewport back needs a real renderer.
 extends SceneTree
+
+const Throws = preload("res://minigames/energy_slice/energy_slice_throws.gd")
+const Config = preload("res://minigames/energy_slice/energy_slice_config.gd")
 
 var _state: String = ""
 var _output: String = ""
@@ -28,6 +27,17 @@ func _initialize() -> void:
 		quit(2)
 		return
 	_state = args[0]
+	# "hub+dys" captures with the dyslexia font on, "hub+scores" after a few rounds.
+	if _state.contains("+scores"):
+		var games := root.get_node(^"GameManager")
+		games.call("finish_round", 140, &"energy_slice")
+		games.call("finish_round", 85, &"plant_city")
+		_state = _state.replace("+scores", "")
+	if _state.contains("+dys"):
+		var save := root.get_node(^"SaveManager")
+		(save.call("get_settings") as GameSettings).dyslexic_font = true
+		GameFonts.apply(true)
+		_state = _state.replace("+dys", "")
 	# "countdown@2" captures a state on background 2 (dark 0, mid 1, light 2).
 	if _state.contains("@"):
 		var settings: GameSettings = root.get_node(^"SaveManager").call("get_settings")
@@ -77,6 +87,9 @@ func _capture() -> void:
 		"lobby":
 			node = (load("res://addons/utfpr_kinect/ui/lobby.tscn") as PackedScene).instantiate()
 			root.add_child(node)
+		"hub":
+			node = (load("res://scenes/hub.tscn") as PackedScene).instantiate()
+			root.add_child(node)
 		_:
 			node = (load("res://scenes/minigames/energy_slice.tscn") as PackedScene).instantiate()
 			root.add_child(node)
@@ -102,6 +115,10 @@ func _capture() -> void:
 					node.call("_toggle_pause")
 				"play_bg0", "play_bg1", "play_bg2":
 					await _stage_play(node, int(_state.right(1)))
+				"play_hard":
+					await _stage_hard(node)
+				"play_combo_fire":
+					await _stage_combo_fire(node)
 				"trails":
 					await _stage_trails(node)
 	for i in range(30 if not _state.begins_with("play_") and _state != "trails" else 2):
@@ -151,7 +168,7 @@ func _stage_play(node: Node, background: int) -> void:
 	for step in 40 + background * 4:
 		node.call("_advance_targets", 1.0 / 60.0)
 	node.set_process(false)
-	var width := float(node.get("size").y) / 1080.0 * 26.0
+	var width := float(node.get("size").y) / 1080.0 * Config.TRAIL_WIDTH
 	var layer: Node2D = node.get("_trail_layer")
 	var styles := [background, (background + 3) % 4]
 	for hand in 2:
@@ -188,4 +205,60 @@ func _stage_trails(node: Node) -> void:
 			var angle := PI * 0.5 * float(style) + lerpf(-0.9, 0.35, float(frame) / 19.0)
 			var point := centre + Vector2(cos(angle), sin(angle)) * radius
 			layer.get_child(style).call("feed", point, 1.0 / 60.0)
+		await process_frame
+
+
+## A Hard round: an angled throw crossing from the left edge, a high throw
+## coming back into view and a straight one, frozen mid-flight.
+func _stage_hard(node: Node) -> void:
+	var settings: GameSettings = root.get_node(^"SaveManager").call("get_settings")
+	settings.difficulty = GameSettings.DIFFICULTY_HARD
+	node.call("_start_game")
+	node.set("_phase", 2)
+	node.set("_elapsed", 20.0)
+	node.call("_create_target", &"oil", 0, 1.0, 0.0,
+		{"throw": Throws.Throw.ANGLED, "from_left": true, "x_share": 0.05, "cross": 0.8})
+	node.call("_create_target", &"gas", 2, 1.0, 0.0, {"throw": Throws.Throw.HIGH, "over": 0.2})
+	node.call("_create_target", &"wind", 4, 1.0, 0.0)
+	for step in 70:
+		node.call("_advance_targets", 1.0 / 60.0)
+	node.set_process(false)
+	await process_frame
+
+
+## Extra graphics at full combo heat: burning trails sweeping through a
+## volley, a burning cut and the glow along the bottom edge.
+func _stage_combo_fire(node: Node) -> void:
+	var settings: GameSettings = root.get_node(^"SaveManager").call("get_settings")
+	settings.extra_graphics = true
+	node.call("_apply_look")
+	node.call("_start_game")
+	node.set("_phase", 2)
+	node.set("_elapsed", 20.0)
+	var rules: Object = node.get("rules")
+	rules.set("combo", 8)
+	rules.set("last_cut_time", 20.0)
+	node.set("_heat", 1.0)
+	var kinds := [&"oil", &"solar", &"gas", &"wind", &"coal"]
+	for lane in 5:
+		node.call("_create_target", kinds[lane], lane, 1.0, 0.0)
+	for step in 44:
+		node.call("_advance_targets", 1.0 / 60.0)
+	var targets: Array = node.get("_targets")
+	node.call("_split_target", targets.pop_back())
+	node.set_process(false)
+	var width := float(node.get("size").y) / 1080.0 * Config.TRAIL_WIDTH
+	var layer: Node2D = node.get("_trail_layer")
+	var trail: Node2D = load("res://minigames/energy_slice/hand_trail.gd").new()
+	trail.set_style(0, false)
+	trail.width = width
+	layer.add_child(trail)
+	var size: Vector2 = node.get("size")
+	for frame in 24:
+		var t := float(frame) / 23.0
+		var hand := Vector2(lerpf(0.28, 0.70, t), 0.66 - sin(t * PI) * 0.24) * size
+		trail.call("feed", hand, 1.0 / 60.0)
+		node.set("_hands", {&"right": hand})
+		node.call("_update_fire", 1.0 / 60.0)
+		node.call("_advance_fragments", 1.0 / 60.0)
 		await process_frame

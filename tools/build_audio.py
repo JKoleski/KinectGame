@@ -25,9 +25,6 @@ RATE = 44100
 TAU = 2.0 * math.pi
 
 
-# --- small synthesis helpers -------------------------------------------
-
-
 def envelope(n, attack, release):
     """Raised-cosine attack and release on an otherwise flat envelope."""
     a = max(1, int(attack * RATE))
@@ -83,9 +80,6 @@ def write_wav(name, samples):
     w.writeframes(bytes(frames))
     w.close()
     print("wrote %s (%.2fs)" % (path.name, len(samples) / RATE))
-
-
-# --- the sounds ---------------------------------------------------------
 
 
 def minigame_success():

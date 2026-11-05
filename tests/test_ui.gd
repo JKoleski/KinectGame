@@ -2,20 +2,10 @@
 ##
 ##     godot --headless --path . --script tests/test_ui.gd
 ##
-## Exits 0 when everything passes, 1 otherwise, matching tests/test_input.gd so
-## both drop into the same build step.
+## Exits 0 when everything passes, 1 otherwise. It tests the arithmetic and rules, not the pixels.
 ##
-## What is worth testing in a UI layer is the arithmetic and the rules, not the
-## pixels. So: the frame the dwell ring picks for a given progress, the 140 px
-## target floor, the settings panel writing through UTFKctAccessibilityManager, and the
-## boot and settings scenes leading into Energy Slice. Layout is checked by
-## looking at it.
-##
-## Nothing under test is named at compile time. A --script main loop is compiled
-## before the autoloads are registered, so a static reference to any class that
-## says `UTFKctInputManager` would fail to compile that class and take the suite with
-## it. Everything is loaded inside the first process frame instead, by which
-## point the autoloads exist and the real game's own load order is what runs.
+## Nothing under test is named at compile time: a --script main loop compiles before the autoloads
+## are registered, so everything loads inside the first process frame instead.
 extends SceneTree
 
 const PROFILE_PATH: String = "user://profile.cfg"
@@ -99,9 +89,6 @@ func _test_ui_scripts_compile() -> void:
 			_expect(script != null and script.can_instantiate(), "%s/%s" % [folder, file_name])
 
 
-# --- Dwell ring --------------------------------------------------------------
-
-
 ## docs/ASSETS.md pins this: frame = round(progress * 20), clamped to 0..20.
 func _test_dwell_ring_frame_mapping() -> void:
 	_begin("the dwell ring picks its frame from progress")
@@ -112,8 +99,7 @@ func _test_dwell_ring_frame_mapping() -> void:
 	_expect_int(_frame(0.25), 5, "25% is frame 5")
 	_expect_int(_frame(0.75), 15, "75% is frame 15")
 
-	# Rounding, not truncation: a hold most of the way to the next step should
-	# show the next step.
+	# Rounding, not truncation: a hold most of the way to the next step shows it.
 	_expect_int(_frame(0.024), 0, "just above 0 is still frame 0")
 	_expect_int(_frame(0.026), 1, "half a step up is frame 1")
 	_expect_int(_frame(0.974), 19, "just short of full is frame 19")
@@ -122,8 +108,7 @@ func _test_dwell_ring_frame_mapping() -> void:
 	_expect_int(_frame(-0.5), 0, "negative progress clamps to frame 0")
 	_expect_int(_frame(1.9), 20, "overshoot clamps to frame 20")
 
-	# Every frame is reachable and the sequence never goes backwards while
-	# progress goes forwards.
+	# Every frame is reachable and the sequence never goes backwards.
 	var seen: Dictionary = {}
 	var previous := -1
 	var monotonic := true
@@ -137,9 +122,7 @@ func _test_dwell_ring_frame_mapping() -> void:
 	_expect_int(seen.size(), 21, "all 21 frames are reachable")
 
 
-## The reason the ring is driven by progress rather than played on a clock: a
-## hand that drifts off target loses progress, and the ring has to follow it
-## back down.
+## The ring follows progress, not a clock, because a hand that drifts off target loses progress.
 func _test_dwell_ring_tracks_decay() -> void:
 	_begin("the ring follows progress back down when a hold slips")
 
@@ -152,8 +135,7 @@ func _test_dwell_ring_tracks_decay() -> void:
 	ring.call("set_progress", 0.0)
 	_expect_int(int(ring.call("get_frame_index")), 0, "a lost hold shows frame 0")
 
-	# The texture actually changes with the frame, so the number above is not
-	# just bookkeeping.
+	# The texture changes with the frame, not just the number above.
 	ring.call("set_progress", 1.0)
 	var full: Texture2D = ring.get("texture")
 	ring.call("set_progress", 0.5)
@@ -177,9 +159,6 @@ func _test_dwell_ring_tracks_decay() -> void:
 
 func _frame(progress: float) -> int:
 	return int(_dwell_progress.call("frame_for_progress", progress))
-
-
-# --- Accessibility rules -----------------------------------------------------
 
 
 ## Every interactive target is at least 140 px radius at 1920x1080, which means
@@ -222,7 +201,7 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 	var panel := host.get_node(^"Panel")
 
 	var ids: Array = panel.call("get_visible_target_ids")
-	_expect_int(ids.size(), 7, "the first page holds seven targets")
+	_expect_int(ids.size(), 8, "the first page holds eight targets, the group cursor tile included")
 	_expect(
 		ids.has(&"acc_calibrate") and ids.has(&"acc_more") and ids.has(&"acc_done"),
 		"the first page keeps calibration, the way to more settings, and the way out apart"
@@ -270,12 +249,20 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 	var actions: Array = panel.call("get_visible_target_ids")
 	_expect(
 		actions.has(&"acc_lang") and not actions.has(&"acc_timers") and actions.has(&"acc_motion")
-		and actions.has(&"acc_narration") and actions.has(&"acc_reset")
+		and actions.has(&"acc_narration") and actions.has(&"acc_reset") and actions.has(&"acc_difficulty")
 		and actions.has(&"acc_back") and actions.has(&"acc_done"),
-		"the second page offers sound, screen and language, a way back and a way out"
+		"the second page offers difficulty, sound, screen and language, a way back and a way out"
 	)
-	_expect(actions == [&"acc_lang", &"acc_narration", &"acc_motion", &"acc_reset", &"acc_look",
+	_expect(actions == [&"acc_lang", &"acc_difficulty", &"acc_sort_hard_items", &"acc_narration", &"acc_motion", &"acc_reset", &"acc_look",
 		&"acc_back", &"acc_done"], "the second page keeps its order with the game's tiles added (%s)" % [actions])
+	var look_link := panel.find_child("Tile_acc_look", true, false)
+	var nav_kind: int = (load("res://addons/utfpr_kinect/ui/dwell_tile.gd") as GDScript).get_script_constant_map()["Kind"]["NAV"]
+	_expect(look_link != null and int(look_link.get("kind")) == nav_kind
+		and look_link.get_node_or_null(^"Column/Caption") != null,
+		"the tile that opens the look page is drawn as a way to the next page")
+	var dots := panel.get_node_or_null(^"Layout/Header/PageCue/Dots")
+	_expect(dots != null and int(dots.get("count")) == 3 and int(dots.get("current")) == 1,
+		"the page dots show the second of three pages")
 
 	var reduced_before := profile.reduced_motion
 	_activate(panel, &"acc_motion")
@@ -285,12 +272,24 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 	var save := root.get_node(^"SaveManager")
 	var audio := root.get_node(^"AudioManager")
 	var settings: GameSettings = _call(save, "get_settings", [])
+	_activate(panel, &"acc_difficulty")
+	var difficulty_choices: Array = panel.call("get_visible_target_ids")
+	_expect(difficulty_choices.has(&"acc_difficulty_choice_2") and not difficulty_choices.has(&"acc_difficulty_choice_3"),
+		"the difficulty picker lists easy, normal and hard (%s)" % [difficulty_choices])
+	var normal := panel.find_child("Tile_acc_difficulty_choice_1", true, false)
+	_expect(normal != null and bool(normal.get("selected")), "normal is the current difficulty")
+	_activate(panel, &"acc_difficulty_choice_2")
+	_expect_int(settings.difficulty, GameSettings.DIFFICULTY_HARD, "picking hard sets the difficulty")
 	var narration_before := settings.voice_instructions
 	_activate(panel, &"acc_narration")
 	_expect(settings.voice_instructions != narration_before, "the spoken-words tile toggles narration")
 	_expect(bool(audio.call("is_narration_enabled")) == settings.voice_instructions,
 		"and the audio layer follows it")
 	_activate(panel, &"acc_narration")
+	var hard_items_before: bool = settings.sort_it_remove_hard_items
+	_activate(panel, &"acc_sort_hard_items")
+	_expect(settings.sort_it_remove_hard_items != hard_items_before, "the remove hard items tile toggles the setting")
+	_activate(panel, &"acc_sort_hard_items")
 
 	# The third page holds how Energy Slice looks: trail colour and background.
 	_activate(panel, &"acc_look")
@@ -300,6 +299,13 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 		look.has(&"acc_trail") and look.has(&"acc_background") and look.has(&"acc_back") and look.has(&"acc_done"),
 		"the look page offers the trail, the background, a way back and a way out"
 	)
+	_expect(look == [&"acc_trail", &"acc_background", &"acc_models", &"acc_extra_graphics", &"acc_traffic_one_signal",
+		&"acc_dyslexic_font", &"acc_back", &"acc_done"],
+		"the look page adds the model style, extra graphics, the traffic signal and the font (%s)" % [look])
+	var one_signal_before: bool = settings.traffic_one_signal
+	_activate(panel, &"acc_traffic_one_signal")
+	_expect(settings.traffic_one_signal != one_signal_before, "the one big signal tile toggles the setting")
+	_activate(panel, &"acc_traffic_one_signal")
 	_activate(panel, &"acc_trail")
 	_expect(panel.call("get_visible_target_ids").has(&"acc_trail_choice_3"), "the trail picker lists four colours")
 	_activate(panel, &"acc_trail_choice_3")
@@ -307,6 +313,43 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 	_activate(panel, &"acc_background")
 	_activate(panel, &"acc_background_choice_2")
 	_expect_int(settings.background_style, 2, "picking light green sets the background")
+	_activate(panel, &"acc_models")
+	var model_choices: Array = panel.call("get_visible_target_ids")
+	_expect(model_choices.has(&"acc_models_choice_1") and not model_choices.has(&"acc_models_choice_2"),
+		"the model picker lists the classic and stylized sets (%s)" % [model_choices])
+	var sample := panel.find_child("Tile_acc_models_choice_1", true, false)
+	_expect(sample != null and sample.find_child("Visual", true, false) is SubViewportContainer,
+		"each model choice shows a 3D sample")
+	_activate(panel, &"acc_models_choice_1")
+	_expect_int(settings.model_style, 1, "picking stylized sets the model style")
+	_activate(panel, &"acc_extra_graphics")
+	_expect(settings.extra_graphics, "the extra graphics tile turns them on")
+
+	var project_theme := ThemeDB.get_project_theme()
+	var display_before := project_theme.get_font(&"font", &"ScreenTitleLabel")
+	var fallback_before := ThemeDB.fallback_font
+	var title_size_before := project_theme.get_font_size(&"font_size", &"ScreenTitleLabel")
+	var font_tile := panel.find_child("Tile_acc_dyslexic_font", true, false)
+	var font_title := font_tile.get_node_or_null(^"Column/Title") as Label if font_tile != null else null
+	_expect(font_title != null and font_title.get_theme_font(&"font") == GameFonts.DYSLEXIC,
+		"the font tile's title is in OpenDyslexic before the font is on")
+	_activate(panel, &"acc_dyslexic_font")
+	_expect(settings.dyslexic_font and GameFonts.is_active(), "the font tile turns the dyslexia font on")
+	_expect(ThemeDB.fallback_font == GameFonts.DYSLEXIC, "the fallback font the minigames draw with is swapped")
+	_expect(project_theme.get_font(&"font", &"ScreenTitleLabel") == GameFonts.DYSLEXIC
+		and project_theme.default_font == GameFonts.DYSLEXIC, "the theme's display and body fonts are swapped")
+	_expect(project_theme.get_font_size(&"font_size", &"ScreenTitleLabel") < title_size_before,
+		"swapped text is set smaller so it stays inside its tile")
+	var title_label := panel.get_node_or_null(^"Layout/Header/Titles/Title") as Label
+	_expect(title_label != null and title_label.get_theme_font(&"font") == GameFonts.DYSLEXIC,
+		"a label already on screen picks the new font up")
+	_activate(panel, &"acc_dyslexic_font")
+	_expect(not settings.dyslexic_font and not GameFonts.is_active(), "a second hold turns it off")
+	_expect(project_theme.get_font(&"font", &"ScreenTitleLabel") == display_before
+		and ThemeDB.fallback_font == fallback_before
+		and project_theme.get_font_size(&"font_size", &"ScreenTitleLabel") == title_size_before,
+		"turning it off puts every font and size back")
+	_activate(panel, &"acc_dyslexic_font")
 	profile = _call(_access, "get_profile", [])
 	_activate(panel, &"acc_back")
 	_expect_int(int(panel.call("get_page")), 1, "back from the look page returns to the second page")
@@ -337,6 +380,12 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 		is_equal_approx(profile.left_limit, -0.11) and is_equal_approx(profile.right_limit, 0.11),
 		"reset keeps the calibrated reach"
 	)
+	_expect(settings.difficulty == GameSettings.DIFFICULTY_NORMAL and settings.model_style == 0
+		and not settings.extra_graphics, "reset puts difficulty, models and extra graphics back to their defaults")
+	_expect(settings.dyslexic_font and GameFonts.is_active(),
+		"reset keeps the dyslexia font, like the language, so the player can still read the screen")
+	settings.dyslexic_font = false
+	_call(save, "save_settings", [])
 
 	host.queue_free()
 
@@ -350,14 +399,12 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 	var bare_actions: Array = bare.call("get_visible_target_ids")
 	_expect(bare_actions == [&"acc_motion", &"acc_reset", &"acc_back", &"acc_done"],
 		"its second page holds only module tiles (%s)" % [bare_actions])
-	var cue := bare.get_node_or_null(^"Layout/Header/Page") as Label
+	var cue := bare.get_node_or_null(^"Layout/Header/PageCue/Page") as Label
 	_expect(cue != null and cue.text.contains("2"), "its page cue counts two pages (%s)" % (cue.text if cue else ""))
 	bare.queue_free()
 
 
-## Both hands always drive their own cursor, so there is no hand to choose. An
-## old save that still names a preferred hand loads without error and changes
-## nothing about which hands work.
+## Both hands always drive their own cursor. An old save that names a preferred hand still loads and changes nothing.
 func _test_there_is_no_hand_setting() -> void:
 	_begin("there is no hand setting, and old saves with one still load")
 
@@ -368,8 +415,7 @@ func _test_there_is_no_hand_setting() -> void:
 	_expect(not ids.has(&"acc_hand"), "the settings page has no hand tile")
 	panel.queue_free()
 
-	# Older builds saved a preferred hand. Such a file still loads, and the
-	# next save drops the retired keys.
+	# The next save drops the retired keys.
 	var old := ConfigFile.new()
 	old.set_value("profile", "left_limit", -0.3)
 	old.set_value("profile", "preferred_hand", UTFKctGenericJoint.Id.HAND_LEFT)
@@ -457,11 +503,8 @@ func _test_two_hands_on_one_tile_fire_once() -> void:
 	im.call("_reset_hands")
 
 
-## The primary (right) hand flickers: INFERRED two frames out of three, so it
-## is present over the tile but rarely TRACKED. The left hand is TRACKED and
-## still. Through the real per-frame path (UTFKctInputManager hands, the tile's own
-## _process, per-hand dwell), the left hand must claim the tile and fire it;
-## the frozen hand must not take the claim and starve it.
+## The right hand is INFERRED two frames out of three and the left is TRACKED and still.
+## Through the real per-frame path, the left hand must claim and fire the tile; the frozen hand must not starve it.
 func _test_frozen_hand_cannot_lock_out_the_other() -> void:
 	_begin("a flickering hand cannot lock a still hand out of a tile")
 
@@ -686,13 +729,14 @@ func _test_tile_charge_clears_when_the_player_leaves() -> void:
 
 
 ## The boot scene has no choices of its own. It picks calibration on a first
-## run and Energy Slice after that, and both scenes exist.
+## run and the hub after that, and the scenes exist.
 func _test_boot_scene_routes_into_the_game() -> void:
-	_begin("the boot scene routes into calibration or Energy Slice")
+	_begin("the boot scene routes into calibration or the hub")
 
 	var source := FileAccess.get_file_as_string("res://ui/boot.gd")
-	_expect(source.contains("open_energy_slice") and source.contains("open_calibration"),
-		"boot.gd opens Energy Slice or calibration")
+	_expect(source.contains("open_hub") and source.contains("open_calibration"),
+		"boot.gd opens the hub or calibration")
+	_expect(ResourceLoader.exists("res://scenes/hub.tscn"), "the hub scene exists")
 	_expect(ResourceLoader.exists("res://scenes/minigames/energy_slice.tscn"), "the Energy Slice scene exists")
 	_expect(ResourceLoader.exists("res://addons/utfpr_kinect/ui/calibration.tscn"), "the calibration scene exists")
 	_expect(
@@ -710,26 +754,26 @@ func _test_boot_scene_routes_into_the_game() -> void:
 		scenes.call("connect_screen", screen)
 		scenes.call("connect_screen", screen)
 		_expect(screen.get_signal_connection_list(&"finished").size() == 1,
-			"SceneManager routes calibration's finished signal once, to Energy Slice")
+			"SceneManager routes calibration's finished signal once, to the hub")
 	else:
 		_expect(false, "the calibration scene has a finished signal and SceneManager is loaded")
 	screen.free()
 
 
 func _test_settings_scene_comes_back_to_the_game() -> void:
-	_begin("the settings scene is reachable and closed goes back to Energy Slice")
+	_begin("the settings scene is reachable and closed goes back where the player came from")
 
 	var settings := _instantiate("res://scenes/settings.tscn")
 	if settings == null:
 		return
 	var panel := settings.get_node_or_null(^"Panel")
 	_expect(panel != null, "the settings scene hosts the accessibility panel")
-	var page_cue := panel.get_node_or_null(^"Layout/Header/Page") as Label if panel != null else null
+	var page_cue := panel.get_node_or_null(^"Layout/Header/PageCue/Page") as Label if panel != null else null
 	_expect(page_cue != null and page_cue.text.contains("1"), "the first settings page has a page cue")
 	settings.queue_free()
 
 	var host := FileAccess.get_file_as_string("res://ui/settings_host.gd")
-	_expect(host.contains("SceneManager.open_energy_slice()"), "closing settings returns to Energy Slice")
+	_expect(host.contains("SceneManager.open_return_target()"), "closing settings returns to the hub or the last minigame")
 	_expect(host.contains("calibration_requested.connect(SceneManager.open_calibration)"),
 		"the calibrate tile reaches calibration through the settings host")
 
@@ -757,9 +801,7 @@ func _test_ui_layer_never_mentions_the_device() -> void:
 		for file_name in directory.get_files():
 			if not file_name.ends_with(".gd"):
 				continue
-			# The one deliberate exception. The debug overlay exists to show the
-			# whole input chain at once, including how many joints arrived, and is
-			# never on screen during play.
+			# Deliberate exception: the debug overlay shows the whole input chain and is never on screen during play.
 			if file_name == "debug_overlay.gd":
 				continue
 			checked += 1
@@ -777,9 +819,6 @@ func _test_ui_layer_never_mentions_the_device() -> void:
 				]
 			)
 	_expect(checked >= 5, "%d scripts in ui/ were checked" % checked)
-
-
-# --- Harness -----------------------------------------------------------------
 
 
 func _call(target: Node, method: String, args: Array) -> Variant:

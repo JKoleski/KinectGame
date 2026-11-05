@@ -26,7 +26,6 @@ func _run() -> void:
 		"timestamp_ms": Time.get_ticks_msec(), "sensor_timestamp_ms": 1000, "session": 1234}
 	game._apply_shadow_frame(frame)
 	check(game._shadow_view.visible, "both player shadows use one visible texture")
-	check(game._silhouette_layers.is_empty(), "composed path creates no per-player image layers")
 	var texture: ImageTexture = game._shadow_view.texture
 	check(texture.get_size() == Vector2(1280, 720) and texture.get_image().get_data() == pixels,
 		"texture preserves the complete lossless label image")

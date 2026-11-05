@@ -12,3 +12,6 @@ addons/utfpr_kinect/bridge/**/obj/
 /*.exe
 /*.pck
 /*.console.exe
+
+# Python bytecode from the scripts in tools/
+__pycache__/

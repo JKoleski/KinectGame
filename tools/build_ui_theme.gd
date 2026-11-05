@@ -3,14 +3,7 @@
 ##
 ##     godot --headless --path . -s tools/build_ui_theme.gd
 ##
-## The theme is generated rather than hand-edited so the palette and the
-## 9-slice margins live in one readable place. Re-run after changing either.
-##
-## Look: night-sky navy panels cut from the Kenney UI pack's beveled grey
-## rectangle (modulated, so the bevel and the bottom lip survive), Kenney
-## Future for headings and values, Kenney Future Narrow for everything a
-## player has to read in a sentence, and one accent, solar yellow, for focus,
-## the current choice and the single primary action.
+## Generated rather than hand-edited so the palette and 9-slice margins live in one place. Re-run after changing either.
 extends SceneTree
 
 const OUTPUT := "res://assets/ui/theme/game_theme.tres"
@@ -36,12 +29,9 @@ func _initialize() -> void:
 	var display: Font = load("res://assets/ui/theme/fonts/kenney_future.ttf")
 	var narrow: Font = load("res://assets/ui/theme/fonts/kenney_future_narrow.ttf")
 
-	# Body text stays in the engine's own sans (it has lowercase and every
-	# accent the three locales need); Kenney Future is capitals only, which is
-	# right for a heading and tiring for a sentence.
+	# Body text stays in the engine's sans because Kenney Future is capitals only and lacks the locales' accents.
 	theme.default_font_size = 36
 
-	# Labels ---------------------------------------------------------------
 	theme.set_color(&"font_color", &"Label", TEXT)
 	theme.set_color(&"font_outline_color", &"Label", Color(0, 0, 0, 0))
 	_label(theme, &"HeadingLabel", display, 60, TEXT)
@@ -49,7 +39,8 @@ func _initialize() -> void:
 	_label(theme, &"TileTitleLabel", null, 34, TEXT_TITLE)
 	_label(theme, &"TileValueLabel", display, 42, TEXT)
 	_label(theme, &"CaptionLabel", null, 30, TEXT_SOFT)
-	_label(theme, &"PageLabel", narrow, 28, TEXT_SOFT)
+	# Sans, not the tracked display face: the cue is a sentence and has to read at a glance.
+	_label(theme, &"PageLabel", null, 30, TEXT_SOFT)
 	_label(theme, &"BodyLabel", null, 34, TEXT_TITLE)
 	_label(theme, &"PrimaryLabel", display, 42, TEXT_DARK)
 	_label(theme, &"NavLabel", display, 36, TEXT)
@@ -58,7 +49,6 @@ func _initialize() -> void:
 	_label(theme, &"AccentLabel", display, 36, ACCENT)
 	_label(theme, &"OkLabel", display, 36, OK_COLOUR)
 
-	# Tiles (PanelContainer variations used by UTFKctDwellTile) --------------------
 	var tile := _panel("tile_depth.png", TILE_TINT)
 	var nav := _panel("tile_depth_border.png", NAV_TINT)
 	var primary := _panel("primary_depth.png", Color.WHITE)
@@ -77,8 +67,7 @@ func _initialize() -> void:
 	theme.set_type_variation(&"HudPanel", &"PanelContainer")
 	theme.set_stylebox(&"panel", &"HudPanel", hud)
 
-	# Two-value settings show both values as chips; the active one is filled
-	# and carries a check, so the state never rests on colour alone.
+	# The active chip is filled and carries a check, so the state never rests on colour alone.
 	var chip_on := StyleBoxFlat.new()
 	chip_on.bg_color = ACCENT
 	chip_on.set_corner_radius_all(26)
@@ -97,15 +86,13 @@ func _initialize() -> void:
 	_label(theme, &"ChipOnLabel", display, 28, TEXT_DARK)
 	_label(theme, &"ChipOffLabel", null, 30, TEXT_SOFT)
 
-	# Buttons (Energy Slice overlays and the HUD pause keep real Buttons so a
-	# mouse click still works; the look matches the dwell tiles) ------------
+	# Overlays keep real Buttons so a mouse click still works.
 	_button(theme, &"Button", display, tile, TEXT)
 	theme.set_type_variation(&"PrimaryButton", &"Button")
 	_button(theme, &"PrimaryButton", display, primary, TEXT_DARK)
 	theme.set_type_variation(&"NavButton", &"Button")
 	_button(theme, &"NavButton", display, nav, TEXT)
 
-	# The hold bar on overlay buttons ---------------------------------------
 	var bar_bg := StyleBoxFlat.new()
 	bar_bg.bg_color = Color(0, 0, 0, 0.35)
 	bar_bg.set_corner_radius_all(6)
@@ -159,7 +146,6 @@ func _panel(file: String, tint: Color, content: int = 30) -> StyleBoxTexture:
 func _tile_variation(theme: Theme, variation: StringName, panel: StyleBoxTexture) -> void:
 	theme.set_type_variation(variation, &"PanelContainer")
 	theme.set_stylebox(&"panel", variation, panel)
-	# Extra items UTFKctDwellTile draws on top of the panel.
 	theme.set_stylebox(&"focus", variation, _ring(ACCENT, 8, 12))
 	theme.set_stylebox(&"selected", variation, _ring(ACCENT, 5, 0))
 	theme.set_stylebox(&"waiting", variation, _ring(Color(TEXT_SOFT, 0.55), 4, 6))

@@ -2,16 +2,13 @@
 ##
 ##     godot --headless --path . -s tests/test_lobby.gd
 ##
-## Exits 0 when everything passes, 1 otherwise. Drives the real lobby scene
-## with synthetic bodies through UTFKctInputManager's test hooks (set_test_bodies,
-## set_test_clock, step_roster_for_test), so nothing touches a sensor.
-##
-## Like tests/test_ui.gd, nothing that says `UTFKctInputManager` is named at compile
-## time: the autoloads only exist from the first process frame on.
+## Exits 0 when everything passes, 1 otherwise. Drives the real lobby scene with synthetic bodies.
+## Nothing that names an autoload is referenced at compile time: the autoloads exist only from the first process frame.
 extends SceneTree
 
 const LOBBY_SCENE := "res://addons/utfpr_kinect/ui/lobby.tscn"
 const ENERGY_SLICE_SCENE := "res://scenes/minigames/energy_slice.tscn"
+const HUB_SCENE := "res://scenes/hub.tscn"
 const MISSING_SCENE := "res://tests/__no_such_scene__.tscn"
 const CALIBRATION_SCENE := "res://addons/utfpr_kinect/ui/calibration.tscn"
 ## The route test skips calibration, which saves a profile. It saves here
@@ -81,9 +78,6 @@ func _run() -> void:
 	print("")
 	print("=== %d passed, %d failed ===" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
-
-
-# --- Tests -------------------------------------------------------------------
 
 
 func _test_scripts_and_routes() -> void:
@@ -210,6 +204,8 @@ func _test_sequential_seating() -> void:
 func _test_start_keeps_seats_and_back_frees_them(multiplayer_before: bool) -> void:
 	_begin("Start keeps the seats; Back frees them and restores multiplayer")
 	_sm.call("register_scene", &"energy_slice", MISSING_SCENE)
+	# The lobby was opened from Energy Slice, so Start and Back return there.
+	_sm.call("set_return_target", &"energy_slice")
 	_reset_input(2)
 	_im.call("set_multiplayer_enabled", multiplayer_before)
 
@@ -342,7 +338,9 @@ func _test_energy_slice_title() -> void:
 	_expect(together != null and together.text == _word("ui.energy_slice.together"), "it is labelled")
 	var buttons: Array[Button] = []
 	game.call("_collect_buttons", game.get("_overlay"), buttons)
-	_expect(buttons.size() == 3 and buttons[0].text == _word("ui.energy_slice.start"), "Start stays the first button")
+	_expect(buttons.size() == 4 and buttons[0].text == _word("ui.energy_slice.start"), "Start stays the first button")
+	var games := game.find_child("GamesButton", true, false) as Button
+	_expect(games != null and games.text == _word("ui.minigame.games"), "the title overlay has a Games button")
 	_expect(game.get("_player_cursors") == null, "no player cursors without seated players")
 	var order: Array = game.call("_hand_order")
 	_expect(order.size() == 2 and order.has(&"left") and order.has(&"right"), "dwell order is both hands")
@@ -399,6 +397,18 @@ func _test_energy_slice_title() -> void:
 	var lead_pointers: Array = game.call("_dwell_hands")
 	_expect(lead_pointers.size() == 1 and int(_im.call("get_pointer_slot", lead_pointers[0])) == 0,
 		"during play only the lead can press pause (%s)" % [lead_pointers])
+	# A mouse override takes the left/right pointers while the seats stay taken, so the lead slot names no pointer.
+	var handoff: Object = _im.get("_handoff")
+	var saved_control: StringName = handoff.get("state")
+	_im.call("set_test_kinect_available", true)
+	handoff.set("state", &"mouse")
+	_im.call("_sync_pointers", true)
+	var mouse_hands: Array = game.call("_dwell_hands")
+	_expect(not bool(_im.call("is_together_active")) and mouse_hands.has(&"right"),
+		"under a mouse override the mouse can still press pause (%s)" % [mouse_hands])
+	_im.call("set_test_kinect_available", false)
+	handoff.set("state", saved_control)
+	_im.call("_sync_pointers", true)
 	_im.call("set_multiplayer_enabled", false)
 	await process_frame
 	var alone: Array = game.call("_dwell_hands")
@@ -452,8 +462,8 @@ func _test_language_switch_while_open() -> void:
 
 
 ## The real path: SceneManager._go changes scene, waits for scene_changed and
-## connects the new screen, and the screen's own signal brings the player back
-## to Energy Slice.
+## connects the new screen, and the screen's own signal brings the player to
+## the hub after calibration and back to the last minigame after the lobby.
 func _test_scene_manager_routes_module_screens() -> void:
 	_begin("SceneManager connects module screens it opens and follows their signals")
 	var access := root.get_node(^"UTFKctAccessibilityManager")
@@ -470,16 +480,19 @@ func _test_scene_manager_routes_module_screens() -> void:
 		_expect(calibration.get_signal_connection_list(&"finished").size() == 1,
 			"SceneManager connected finished once")
 		calibration.call("_skip_calibration")
-		_expect(await _until_scene(ENERGY_SLICE_SCENE) != null, "finishing calibration opens Energy Slice")
-		_expect(_sm.call("get_current_scene_id") == &"energy_slice", "SceneManager records energy_slice")
+		_expect(await _until_scene(HUB_SCENE) != null, "finishing calibration opens the hub")
+		_expect(_sm.call("get_current_scene_id") == &"hub", "SceneManager records hub")
 
+	_sm.call("open_minigame", &"energy_slice")
+	_expect(await _until_scene(ENERGY_SLICE_SCENE) != null, "the hub route opens Energy Slice")
+	_expect(_sm.call("get_return_target") == &"energy_slice", "Energy Slice becomes the return target")
 	_sm.call("open_lobby")
 	var lobby := await _until_scene(LOBBY_SCENE)
 	_expect(lobby != null, "open_lobby shows the lobby")
 	if lobby != null:
 		_expect(lobby.get_signal_connection_list(&"closed").size() == 1, "SceneManager connected closed once")
 		lobby.call("_on_back")
-		_expect(await _until_scene(ENERGY_SLICE_SCENE) != null, "Back from the lobby opens Energy Slice")
+		_expect(await _until_scene(ENERGY_SLICE_SCENE) != null, "Back from the lobby returns to Energy Slice")
 
 	unload_current_scene()
 	await process_frame
@@ -488,9 +501,6 @@ func _test_scene_manager_routes_module_screens() -> void:
 	for file_name in DirAccess.get_files_at(ROUTE_SCRATCH):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path("%s/%s" % [ROUTE_SCRATCH, file_name]))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(ROUTE_SCRATCH))
-
-
-# --- Fixtures ----------------------------------------------------------------
 
 
 ## The current scene once it is [param path] and SceneManager has had a frame
@@ -606,9 +616,6 @@ func _restore_config() -> void:
 	elif FileAccess.file_exists(SETTINGS_PATH):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(SETTINGS_PATH))
 	root.get_node(^"SaveManager").call("reload_settings")
-
-
-# --- Harness -----------------------------------------------------------------
 
 
 func _begin(title: String) -> void:

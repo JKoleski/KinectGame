@@ -1,4 +1,4 @@
-; Boot scene. Loads the profile, then opens calibration or Energy Slice.
+; Boot scene. Loads the profile, then opens calibration or the game hub.
 ; See ui/boot.gd.
 [gd_scene load_steps=2 format=3]
 

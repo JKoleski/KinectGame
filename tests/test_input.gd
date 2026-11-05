@@ -2,11 +2,8 @@
 ##
 ##     godot --headless --path . --script tests/test_input.gd
 ##
-## Exits 0 when everything passes, 1 otherwise, so it drops into a build without
-## anything else reading the output.
-##
-## The work happens on the first process frame rather than in _initialize, so the
-## autoloads have finished building their children and the scene tree is idle.
+## Exits 0 when everything passes, 1 otherwise.
+## The work runs on the first process frame, not in _initialize, so the autoloads have built their children.
 extends SceneTree
 
 ## This game pins utfpr_kinect/storage/profile_path to the pre-module path,
@@ -15,10 +12,7 @@ const PROFILE_PATH: String = "user://profile.cfg"
 const SETTINGS_PATH: String = "user://settings.cfg"
 const BACKUP_SUFFIX: String = ".testbackup"
 
-## Autoload singletons are registered after a --script main loop is compiled,
-## so they cannot be reached by name from this file. The harness resolves them
-## from the tree instead and wraps each call in a typed accessor, which keeps the
-## tests below readable and keeps their return types real.
+## Autoloads are registered after a --script main loop compiles, so the harness resolves them from the tree.
 var _access: Node
 var _save: Node
 
@@ -62,6 +56,7 @@ func _process(_delta: float) -> bool:
 	_test_save_manager_recovers_from_corrupt_file()
 	_test_save_manager_recovers_from_wrong_types()
 	_test_save_manager_keeps_look_settings()
+	_test_save_manager_keeps_play_settings()
 	_test_old_combined_profile_migrates()
 	_test_moved_profile_path_reads_the_legacy_file()
 	_test_chosen_smoothing_survives_a_restart()
@@ -79,9 +74,6 @@ func _process(_delta: float) -> bool:
 	print("=== %d passed, %d failed ===" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 	return true
-
-
-# --- Normalization -----------------------------------------------------------
 
 
 ## The headline accessibility claim: what the player demonstrated becomes the
@@ -158,9 +150,6 @@ func _test_each_hand_uses_calibrated_reach() -> void:
 	_expect(missing.x < 0.0, "an untracked second hand is omitted")
 
 
-# --- Dwell -------------------------------------------------------------------
-
-
 func _test_dwell_completes_after_profile_duration() -> void:
 	_begin("dwell completes after the profile duration")
 
@@ -231,9 +220,6 @@ func _test_dwell_decays_gradually_on_drift_out() -> void:
 	detector.queue_free()
 
 
-# --- Swipe -------------------------------------------------------------------
-
-
 func _test_swipe_fires_once_and_respects_cooldown() -> void:
 	_begin("swipe fires once per gesture and respects its cooldown")
 
@@ -300,9 +286,6 @@ func _test_swipe_scales_with_calibrated_range() -> void:
 
 		_expect(fired[0] == 1, "%.0f cm reach: half a sweep is one swipe" % (half_span * 200.0))
 		detector.queue_free()
-
-
-# --- Bridge protocol ---------------------------------------------------------
 
 
 func _test_bridge_survives_malformed_input() -> void:
@@ -545,9 +528,6 @@ func _test_bridge_silhouette_lifecycle() -> void:
 	_expect(receiver.get_silhouette().is_empty(), "source change clears the mask")
 
 
-# --- Fallback ----------------------------------------------------------------
-
-
 func _test_bridge_silhouette_v1() -> void:
 	_begin("v1 depth player-index masks are accepted like v2 masks")
 	var receiver := UTFKctKinectBridgeAdapter.SharedReceiver.new()
@@ -579,8 +559,7 @@ func _test_fallback_adapter_produces_real_joints() -> void:
 		"the body sits somewhere real in metres"
 	)
 
-	# The synthetic body goes through normalization untouched, which is what
-	# makes the mouse path identical to the sensor path.
+	# The synthetic body goes through normalization untouched, so the mouse path matches the sensor path.
 	_set_profile(UTFKctAccessibilityProfile.new())
 	var cursor := _normalize(state)
 	_expect_near(cursor.x, 0.75, "pointer x survives the round trip through metres")
@@ -597,9 +576,6 @@ func _test_fallback_adapter_produces_real_joints() -> void:
 		"the keyboard moves the hand %.3f past the threshold" % absf(moved.x - 0.5)
 	)
 	adapter.shutdown()
-
-
-# --- Saving ------------------------------------------------------------------
 
 
 func _test_save_manager_recovers_from_corrupt_file() -> void:
@@ -684,6 +660,74 @@ func _test_save_manager_keeps_look_settings() -> void:
 	loaded = _save.reload_settings()
 	_expect(loaded.trail_style == 0, "an out of range trail falls back to the default")
 	_expect(loaded.background_style == 0, "a string background falls back to the default")
+
+
+func _test_save_manager_keeps_play_settings() -> void:
+	_begin("difficulty, model style and extra graphics are saved, and old or bad saves get defaults")
+
+	var fresh := GameSettings.new()
+	_expect(fresh.difficulty == GameSettings.DIFFICULTY_NORMAL, "new settings start on normal difficulty")
+	_expect(fresh.model_style == 0, "new settings start with the classic models")
+	_expect(not fresh.extra_graphics, "new settings start without extra graphics")
+	_expect(GameSettings.DIFFICULTIES.size() == 3 and GameSettings.MODEL_STYLES.size() == 2,
+		"there are three difficulties and two model styles")
+
+	var chosen := GameSettings.new()
+	chosen.difficulty = GameSettings.DIFFICULTY_HARD
+	chosen.model_style = 1
+	chosen.extra_graphics = true
+	_save.save_settings(chosen)
+	var written := ConfigFile.new()
+	_expect(written.load(SETTINGS_PATH) == OK, "settings.cfg was written")
+	_expect(written.get_value("game", "difficulty", -1) == GameSettings.DIFFICULTY_HARD
+		and written.get_value("game", "model_style", -1) == 1
+		and written.get_value("game", "extra_graphics", false) == true,
+		"the three values sit in [game] under their own keys")
+	var loaded: GameSettings = _save.reload_settings()
+	_expect(loaded.difficulty == GameSettings.DIFFICULTY_HARD, "hard difficulty survives a save and load")
+	_expect(loaded.model_style == 1, "the stylized models survive a save and load")
+	_expect(loaded.extra_graphics, "extra graphics on survives a save and load")
+	_expect(not GameSettings.new().dyslexic_font, "new settings start without the dyslexia font")
+	loaded.dyslexic_font = true
+	_save.save_settings(loaded)
+	_expect(ConfigFile.new().load(SETTINGS_PATH) == OK and _save.reload_settings().dyslexic_font,
+		"the dyslexia font survives a save and load")
+	_save.get_settings().dyslexic_font = false
+	_save.save_settings()
+
+	var easy := GameSettings.new()
+	easy.difficulty = GameSettings.DIFFICULTY_EASY
+	_save.save_settings(easy)
+	_expect(_save.reload_settings().difficulty == GameSettings.DIFFICULTY_EASY, "easy difficulty survives a save and load")
+
+	# A save from before these settings existed has none of the keys.
+	var old := ConfigFile.new()
+	old.set_value("game", "trail_style", 2)
+	old.save(SETTINGS_PATH)
+	loaded = _save.reload_settings()
+	_expect(loaded.difficulty == GameSettings.DIFFICULTY_NORMAL, "an old save gets normal difficulty")
+	_expect(loaded.model_style == 0, "an old save gets the classic models")
+	_expect(not loaded.extra_graphics, "an old save gets no extra graphics")
+	_expect(loaded.trail_style == 2, "and keeps the values it had")
+
+	var broken := ConfigFile.new()
+	broken.set_value("game", "difficulty", 3)
+	broken.set_value("game", "model_style", -1)
+	broken.set_value("game", "extra_graphics", "yes")
+	broken.save(SETTINGS_PATH)
+	loaded = _save.reload_settings()
+	_expect(loaded.difficulty == GameSettings.DIFFICULTY_NORMAL, "an out of range difficulty falls back to normal")
+	_expect(loaded.model_style == 0, "a negative model style falls back to classic")
+	_expect(not loaded.extra_graphics, "a string in extra graphics falls back to off")
+
+	broken.set_value("game", "difficulty", "hard")
+	broken.set_value("game", "model_style", 2)
+	broken.set_value("game", "extra_graphics", 1)
+	broken.save(SETTINGS_PATH)
+	loaded = _save.reload_settings()
+	_expect(loaded.difficulty == GameSettings.DIFFICULTY_NORMAL, "a string difficulty falls back to normal")
+	_expect(loaded.model_style == 0, "a model style past the last set falls back to classic")
+	_expect(not loaded.extra_graphics, "a number in extra graphics falls back to off")
 
 
 ## A profile.cfg from before the module split holds the module profile and
@@ -796,9 +840,7 @@ func _test_moved_profile_path_reads_the_legacy_file() -> void:
 	_set_profile(UTFKctAccessibilityProfile.new())
 
 
-## The player's own smoothing choice is saved with the profile. Before it was,
-## a restart forgot that the value was chosen, and the next Kinect connect put
-## the device default over it.
+## The player's own smoothing choice is saved, so the next Kinect connect does not put the device default over it.
 func _test_chosen_smoothing_survives_a_restart() -> void:
 	_begin("a chosen smoothing survives a restart and a device default")
 	var previous_session: Node = load("res://addons/utfpr_kinect/core/accessibility_manager.gd").new()
@@ -813,9 +855,6 @@ func _test_chosen_smoothing_survives_a_restart() -> void:
 	_access.apply_device_defaults({"smoothing_default": 0.2})
 	_expect_near(_access.get_profile().input_smoothing, 0.2, "an unchosen smoothing takes the device default")
 	_set_profile(UTFKctAccessibilityProfile.new())
-
-
-# --- Calibration -------------------------------------------------------------
 
 
 func _test_calibration_capture_and_minimum_span() -> void:
@@ -839,15 +878,8 @@ func _test_calibration_capture_and_minimum_span() -> void:
 	_expect_near(reversed.y - reversed.x, 0.52, "with the full span intact")
 
 
-## Runs one horizontal calibration, feeding the manager a body at each edge the
-## same way the calibration screen does, and returns Vector2(left, right).
-# --- Cursor hand -------------------------------------------------------------
-
-
-## Calibration reads a named hand for each edge: the LEFT hand for the left
-## edge, the RIGHT hand for the right edge, and the further of both hands for
-## up and down. A player holding both hands up can never have the right hand
-## recorded as their left reach just because it was seen better.
+## Runs one horizontal calibration the way the calibration screen does and returns Vector2(left, right).
+## Each side edge reads its own named hand, so the right hand is never recorded as the left reach.
 func _test_calibration_reads_the_named_hand() -> void:
 	_begin("Calibration reads the LEFT hand for left, the RIGHT hand for right")
 	_set_profile(UTFKctAccessibilityProfile.new())
@@ -925,9 +957,7 @@ func _test_cursor_hand_tracking() -> void:
 	_restore_input_manager(im, saved)
 
 
-## The bug this rework fixes: a flickering hand used to steal the single cursor.
-## Now INFERRED frames on one hand freeze only that hand's cursor, the other
-## cursor does not move, and neither cursor changes identity.
+## INFERRED frames on one hand freeze only that hand's cursor, and neither cursor changes identity.
 func _test_flicker_on_one_hand_leaves_the_other_alone() -> void:
 	_begin("An INFERRED/TRACKED flicker on one hand leaves the other alone")
 	var im := root.get_node(^"UTFKctInputManager")
@@ -1106,9 +1136,6 @@ func _capture_span(left_metres: float, right_metres: float) -> Vector2:
 	return Vector2(profile.left_limit, profile.right_limit)
 
 
-# --- Typed accessors for the autoloads ---------------------------------------
-
-
 func _set_profile(profile: UTFKctAccessibilityProfile) -> void:
 	_access.set_profile(profile)
 
@@ -1139,9 +1166,6 @@ func _has_profile() -> bool:
 func _expect_setting_pinned() -> void:
 	_begin("this game keeps the profile where older builds saved it")
 	_expect(UTFKctSettings.profile_path() == PROFILE_PATH, "profile_path is %s" % UTFKctSettings.profile_path())
-
-
-# --- Helpers -----------------------------------------------------------------
 
 
 ## A plausible upper body with the acting hand at [param hand_offset] metres
@@ -1176,9 +1200,7 @@ func _two_hands(left_offset: Vector3, right_offset: Vector3) -> UTFKctPlayerInpu
 	return state
 
 
-## Gesture scripts reach UTFKctAccessibilityManager by name, and that name only exists
-## once the autoloads are registered, which happens after this file is compiled.
-## Loading them here instead of naming them at the top keeps that ordering right.
+## Loaded here, not at the top, because gesture scripts name an autoload that exists only after this file compiles.
 func _new_gesture(path: String) -> Node:
 	var script := load(path) as GDScript
 	var node := script.new() as Node

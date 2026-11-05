@@ -113,9 +113,8 @@ func _process(_delta: float) -> bool:
 	return true
 
 
-## Up step, both hands at almost the same height, the higher one swapping every
-## frame. The reading must not jump between hands (a 0.4 m sideways jump each
-## frame used to cancel the hold) and the step must complete.
+## Up step, both hands at almost the same height, the higher one swapping every frame.
+## The reading must not jump between hands, and the step must complete.
 func _up_step_survives_two_equal_hands() -> bool:
 	_open_step(2)
 	var frames := _hold_until("1:1", func(i: int) -> void:

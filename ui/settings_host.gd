@@ -1,11 +1,4 @@
-## The settings screen: the accessibility panel, mounted where the player can
-## reach it, with a way back.
-##
-## All of the settings live in [UTFKctAccessibilityUI]; this host exists so the
-## panel is a scene the player can enter and leave rather than a widget some
-## other scene has to remember to instance. The panel never changes scenes
-## itself: closed goes back to Energy Slice, which is the only door in, and the
-## calibrate tile opens calibration.
+## The settings screen. It hosts [UTFKctAccessibilityUI] and does the scene changes the panel never does itself.
 class_name SettingsHost
 extends Control
 
@@ -22,4 +15,4 @@ func _ready() -> void:
 
 
 func _on_panel_closed() -> void:
-	SceneManager.open_energy_slice()
+	SceneManager.open_return_target()
