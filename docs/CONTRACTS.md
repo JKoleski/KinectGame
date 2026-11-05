@@ -10,9 +10,12 @@ Engine: Godot 4.7, GDScript. Typed signals and `class_name` throughout.
 
 ```
 bridge process -> addons/utfpr_kinect/core/adapters -> UTFKctInputManager -> UTFKctAccessibilityManager
-    -> addons/utfpr_kinect/core/gestures -> minigames/energy_slice -> GameManager
+    -> addons/utfpr_kinect/core/gestures -> minigames/common -> minigames/<id> -> GameManager
     -> ui + AudioManager
 ```
+
+`<id>` is any registered minigame: `energy_slice`, `sort_it`, `plant_city` or
+`traffic`. A minigame never names another minigame.
 
 An arrow is the only permitted direction of dependency. Concretely:
 
@@ -165,6 +168,18 @@ func get_hand_owner(hand) -> StringName
 func get_target_hand(target_id) -> StringName     # which hand holds a target, or &""
 func get_hand_dwell_progress(hand) -> float
 
+# Hand shapes. Kinect v2 and the mouse report them; Kinect v1 never does.
+# See addons/utfpr_kinect/docs/KINECT_INTEGRATION.md, "Hand shapes".
+const HAND_STATE_UNKNOWN := 0
+const HAND_STATE_OPEN := 1
+const HAND_STATE_CLOSED := 2
+const HAND_STATE_LASSO := 3
+signal hand_state_changed(pointer: StringName, state: int)
+func supports_hand_states() -> bool               # for the source behind get_pointer_ids()
+func supports_hand_states_for(pointer) -> bool    # false for a pointer not in get_pointer_ids()
+func get_hand_state(pointer) -> int               # debounced; UNKNOWN when unsupported, untracked or resting
+func is_hand_closed(pointer) -> bool
+
 # Multiplayer roster (opt-in, off by default). See addons/utfpr_kinect/docs/MULTIPLAYER.md.
 signal roster_player_joined(slot: UTFKctPlayerSlot)
 signal roster_player_left(slot: UTFKctPlayerSlot)
@@ -226,6 +241,14 @@ other hand already holds, so two hands over one tile cannot fire it twice. A
 resting hand (below REST_ENTER_Y, with hysteresis up to REST_EXIT_Y) is never
 present or pointing, so an arm hanging at the player's side cannot charge
 targets along the bottom edge. The mouse never rests.
+
+Only pointers in `get_pointer_ids()` emit `hand_state_changed`, so in
+together mode read the seat pointer ids, not `&"left"` and `&"right"`. A
+pointer that is removed or hidden while its last state was not UNKNOWN emits
+`hand_state_changed(pointer, HAND_STATE_UNKNOWN)` first. Handle UNKNOWN, for
+example by dropping a grab, before any `supports_hand_states()` early return.
+The mouse's left button held is a closed right hand, with no debounce. Tests
+call `set_test_hand_states_supported(on)` to force the answer.
 
 Swipes and the movement detector read one hand, the primary, which is internal
 to UTFKctInputManager. It starts as the right hand and moves to the left hand only
@@ -480,10 +503,160 @@ Dwell tolerates drift up to `cancel_tolerance` without cancelling, and drops
 progress gradually rather than snapping to zero when the cursor slips out, so a
 tremor does not undo a second of held effort.
 
+## data/minigames.gd
+
+The registry. Preload it by path; it has no `class_name`.
+
+```gdscript
+extends RefCounted
+const ALL: Array[Dictionary]                       # {"id", "scene", "icon", "accent"} in hub order
+static func available() -> Array[Dictionary]       # entries whose scene exists, plus title_key and tagline_key
+static func filter_available(entries: Array[Dictionary]) -> Array[Dictionary]
+static func find(id: StringName) -> Dictionary     # whether or not the scene exists; {} when unknown
+static func is_registered(id: StringName) -> bool
+static func scene_path(id: StringName) -> String   # "" when unknown
+```
+
+`title_key` is `ui.<id>.title` and `tagline_key` is `ui.<id>.tagline`. The
+registry holds no words, so a game that has not landed leaves no dangling key.
+
+## minigames/common/minigame_base.gd
+
+The minigame shell. A minigame's root script extends it by path with
+`extends "res://minigames/common/minigame_base.gd"` and is the root of
+`scenes/minigames/<id>.tscn`, a full-rect `Control`.
+
+```gdscript
+extends Control
+enum Phase { READY_CHECK, COUNTDOWN, PLAY }
+const READY_HOLD_SECONDS := 1.0
+const COUNTDOWN_SECONDS := 3.0
+const PAUSE_MAX_SPEED := 420.0              # px/s; a faster hand never charges the pause corner
+const TEAL, AMBER, ACCENT, TEXT_OUTLINE     # shared colours
+const SHARED_TEXT_KEYS: Dictionary          # short name -> ui.minigame.* key
+
+# Hooks. The first two are required.
+func _minigame_id() -> StringName           # the registry id
+func _text_keys() -> Dictionary             # at least title, tagline, instructions, gesture
+func _build_game() -> void                  # play-area nodes; runs before the HUD exists
+func _build_hud_items(row: HBoxContainer) -> void   # add _hud_panel(name) panels
+func _on_layout_changed() -> void
+func _on_hud_refresh() -> void              # from _update_hud()
+func _on_frame(delta: float) -> void        # every frame, whatever the state
+func _on_round_started() -> void
+func _on_round_process(delta: float) -> void    # PLAY only, unpaused, a player tracked
+func _on_round_paused(now_paused: bool) -> void
+func _on_game_over(score: int) -> void
+func _game_hold_prefix() -> String          # the game's own hold target prefix, or ""
+
+# Calls for the game.
+func _finish_round(score: int) -> void      # records the score, shows game over
+func _is_round_live() -> bool               # running, unpaused, PLAY, a player tracked
+func _claim_game_target(hand: StringName, target_id: StringName, prefix: String = "") -> void
+func _release_holds_with_prefix(prefix: String) -> void
+func _seat_count() -> int                   # active seats in together play, else 1
+func _reduced_motion() -> bool              # the profile's reduced_motion
+func _game_hand_ids() -> Array[StringName]  # seat pointers in together play, else left and right
+func _has_tracked_hand() -> bool
+func _has_active_player() -> bool
+func _cursor_point(hand: StringName) -> Vector2
+func _is_small() -> bool                    # width under 900 px
+func _hud_margin() -> float
+func _hud_panel(panel_name: String) -> PanelContainer
+func _update_hud() -> void
+func _outline_label(label: Label, outline: int) -> void
+func _draw_centered(value: String, baseline: Vector2, font_size: int, ink: Color,
+        max_width: float = -1.0, canvas: CanvasItem = null) -> void
+func _t(key: String) -> String              # words for a short name from _text_keys() or SHARED_TEXT_KEYS
+func _show_overlay(title: String, explanation: String, primary_text: String, action: Callable,
+        together: bool = false) -> void
+func _show_title() -> void                  # override for a custom panel
+func _show_pause() -> void
+func _show_game_over() -> void
+var _pointers: Dictionary                   # pointer id -> screen point, read each frame
+var _hand_speeds: Dictionary                # pointer id -> smoothed px/s
+var _running: bool
+var _paused: bool
+var _phase: Phase
+var _round_over: bool
+```
+
+Rules for a minigame:
+
+- Never override `_ready`, `_process` or `_exit_tree`. An `_input` override
+  calls `super(event)`.
+- Never redeclare a shell member or constant.
+- Every string goes through `_t()`. `ui.<id>.title` and `ui.<id>.tagline`
+  appear in `_text_keys()`. A `game_over_hint` holds exactly one `%d`.
+- The game stays fully playable when `supports_hand_states()` is false.
+
+`_finish_round` does nothing outside a round. Otherwise it calls
+`GameManager.finish_round(score, _minigame_id())`, then `_on_game_over`, then
+`_show_game_over`. `_claim_game_target` is one frame of one hand's claim. The
+hand keeps what it holds. It takes `target_id` only if it is pointing, the
+target is free, and it holds nothing or a target under `prefix`. Otherwise it
+lets go of a target under `prefix`. It never touches holds under another
+prefix, so shell buttons, game targets and module tiles never release each
+other. Call it once per hand per frame. The shell releases the game's prefix
+in `_exit_tree`.
+
+The overlay always has Settings, which calls `SceneManager.open_settings()`,
+and Games, which calls `SceneManager.open_hub()`. With `together` true it
+adds Play together, which calls `SceneManager.open_lobby()`. The default
+title panel passes true.
+
+## minigames/common/stage_viewport.gd
+
+Static builders for a minigame's 3D layer. Preload as `StageViewport`.
+
+```gdscript
+extends RefCounted
+static func add_viewport(parent: Control, node_name: String, viewport_size: Vector2i = Vector2i.ZERO,
+        transparent: bool = true) -> SubViewport
+static func add_camera(parent: Node, ortho_size: float, keep_aspect: Camera3D.KeepAspect = Camera3D.KEEP_WIDTH,
+        at: Vector3 = Vector3(0, 0, 20)) -> Camera3D
+static func add_environment(parent: Node, ambient: Color, ambient_energy: float,
+        background: Color = Color.TRANSPARENT) -> WorldEnvironment
+static func add_light(parent: Node, rotation: Vector3, energy: float,
+        color: Color = Color.WHITE) -> DirectionalLight3D    # rotation in degrees
+static func load_model(path: String) -> Node3D               # never null
+```
+
+`add_viewport` adds a full-rect, stretching `SubViewportContainer` named
+`node_name` that ignores the mouse. It holds a `SubViewport` with
+`own_world_3d` and `UPDATE_ALWAYS`, and returns the viewport; the container is
+its parent. `add_camera` makes an orthographic camera current. `load_model`
+returns an empty `Node3D` named `MissingModel` for a missing, unimported or
+non-3D scene and warns once per path. Use it instead of
+`load(path).instantiate()`.
+
+## minigames/sort_it, minigames/plant_city, minigames/traffic
+
+Each game is a shell script plus a scene-free rules class that its suite
+drives directly.
+
+| Game | Scene script | Rules class | Stage | Hold prefix | Suite |
+| --- | --- | --- | --- | --- | --- |
+| Sort it | `sort_it.gd` | `SortItRules` | built in `sort_it.gd` with `StageViewport` | `sort_it_target_` | `tests/test_sort_it.gd` |
+| Plant the city | `plant_city.gd` | `PlantCityRules` | `plant_city_stage.gd` (`Node3D`) | `plant_city_play_` | `tests/test_plant_city.gd` |
+| Traffic conductor | `traffic.gd` | `TrafficRules` | `traffic_stage.gd` (`Node3D`) | `traffic_signal_` | `tests/test_traffic.gd` |
+
+Every rules class defines `EASY`, `NORMAL` and `HARD` with the values of
+`GameSettings.DIFFICULTY_*` and a `TUNING` array in difficulty order
+(Sort it's is `DIFFICULTIES` in `sort_it_config.gd`), and
+none of them reads an autoload. `SortItRules` preloads the input manager
+script only for its `HAND_STATE_*` constants. The scene scripts read
+`SaveManager.get_settings().difficulty` when a round starts, connect
+`UTFKctInputManager.hand_state_changed`, and load their GLBs from
+`assets/models/<id>/` through `StageViewport.load_model`. Traffic instead
+loads the Kenney kit folders its stage names, keeps its tuning in
+`traffic_config.gd`, and reads Left, Right, Up, Down and Space.
+
 ## minigames/energy_slice
 
-Three scripts. The scene script owns spawning, hand sampling, drawing and the
-overlay. The rules and visuals scripts have no scene dependencies.
+The scene script owns spawning, hand sampling, drawing and the overlay. The
+rules, throws and visuals scripts have no scene dependencies. The fire script
+is a `Node2D` that the scene creates only while extra graphics are on.
 
 ```gdscript
 class_name EnergySliceRules extends RefCounted
@@ -510,22 +683,134 @@ life. A missed fossil costs a life and resets the combo only.
 
 ```gdscript
 # energy_slice_visuals.gd, preloaded as Visuals
-const MODELS: Dictionary                  # kind -> PackedScene (Kenney GLB)
-static func create_target(kind: StringName) -> Node3D
-static func create_fragment(kind: StringName, side: int) -> Node3D   # side -1 or +1
+const MODELS: Dictionary                  # kind -> PackedScene (Kenney GLB, style 0)
+const STYLIZED_DIR := "res://assets/models/stylized/"   # <kind>.glb, style 1
+const STYLE_KENNEY := 0
+const STYLE_STYLIZED := 1
+const FOSSIL_GLOW := Color("ff8a2a")      # outline and rim around oil, gas, coal
+const CLEAN_GLOW := Color("3f9dff")       # outline and rim around water, wind, solar
+const OUTLINE_WIDTH := 0.06               # fitted model units; longest side is 1
+const OUTLINE_STRENGTH := 0.9
+const EXTRA_OUTLINE_WIDTH := 0.085        # with extra graphics on
+const EXTRA_OUTLINE_STRENGTH := 1.2
+const RIM_STRENGTH := 0.5
+const ROTOR_TURNS_PER_SECOND := 1.5
+const CALM_ROTOR_TURNS_PER_SECOND := 0.25 # under reduced motion
+
+static func create_target(kind: StringName, style: int = 0) -> Node3D
+static func create_fragment(kind: StringName, side: int, style: int = 0) -> Node3D   # side -1 or +1
+static func rotor_of(actor: Node3D) -> Node3D                 # the wind model's Rotor, else null
+static func turn_rotor(rotor: Node3D, delta: float, calm: bool) -> void
+static func apply_extra(actor: Node3D, on: bool) -> void      # extra outline and rim light, or plain
+static func fire_material(fossil: bool, amount: float, flicker: bool, phase: float) -> ShaderMaterial
+static func ignite(fragment: Node3D, material: ShaderMaterial) -> void
+static func bounds_in(root: Node3D) -> AABB                   # model meshes only, in root's space
 ```
 
-`energy_slice.gd` extends `Control` and is the root script of
+`style` 1 loads `STYLIZED_DIR + kind + ".glb"` on demand. If that file is
+missing, the prop falls back to the Kenney model, so the game runs before set B
+is imported. Every prop is fitted so its longest side is 1 and centered on the
+bounds of its meshes, measured through every node transform, so it spins about
+its middle. Each mesh gets a child `Outline` hull drawn by
+`shaders/model_outline.gdshader`: a copy of the mesh pushed out along normals
+averaged across every vertex at the same position, so hard edges do not crack.
+Fits, tinted materials, hulls and outline materials are cached per kind and
+style, so a throw builds none of them. `apply_extra` and `fire_material` use
+`shaders/model_rim.gdshader` as a `material_overlay`. Its fire flicker stays at
+or below about 1.3 Hz, and `flicker` false holds it steady.
+
+```gdscript
+# energy_slice_throws.gd, preloaded as Throws. Static functions on plain values
+# and target dictionaries.
+const EASY := 0                           # same values as GameSettings.DIFFICULTY_*
+const NORMAL := 1
+const HARD := 2
+enum Throw { STRAIGHT, ANGLED, HIGH }
+enum Stage { RISE, HOVER, FALL }          # Easy only
+const GRAVITY_PER_HEIGHT := 0.91          # screen heights per s^2 at pace 1
+const EASY_HOVER_SECONDS := 1.5
+const EASY_FALL_GRAVITY_START := 3.0 / 9.8
+const EASY_GRAVITY_RAMP_SECONDS := 1.2
+const EASY_BOB_SHARE := 0.010             # of the screen height
+const EASY_BOB_HZ := 0.6
+const HARD_ANGLED_SHARE := 0.30
+const HARD_HIGH_SHARE := 0.25             # the remaining 0.45 are straight
+const HARD_EDGE_MIN := 0.03               # angled start, share of width in from the edge
+const HARD_EDGE_MAX := 0.08
+const HARD_CROSS_MIN := 0.5               # share of width an angled throw crosses
+const HARD_CROSS_MAX := 1.0
+const HARD_HIGH_OVER_MIN := 0.10          # high peak, share of height above the top
+const HARD_HIGH_OVER_MAX := 0.40
+
+static func gravity(screen_height: float, pace: float) -> float          # px/s^2
+static func launch(screen_height: float, board_bottom: float, radius: float,
+        orb_reach: float, stagger: float, pace: float) -> Dictionary      # {"y", "vy", "peak"}
+static func pick_throw(roll: float) -> int                               # Throw for a roll in 0..1
+static func edge_share(from_left: bool, roll: float) -> float            # angled start x, share of width
+static func flight_seconds(vy: float, g: float) -> float                 # back to start height
+static func angled_vx(screen_width: float, from_left: bool, cross: float, vy: float, g: float) -> float
+static func high_vy(start_y: float, screen_height: float, over: float, g: float) -> float
+static func new_state(difficulty: int, throw_type: int, screen_height: float) -> Dictionary
+static func fall_gravity_scale(fall_time: float) -> float                # Easy, 3/9.8 up to 1.0
+static func advance(target: Dictionary, delta: float, g: float, calm: bool) -> void
+```
+
+`advance` moves a target dictionary's `position` and `velocity` by `delta`.
+Normal and Hard apply `g` every step. Easy stops at the peak, hovers for
+`EASY_HOVER_SECONDS` with a bob that `calm` stills, then falls under
+`g * fall_gravity_scale(fall_time)`. The scene merges `new_state()` into each
+target and chooses the throw type, start x and velocity.
+
+```gdscript
+# energy_slice_fire.gd, preloaded as ComboFire. Extends Node2D.
+const HEAT_START_COMBO := 2               # first combo with heat
+const HEAT_FULL_COMBO := 8                # heat 1.0 from here
+const CAPACITY := 160                     # particle ring size
+const FLAMES_PER_SECOND := 80.0           # per hand at heat 1.0
+const SMOULDER_EMBERS_PER_SECOND := 26.0  # per burning piece at strength 1.0
+const GLOW_HEIGHT := 0.34                 # share of the screen height
+var glow: ColorRect                       # bottom-edge glow; the host parents it
+
+static func heat_for(combo: int, since_cut: float) -> float   # 0 past COMBO_WINDOW
+func set_calm(calm: bool) -> void         # true clears particles and freezes the glow
+func random_phase() -> float              # own RNG, so the throw sequence never shifts
+func get_heat() -> float
+func live_particles() -> int
+func clear() -> void
+func dispose() -> void                    # frees glow with this node
+func tick(delta: float, heat: float, heads: Dictionary, flame_size: float) -> void
+func burst(point: Vector2, count: int) -> void
+func smoulder(point: Vector2, strength: float, delta: float) -> void
+```
+
+`heat_for` is `(combo - 1) / 7` from combo 2, clamped to 1.0, so combo 2 gives
+about 0.14 and combo 8 gives 1.0. `tick` takes `heads` as hand id to trail
+head point. While calm, `tick` spawns no flames and `burst` and `smoulder` do
+nothing. Particles live in packed arrays of `CAPACITY`, and a new one
+overwrites the oldest when the ring is full.
+
+`energy_slice.gd` extends the minigame shell and is the root script of
 `scenes/minigames/energy_slice.tscn`. It exposes no API to other scripts. It
 calls out to:
 
-- `UTFKctInputManager.get_hand_ids()`, `is_hand_tracked()` and `get_hand_cursor()`
-  every frame, and `is_player_tracked()` to freeze play when tracking drops.
-- `GameManager.start_round()` when a round starts and
-  `GameManager.finish_round(score)` at game over.
-- `SceneManager.open_settings()` from the overlay's Settings button.
+- `UTFKctInputManager.is_hand_tracked()` and the shell's `_cursor_point()`
+  every frame for each of `_game_hand_ids()`, and
+  `UTFKctInputManager.get_shadow_frame()` for the body shadows.
+- The shell's `_finish_round(score)` at zero lives, which reports to
+  `GameManager.finish_round(score, &"energy_slice")`.
+- `StageViewport` for its 3D layer.
+- `SaveManager.get_settings()` and `settings_changed` for the trail,
+  background, difficulty, model style and extra graphics.
+  `difficulty` is read when a round starts, `model_style` applies to the next
+  throw, and `extra_graphics` switches every prop on screen at once.
 - `AudioManager.play_sfx` with `confirm`, `lights_off` and `minigame_success`.
-- `LocalizationManager.text` with keys under `ui.energy_slice.*`.
+- `LocalizationManager.text`, through `_t()`, with keys under
+  `ui.energy_slice.*` and the shared `ui.minigame.*`.
+
+The shell claims the overlay buttons and the pause corner for one pointer
+through `UTFKctInputManager.set_hand_owner()` and presses them on
+`hand_dwell_completed`. The module runs the holds, so the menus follow the
+same dwell timing, drift and seat rules as every `UTFKctDwellTile`.
 
 Targets are hit in screen space. The hand path between two frames is a 2D
 segment, and a target is a pixel circle around its projected position. A
@@ -534,19 +819,17 @@ depth in the 3D scene.
 
 ## autoload/game_manager.gd  (`GameManager`)
 
-Round bookkeeping for the current process. Nothing is saved to disk.
+Round scores per minigame for the current process, shown in the debug
+overlay's SESSION section as one row per game. Nothing is saved to disk, and
+a round left through Settings, Games or Play together is not counted.
 
 ```gdscript
-signal round_started()
-signal round_finished(score: int)
-
-func start_round() -> void
-func finish_round(score: int) -> void    # negative scores clamp to 0
-func is_running() -> bool
-func get_rounds_played() -> int
-func get_last_score() -> int
-func get_best_score() -> int
+func finish_round(score: int, minigame_id: StringName) -> void   # negative scores clamp to 0
+func get_scores(minigame_id: StringName) -> Dictionary           # {"rounds", "last", "best"}, all 0 before the first round
 ```
+
+The minigame id has no default. A minigame never calls `finish_round`
+directly; the shell's `_finish_round(score)` passes the id.
 
 GameManager holds no Kinect code, no tween, no UI node, and no game mechanic.
 
@@ -555,8 +838,6 @@ GameManager holds no Kinect code, no tween, no UI node, and no game mechanic.
 ```gdscript
 func play_instruction(id: StringName) -> void    # queues, never overlaps narration
 func play_sfx(id: StringName) -> void
-func play_music(id: StringName) -> void
-func stop_music() -> void
 func stop_instruction() -> void
 func set_narration_enabled(v: bool) -> void
 func is_narration_enabled() -> bool
@@ -582,7 +863,6 @@ const KEYS: Dictionary                              # game ids and overrides; em
 static func key_for(id: StringName) -> String       # KEYS, then UTFKctHost.narration_key; "" when unknown
 static func all_keys() -> Dictionary                # the module's ids with KEYS on top
 static func line_for(id: StringName) -> Dictionary  # {"text", "locale"}, {} when unwritten
-static func text_for(id: StringName) -> String      # "" when the id has no words
 ```
 
 `line_for` is what the narration queue consumes. `locale` is the code whose
@@ -608,13 +888,17 @@ func has(key: String) -> bool
 func set_locale(code: String) -> void             # persists via SaveManager
 func get_locale() -> String
 func get_available_locales() -> PackedStringArray
-static func flatten(data: Dictionary, prefix: String = "") -> Dictionary
 ```
+
+Loading, flattening and the active-then-English fallback are the module's
+`UTFKctHost.load_tables()` and `UTFKctHost.find_text()`, so game and module
+words follow one rule.
 
 Key naming. Keys are named after what the words are, never after the language,
 and flattened from nested JSON to dot keys at load. Two domains exist:
 
-- `ui.*` for labels, hints and settings (`ui.energy_slice.*`,
+- `ui.*` for labels, hints and settings (`ui.<minigame id>.*`, the shell's
+  shared `ui.minigame.*`, `ui.hub.*`,
   `ui.accessibility.tiles.<tile_id>`, `ui.count` for any "%d of %d").
 - `calibration.<edge>.prompt | hint` plus the calibration screen's own labels
   (`calibration.skip`, `calibration.got_it` and so on).
@@ -673,30 +957,38 @@ overlap.
 ## autoload/scene_manager.gd  (`SceneManager`)
 
 ```gdscript
-signal transition_started(to: StringName)
-signal transition_finished(to: StringName)
 signal scene_unavailable(id: StringName, path: String)
 
 const CALIBRATION_SCENE := "res://addons/utfpr_kinect/ui/calibration.tscn"
 const SETTINGS_SCENE := "res://scenes/settings.tscn"
-const ENERGY_SLICE_SCENE := "res://scenes/minigames/energy_slice.tscn"
 const LOBBY_SCENE := "res://addons/utfpr_kinect/ui/lobby.tscn"
+const HUB_SCENE := "res://scenes/hub.tscn"
+const HUB_ID := &"hub"
 
 func register_scene(id: StringName, path: String) -> void
 func open_calibration() -> void
 func open_settings() -> void
-func open_energy_slice() -> void
+func open_hub() -> void
+func open_minigame(id: StringName) -> void       # a data/minigames.gd id; an unknown id reports like a missing scene
 func open_lobby() -> void                         # id &"lobby"
 func get_current_scene_id() -> StringName
+func get_return_target() -> StringName           # HUB_ID or a registry id; HUB_ID at start
+func set_return_target(id: StringName) -> void   # ignores anything but HUB_ID or a registry id
+func open_return_target() -> void
 func connect_screen(node: Node) -> void           # wires module screen signals; idempotent
 ```
+
+`open_energy_slice()` is gone. Use `open_minigame(&"energy_slice")`.
+`register_scene` overrides the path for any id, including the hub and a
+minigame id. Every successful scene change to the hub or a registry id also
+sets the return target.
 
 A missing scene file shows a developer notice with the path and emits
 `scene_unavailable`, never a crash.
 
 Module screens never change scenes. After each scene change SceneManager calls
 `connect_screen` on the new scene. It connects `UTFKctCalibrationUI.finished`
-and `UTFKctPlayLobby.closed` to `open_energy_slice()`.
+to `open_hub()` and `UTFKctPlayLobby.closed` to `open_return_target()`.
 
 ## autoload/save_manager.gd  (`SaveManager`)
 
@@ -714,23 +1006,50 @@ func get_saved_locale() -> String                 # "" when none was saved
 func save_locale(code: String) -> void
 ```
 
-Until `settings.cfg` exists, the four values are read from the `[profile]`
+Every value lives in the `[game]` section of `settings.cfg`, and the save time
+in `[meta]` as `saved_at`.
+
+| Key | Type | Default | `GameSettings` field |
+| --- | --- | --- | --- |
+| `trail_style` | int | 0 | `trail_style` |
+| `background_style` | int | 0 | `background_style` |
+| `voice_instructions` | bool | true | `voice_instructions` |
+| `difficulty` | int | 1 (Normal) | `difficulty` |
+| `model_style` | int | 0 (Kenney) | `model_style` |
+| `extra_graphics` | bool | false | `extra_graphics` |
+| `traffic_one_signal` | bool | `ONE_SIGNAL_DEFAULT` in `traffic_config.gd` (false) | `traffic_one_signal` |
+| `dyslexic_font` | bool | false | `dyslexic_font` |
+| `locale` | String | none | `locale`, written only once chosen |
+
+Each read is type checked. A wrong type or an index outside its table gives
+the default for that key alone.
+
+Until `settings.cfg` exists, the values are read from the `[profile]`
 section of the module's profile file, found the way the module finds it
 (`UTFKctProfileStore.source_path(UTFKctSettings.profile_path())`), so an
 existing save keeps every value.
 The first save writes `settings.cfg` and leaves `profile.cfg` alone. On
 startup and on every save SaveManager passes `voice_instructions` to
-`AudioManager.set_narration_enabled`.
+`AudioManager.set_narration_enabled` and `dyslexic_font` to `GameFonts.apply`.
 
 ## data/game_settings.gd  (`GameSettings`)
 
 ```gdscript
 class_name GameSettings extends RefCounted
-const TRAIL_STYLE_COUNT: int = 4
-const BACKGROUND_COUNT: int = 3
+const TRAILS: Array[Dictionary]       # per trail_style: {"key", "core", "edge", "glow"}
+const BACKGROUNDS: Array[Dictionary]  # per background_style: {"key", "texture", "tint"}
+const DIFFICULTY_EASY := 0
+const DIFFICULTY_NORMAL := 1
+const DIFFICULTY_HARD := 2
+const DIFFICULTIES: Array[Dictionary]  # per difficulty: {"key"}
+const MODEL_STYLES: Array[Dictionary]  # per model_style: {"key"}; 0 Kenney (A), 1 stylized (B)
 var trail_style: int = 0          # hand trail colour: 0 blue, 1 orange, 2 green, 3 purple
 var background_style: int = 0     # playfield tile: 0 dark, 1 mid, 2 light green
+var difficulty: int = DIFFICULTY_NORMAL
+var model_style: int = 0
+var extra_graphics: bool = false  # rim light, stronger outline and combo fire
 var voice_instructions: bool = true
+var dyslexic_font: bool = false   # every font swapped for OpenDyslexic Bold
 var locale: String = ""           # "" before the player chose one
 ```
 
@@ -740,8 +1059,22 @@ var locale: String = ""           # "" before the player chose one
 # ui/boot.gd, root of scenes/main.tscn
 # Installs the debug overlay and connects its recalibrate_requested to
 # SceneManager.open_calibration, applies the saved profile, then on the next
-# frame opens Energy Slice when UTFKctAccessibilityManager.has_saved_profile()
+# frame opens the hub when UTFKctAccessibilityManager.has_saved_profile()
 # is true, calibration otherwise.
+```
+
+```gdscript
+# ui/hub.gd, root of scenes/hub.tscn. Extends Control, no class_name.
+const GAME_PREFIX := "hub_game_"                 # tile target ids: GAME_PREFIX + minigame id
+const TOGETHER_ID := &"hub_together"
+const SETTINGS_ID := &"hub_settings"
+const REFERENCE := Vector2(1920.0, 1080.0)       # layout size before scaling down
+const TOP_KEEP_OUT := 0.15                       # no tile in the top 15 percent
+func get_tiles() -> Dictionary                   # target id -> UTFKctDwellTile, games first in hub order
+# One UTFKctDwellTile per entry in Minigames.available(), showing its icon,
+# title and tagline, then Play together
+# and Settings. A dwell or a left click opens SceneManager.open_minigame(id),
+# open_lobby() or open_settings().
 ```
 
 ```gdscript
@@ -769,10 +1102,12 @@ func get_visible_target_ids() -> Array[StringName]
 ```
 
 `add_tile` entries take `id`, `role` (`&"setting"`, `&"toggle"` or
-`&"action"`), `icon`, and optional `title_key`, `note_key`, `explain_key`.
+`&"action"`), `icon`, and optional `title_key`, `title_font`,
+`title_font_size`, `note_key`, `explain_key`.
 A toggle takes `value` and `toggle` Callables. A setting takes `state`,
 `choices` (each choice may carry a `visual` Control) and `choose`. An action
-takes `activate` or `opens_page`. The panel saves the profile and re-renders
+takes `activate` or `opens_page`; an `opens_page` tile is drawn as a nav tile
+with a "Next page" caption. The panel saves the profile and re-renders
 after every host callback. `addons/utfpr_kinect/docs/KINECT_INTEGRATION.md`
 has the full table.
 
@@ -780,16 +1115,33 @@ has the full table.
 class_name SettingsHost extends Control   # root of scenes/settings.tscn
 # Hosts UTFKctAccessibilityUI, calls GameSettingsPages.install(panel), connects
 # calibration_requested to SceneManager.open_calibration and closed to
-# SceneManager.open_energy_slice.
+# SceneManager.open_return_target, so Settings returns to the hub or the
+# minigame it was opened from.
 ```
 
 ```gdscript
 class_name GameSettingsPages extends RefCounted   # ui/game_settings_pages.gd
 static func install(panel: UTFKctAccessibilityUI) -> void
 static func short_code(code: String) -> String     # "pt-br" -> "PT"
-# Adds acc_lang and acc_narration to PAGE_ACTIONS, an acc_look tile that opens
-# a look page with acc_trail and acc_background, and resets those settings on
-# defaults_restored. Reads and writes GameSettings through SaveManager.
+# Adds acc_lang, acc_difficulty and acc_narration to the front of PAGE_ACTIONS,
+# an acc_look tile that opens a look page with acc_trail, acc_background,
+# acc_models, acc_extra_graphics and acc_dyslexic_font, and resets those
+# settings, but not the language or the font, on defaults_restored. The acc_models picker shows oil, wind and
+# solar from each set in a SubViewport. Reads and writes GameSettings through
+# SaveManager.
+```
+
+```gdscript
+class_name GameFonts extends RefCounted   # ui/game_fonts.gd
+const DYSLEXIC: Font                      # assets/ui/theme/fonts/OpenDyslexic-Bold.otf
+const SIZE_SCALE := 0.8                   # theme font sizes while the swap is on
+static func apply(enabled: bool) -> void  # no-op when already in that state
+static func is_active() -> bool
+static func dyslexic_font() -> Font
+# Swaps every font in the project theme, the module theme and the engine
+# default theme, plus ThemeDB.fallback_font, in memory only, and scales the
+# theme font sizes by SIZE_SCALE. Off restores what was there. Controls on
+# screen get NOTIFICATION_THEME_CHANGED.
 ```
 
 ```gdscript
@@ -862,22 +1214,47 @@ action lookup, so a missing action costs that shortcut and nothing else.
 Kenney GLBs live under `assets/models/<pack>/` with the pack's
 `Textures/colormap.png` kept at that relative path, because the GLBs reference
 the atlas externally and import untextured without it. `assets/kenney/` holds
-the raw packs and carries a `.gdignore` so Godot never walks them. Kenney
+the pack licences and the source UI sounds, and carries a `.gdignore` so Godot
+never walks it. Kenney
 models in one pack share a single colormap material, so tint a duplicate or a
 `material_override`, never the shared material.
 
+Model set B lives in `assets/models/stylized/<kind>.glb` and comes from
+`tools/build_models.py`. `python tools/build_models.py --check` verifies that
+each model's largest side is 1.0, its bounding-box center sits at the origin,
+it stays within 2,500 triangles, and the wind model's `Rotor` node has its
+origin at the hub. The game still fits and centers every prop itself, so a
+Kenney model with an off-center origin spins about its middle too.
+
+The other minigames' props live in `assets/models/<id>/` and each set comes
+from its own script, which imports the helpers in `tools/build_models.py`:
+
+| Folder | Script |
+| --- | --- |
+| `assets/models/sort_it/` | `tools/build_sort_it_models.py` |
+
+Each script takes `--check`, which verifies the same fit as set B with a
+budget of 1,500 triangles per model. Scenes load these files through
+`StageViewport.load_model`, so a missing file costs that prop and nothing
+else.
+
 ## Hard rules
 
-- Timers exist in Energy Slice itself (spawn pacing), but no menu, setting or
-  calibration step has a deadline.
+- Timers exist inside rounds only: Energy Slice's spawn pacing, Sort it's belt, full-belt
+  countdown and Normal time limit, Plant the city's time limit on Normal and Hard, and Traffic
+  conductor's jam, patience and growth clocks. No hub tile, menu, setting or calibration step
+  has a deadline, and a lost track stops every round clock.
 - A lost track freezes play. It never costs a life.
 - Settings tiles are at least 280 px on a side, and a tile keeps focus for
   24 px past its edge so a tremor does not drop a dwell.
 - Text always accompanies an icon. An icon never carries meaning alone.
   Fossil and renewable targets differ in shape as well as colour.
 - Either hand works, and both work at once. Nothing requires two hands, a
-  closed hand, or a raised arm. There is no hand setting. The one exception is
+  closed hand, or a raised arm. A closed hand is always a shortcut for a
+  dwell. There is no hand setting. The one exception is
   taking a seat in Play together, which defaults to a raised hand;
   `stand_still` join mode offers a route without one.
-- Play again is always one button away. The end panel says "Run over" and
-  shows the score, not a failure message.
+- Play again is always one button away. The end panel shows the score, never
+  a failure message. Energy Slice says "Run over", Sort it "Well done!" or the plain reason the round ended,
+  Plant the city "The whole city is balanced!", "Some districts still need help" or "Time is up", and Traffic conductor
+  "Shift over" with the plain reason the shift ended.

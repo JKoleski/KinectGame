@@ -1,252 +1,305 @@
 # Energy Slice
 
-A Kinect game in the style of Fruit Ninja. Oil, gas and coal fly up from the
-bottom of the screen as 3D props, and you sweep your hands through them to cut
-them. Water, wind and solar fly up too, and you leave those alone.
+**English** | [Português (Brasil)](README.pt-BR.md)
 
-Built for players with intellectual disabilities, limited range of movement,
-seated play, and one-arm play. One hand is enough to play. Two hands work at
-once if you have them: each hand has its own cursor on every screen, and
-either one can hold an option.
+[![Godot 4.7](https://img.shields.io/badge/Godot-4.7-478CBF?logo=godotengine&logoColor=white)](https://godotengine.org)
+[![Language: GDScript](https://img.shields.io/badge/language-GDScript-355570)](https://docs.godotengine.org/en/stable/tutorials/scripting/gdscript/index.html)
+[![Renderer: GL Compatibility](https://img.shields.io/badge/renderer-GL%20Compatibility-5A6B7B)](project.godot)
+[![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6)](export_presets.cfg)
+[![Input: Kinect v1, Kinect v2, mouse](https://img.shields.io/badge/input-Kinect%20v1%20%7C%20Kinect%20v2%20%7C%20mouse-2E7D32)](#requirements)
+[![License: MIT](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
+[![Docs: en-US, pt-BR](https://img.shields.io/badge/docs-en--US%20%7C%20pt--BR-8A4FFF)](README.pt-BR.md)
+[![Game text: en, de, pt-BR](https://img.shields.io/badge/game%20text-en%20%7C%20de%20%7C%20pt--BR-8A4FFF)](locales)
+[![Last commit](https://img.shields.io/github/last-commit/lucthesloth/KinectGame)](https://github.com/lucthesloth/KinectGame/commits/main)
+
+Four Kinect minigames about a cleaner city, picked from one hub:
+
+- **Energy Slice.** Sweep your hands through flying oil, gas and coal, and
+  leave water, wind and solar alone.
+- **Sort it.** Move each piece of waste from the belt into the bin of the
+  right colour.
+- **Plant the city.** Share out a limited stock of trees and solar panels so
+  that every district of a generated city reaches its goals.
+- **Traffic conductor.** Switch the lights of a growing city and keep the
+  traffic jam small for as long as you can.
+
+Every minigame plays on Kinect v1, Kinect v2 and the mouse. Kinect v2 and the
+mouse also report open and closed hands. Sort it, Plant the city and Traffic
+conductor use a closed hand as a shortcut, and each one has a full path
+without it.
+
+The game is built for players with intellectual disabilities, a limited range
+of movement, seated play, or one working arm. One hand is enough. If you have
+two, each hand gets its own cursor on every screen and either one can press a
+button. Calibration maps whatever range you can move onto the whole screen, so
+a player who reaches ten centimeters gets the same play area as one who
+reaches eighty.
 
 The Godot project and the exported executable are still named "City Power".
 The save folder under `user://` follows that name, so renaming the project
 would reset saved settings.
 
-## Rules
+## How to play
 
-- Cutting oil, gas or coal scores points. Cuts less than 1.4 seconds apart
-  build a combo, and the points per cut rise from 10 to 50.
-- Cutting water, wind or solar costs a life. So does letting a fossil target
-  fall off the screen.
+The hub shows one large tile per minigame, plus Play together and Settings.
+Hold a hand still on a tile, or click it, to open it. Every minigame starts
+on a title panel with its instructions and a Start button. Its title, pause
+and end panels all have a Games button that goes back to the hub.
+
+The Difficulty setting applies to every minigame. The
+[KinectGame wiki](https://github.com/lucthesloth/KinectGame/wiki) has a page
+per game with its rules and difficulty levels.
+
+### Energy Slice
+
+- Cut OIL, GAS and COAL to score. Cuts less than 1.4 seconds apart build a
+  combo, and the points per cut rise from 10 to 50.
+- Cutting WATER, WIND or SOLAR costs a life. So does letting a fossil target
+  fall off the bottom or leave through a side edge.
 - You start with three lives. Below three, twelve fossil cuts without cutting
   a renewable give one back.
 - Targets arrive faster over the first 95 seconds. After 11 seconds fossil
-  targets start arriving in pairs, and after 38 seconds sometimes in threes, so
-  one long sweep can cut several.
-- An arc at the bottom of the screen shows where the next target will come
-  from, amber for fossil and teal for renewable.
-- If the sensor loses you, the game freezes until it sees you again, so a lost
+  targets can come in pairs, and after 38 seconds in threes, so one long sweep
+  can cut several.
+- The Difficulty setting changes how targets fly. On Easy, each target hovers
+  for 1.5 seconds at the top, then falls slowly at first. Normal throws them
+  up and lets them fall back. Hard mixes in angled throws that cross from a
+  side edge and high throws that go off the top and fall back.
+- An arc at the bottom of the screen shows where the next target comes from:
+  amber for fossil, teal for renewable. Every target also carries a written
+  label, so you never need to tell colors apart.
+- If the sensor loses you, the game freezes until it sees you again. A lost
   track never costs a life.
+- At zero lives the round ends with "Run over", your score and a Play again
+  button.
 
 ## Requirements
 
-- Godot 4.7.2 or newer
-- Optional: Kinect for Xbox 360 (v1) with the Kinect for Windows Runtime 1.8,
-  or Kinect for Xbox One (v2) with Runtime 2.0. The addon ships prebuilt
-  bridges in `addons/utfpr_kinect/bridge/prebuilt/`, so the SDKs are only
-  needed to rebuild a bridge
-- The game runs fully on mouse and keyboard with no sensor attached
+- Godot 4.7.2 or newer. The project is GDScript only, so the standard build
+  works.
+- Optional: a Kinect for Xbox 360 (v1) with the Kinect for Windows Runtime 1.8,
+  or a Kinect for Xbox One (v2) with the Runtime 2.0, on Windows with .NET
+  Framework 4.8. The bridges come prebuilt, so you need an SDK only to rebuild
+  one.
+- Without a sensor the mouse adapter drives everything, on any system Godot
+  runs on.
+- Kinect v1 supports every minigame. It cannot tell an open hand from a
+  closed one, so the closed-hand shortcuts need a Kinect v2 or the mouse.
 
-The Kinect module, `addons/utfpr_kinect/`, is a git submodule with its own
-repository. Clone with submodules, or fetch them after a plain clone:
+## Getting started
+
+### Clone with the submodule
+
+The Kinect code lives in `addons/utfpr_kinect/`, a git submodule from
+[lucthesloth/utfpr_kinect](https://github.com/lucthesloth/utfpr_kinect).
+Clone with submodules:
 
 ```bash
-git clone --recurse-submodules <url-of-this-repository>
+git clone --recurse-submodules https://github.com/lucthesloth/KinectGame.git
+```
+
+If you already cloned without them, fetch the submodule:
+
+```bash
 git submodule update --init
 ```
 
 Without the submodule the folder is empty and the project cannot load its
-autoloads. `addons/utfpr_kinect/README.md` explains the submodule url and how
-to work on the module.
+autoloads.
 
-## Running it
+### Open and run
+
+Open the folder in the Godot editor and press Play, or run it from a terminal:
 
 ```bash
 godot --path .
 ```
 
-The first run opens calibration. Every later run opens Energy Slice directly.
-Press Space or Enter to skip calibration and use standard settings. Skipping
-saves a default profile, so a mouse player sees calibration once.
+The first run opens calibration, then the hub. Every later run opens the hub
+directly.
 
-With no Kinect connected, the mouse/keyboard adapter takes over. Hold the left
-mouse button and drag across a target to cut it. Buttons on the start, pause
-and game-over panels can be clicked, or selected by holding the hand cursor
-over them for the hold time set in Settings. A button that is under the hand
-when a panel opens waits for the hand to leave it first. `Esc` pauses, and so
-does holding a still hand on the Pause button in the top-right corner (a hand
-moving fast across it does not count). `F1` opens the input debug overlay and
-`F2` reruns calibration.
+### Play with a Kinect
 
-Each round, and each return from pause, starts with a short check: the game
-waits until it has seen your hand (or the mouse) for a second, then counts
-down from 3 before targets move.
+Plug in the sensor and start the game. The game launches the bridge itself,
+trying the v2 bridge first and then the v1 bridge. In calibration, if one hand
+never shows up, the other fills in after a few seconds.
 
-The start and game-over panels have a Settings button. The first settings
-page covers hold time, movement distance, seated or standing, and hand
-steadying, plus a tile that reruns calibration. The second page covers
-language, spoken instructions, calmer screen, timers and reset, plus a Game
-look tile. That opens a third page with the hand trail colour and the
-background. A setting with more than two values opens a picker with every
-choice on screen; a two-value setting flips with one hold. "Voltar ao jogo"
-returns to Energy Slice.
+### Play with the mouse
 
-There is no setting for which hand plays. Both hands always have their own
-cursor.
+With no Kinect connected, the mouse and keyboard adapter takes over. Press
+Space or Enter to skip calibration and use standard settings. Skipping saves a
+default profile, so you see calibration only once. Add `-- --no-bridge` to
+the command to skip the bridge launch.
 
-The start panel also has a Play together button. It opens a lobby that asks
-each player in turn to raise a hand: Player 1 first, then Player 2, up to six
-with Kinect v2. Each seated player keeps a coloured hand cursor and player
-label during menus and play, and any participant can hold Start. You play
-together on one board with a shared score and lives. Both-hands mode lets each
-player slice with both hands. Kinect body shadows show the active participants,
-and the round keeps going if one player loses tracking while another remains.
-The participant with the lowest player number controls pause during play.
+### Test without a sensor
 
-To test with a simulated sensor, start the simulator bridge first:
+SimBridge sends a synthetic skeleton over the real protocol:
 
 ```bash
-dotnet run --project addons/utfpr_kinect/bridge/SimBridge -- --dev kinect_v1 --reach 0.10
+godot --path . -- --bridge-variant=sim
 ```
 
-The game detects it over the wire and switches adapters on its own. A `--reach`
-of 0.10 simulates a player who can move their hand about ten centimetres, which
-is the case calibration exists for. With real hardware, run the bridge for your
-sensor generation instead. See `addons/utfpr_kinect/bridge/README.md`.
+[Getting Started](https://github.com/lucthesloth/KinectGame/wiki/Getting-Started)
+in the wiki shows how to run it by hand with a chosen reach or motion.
 
-## How it is put together
+## Controls
 
-Hardware-specific code stops at the input adapter. Each Kinect generation gets
-its own bridge process that links only its own SDK and streams normalized
-joints over loopback UDP. The game never links either SDK.
+| Input | What it does |
+| --- | --- |
+| Sweep a hand through a target | Cuts it. A hand held still never cuts. |
+| Hold the left mouse button and drag | Cuts with the mouse. |
+| Hold a hand still on a button or a hub tile | Presses it after your selection time. A click works too. |
+| Close your hand, or hold the left mouse button | Sort it: grabs an item, and opening the hand over a bin drops it. Plant the city: places a tree or a solar panel on the tile under the hand. Traffic conductor: picks the traffic light under the hand. Kinect v2 and mouse only. |
+| Hold a hand on a traffic light | Traffic conductor: gives green to that light's road. |
+| Arrow keys, `Space` | Traffic conductor, at the crossroad nearest the hand or mouse: Left or Right for the left-right road, Up or Down for the up-down road, Space to switch. |
+| `Esc`, or a still hand on the Pause corner | Pauses and resumes. A hand moving faster than 420 px/s does not count. |
+| `Space` or `Enter` in calibration | Skips calibration and uses standard settings. |
+| `F1` | Opens the input debug overlay. |
+| `F2` | Reruns calibration. |
 
-Everything above that layer sees the same eleven joints and the same 0..1
-normalized hand position, whichever sensor is attached or none at all.
+Each round, and each return from pause, waits one second for your hand or the
+mouse, then counts down from 3.
 
-```
-bridge process -> input adapter -> UTFKctInputManager -> UTFKctAccessibilityManager
-    -> Energy Slice (minigames/energy_slice/) -> GameManager
-```
+## Accessibility settings
 
-- `docs/ARCHITECTURE.md` covers layers, the folder map and the scene flow.
-- `docs/CONTRACTS.md` lists every public class, signal and method.
-- `addons/utfpr_kinect/docs/PROTOCOL.md` is the Kinect bridge wire format.
-- `addons/utfpr_kinect/docs/KINECT_INTEGRATION.md` shows how to build a new Kinect-driven scene,
-  with a worked example in `addons/utfpr_kinect/examples/four_corners/`.
-- `addons/utfpr_kinect/docs/MULTIPLAYER.md` covers the player roster, the Play together lobby,
-  per-player pointers and what is still missing for several players.
-- `docs/ASSETS.md` says where each asset came from and its licence.
+The hub and every minigame's start, pause and end panels have a Settings
+button. You choose an option by
+holding your hand still on it. A setting with more than two values opens a
+picker with every choice on screen. A two-value setting flips with one hold.
 
-## Using this project as a template
+| Page | Tiles |
+| --- | --- |
+| Movement and selection | Selection time, Movement distance, Position (sitting or standing), Steady my hand, Calibrate movement, and Pointers in a group while Play together is on |
+| Difficulty, sound and language | Language, Difficulty (Easy, Normal, Hard), Voice instructions, Calmer screen, Restore defaults, Game look |
+| Game look | Hand trail color, Background, Item style (Classic (A), Stylized (B)), Extra graphics |
 
-This game is the reference integration of `addons/utfpr_kinect`. Everything the
-module needs from a host is in these files, in the order a new game would add
-them:
+Hand trail color, Background, Item style and Extra graphics change Energy
+Slice. Item style picks the 3D models: the Kenney set or a stylized set made
+for this game, and the picker shows a 3D sample of each. Extra graphics is
+off by default. Turn it on for a rim light, a stronger outline and combo fire that
+starts at a combo of 2 and burns hottest at 8. With Calmer screen on, the fire
+is a still glow with no flames or embers.
 
-1. `project.godot`. The plugin is enabled, the two `UTFKct*` autoloads come
-   before the game's own, and the `[utfpr_kinect]` section pins the profile
-   and bridge config paths and the UI theme.
-2. `ui/boot.gd`. The first scene installs the F1 debug overlay, connects its
-   F2 signal to calibration, loads the saved profile, and opens calibration or
-   the game depending on `has_saved_profile()`.
-3. `autoload/scene_manager.gd`. Module screens never change scenes. Calibration
-   emits `finished` and the lobby emits `closed`; `connect_screen()` routes both
-   back to Energy Slice.
-4. `autoload/localization_manager.gd` and `autoload/audio_manager.gd`. They
-   install the `UTFKctHost` hooks, so module screens speak with the game's
-   words, voice and sound effects.
-5. `ui/settings_host.gd` and `ui/game_settings_pages.gd`. The module's settings
-   panel is hosted in a game scene, which adds its own tiles and pages to it.
-6. `minigames/energy_slice/energy_slice.gd`. Gameplay reads
-   `get_pointer_ids()`, `get_hand_cursor()` and `is_hand_tracked()` for every
-   hand, the roster for who may pause, and `get_shadow_frame()` for the body
-   shadows. It never names a sensor.
-7. `tests/test_module_boundary.gd`. Fails when a module source names a game
-   autoload or a path outside the addon, so the module stays reusable.
+Leaving Settings returns to the hub or to the minigame you opened it from.
+There is no setting for which
+hand plays, because both hands always have their own cursor. Calibration
+prompts are spoken by the system's text-to-speech voice unless a recording
+exists in `assets/audio/narration/`.
 
-`addons/utfpr_kinect/examples/four_corners/` is the smaller example: one
-scene, no autoloads of its own.
+## Play together
 
-## Tests
+The hub and each minigame's start panel have a Play together button. It opens
+a lobby that asks each
+player in turn to raise a hand: Player 1 first, then Player 2, up to 6 players
+with Kinect v2, 2 with Kinect v1 and 1 with the mouse.
 
-Each suite is a headless `SceneTree` script and exits 0 on success.
-`tests/run_tests.sh` and `tests/run_tests.ps1` import the project once and run
-every suite below with `user://` redirected, so saved profiles stay untouched:
+- Every seated player keeps a colored cursor with a "P1" style badge. Any of
+  them can hold Start.
+- In Energy Slice everyone plays on one board with a shared score and shared
+  lives. Sort it brings items faster for each extra player, and Traffic
+  conductor starts with one crossroad per player, and anyone can switch any light.
+- The Both hands pointer mode lets each player use both hands.
+- Kinect body shadows show who is playing. The round keeps going if one player
+  loses tracking while another is still seen.
+- The player with the lowest number controls pause during play.
+
+Lobby, roster and bridge details are in the
+[utfpr_kinect wiki](https://github.com/lucthesloth/utfpr_kinect/wiki).
+
+## Running the tests
+
+Each suite is a headless `SceneTree` script that exits 0 on success. The
+runners import the project once, run the game's 14 suites in `tests/` and the
+module's 10 suites in `addons/utfpr_kinect/tests/`, and point `user://` at a
+temporary folder so your saved profile stays untouched.
 
 ```bash
 GODOT=/path/to/godot tests/run_tests.sh
 GODOT=/path/to/godot tests/run_tests.sh test_lobby.gd test_shadow_receiver.gd
 ```
 
-The game's own suites live in `tests/`:
-
-```bash
-godot --headless --path . --script tests/test_energy_slice.gd
-godot --headless --path . --script tests/test_energy_slice_multiplayer.gd
-godot --headless --path . --script tests/test_calibration_flow.gd
-godot --headless --path . --script tests/test_ui.gd
-godot --headless --path . --script tests/test_audio.gd
-godot --headless --path . --script tests/test_localization.gd
-godot --headless --path . --script tests/test_input.gd
-godot --headless --path . --script tests/test_lobby.gd
-godot --headless --path . --script tests/test_shadow_gameplay.gd
-godot --headless --path . --script tests/test_module_boundary.gd
+```powershell
+./tests/run_tests.ps1 -Godot C:\Godot\Godot_v4.7.2-stable_win64_console.exe
+./tests/run_tests.ps1 -Suite test_lobby.gd, test_shadow_receiver.gd -Keep
 ```
 
-The module's suites live in `addons/utfpr_kinect/tests/` and run from this
-project too:
+`--keep` or `-Keep` keeps the logs even when every suite passes. The runners
+skip `test_bridge_integration.gd`, which needs SimBridge running first.
 
-```bash
-godot --headless --path . --script res://addons/utfpr_kinect/tests/test_module_screens.gd
-godot --headless --path . --script res://addons/utfpr_kinect/tests/test_hand_motion_filter.gd
-godot --headless --path . --script res://addons/utfpr_kinect/tests/test_four_corners.gd
-godot --headless --path . --script res://addons/utfpr_kinect/tests/test_bridge_supervisor.gd
-godot --headless --path . --script res://addons/utfpr_kinect/tests/test_mouse_control.gd
-godot --headless --path . --script res://addons/utfpr_kinect/tests/test_multiplayer.gd
-godot --headless --path . --script res://addons/utfpr_kinect/tests/test_multiplayer_receiver.gd
-godot --headless --path . --script res://addons/utfpr_kinect/tests/test_shadow_receiver.gd
-godot --headless --path . --script res://addons/utfpr_kinect/tests/test_player_cursors.gd
+## Exporting a build
+
+`export_presets.cfg` has one preset, "Windows Desktop". It builds an x86_64
+`City Power.exe` in the project root with the game data embedded in the
+executable.
+
+1. Install the Godot export templates that match your editor version.
+2. In the editor, open **Project > Export**, select "Windows Desktop", and
+   export.
+3. For each bridge you want to ship, copy
+   `addons/utfpr_kinect/bridge/prebuilt/<Name>/` to `bridge/<Name>/` next to
+   the executable. Godot does not pack the bridge folder.
+
+The preset's exclude filter is empty, so the module's tests ship with the
+game. Add `addons/utfpr_kinect/tests/*` to the filter to leave them out.
+
+## Project layout
+
+```
+addons/utfpr_kinect/   Kinect module, a git submodule
+autoload/              AudioManager, SaveManager, LocalizationManager, GameManager, SceneManager
+minigames/common/      the minigame shell and the 3D stage builders
+minigames/<id>/        one folder per minigame: gameplay, rules, stage
+ui/                    boot scene, the hub and the game's settings pages
+scenes/                main.tscn, hub.tscn, settings.tscn, minigames/<id>.tscn
+data/                  the minigame registry, narration text and game settings
+locales/               en.json, de.json, pt-br.json
+assets/                Kenney and generated models, UI theme, backgrounds, audio
+tools/                 scripts that generate the theme, vectors, sounds and models
+tests/                 headless suites and the two runners
+docs/                  architecture, contracts and asset log
 ```
 
-`addons/utfpr_kinect/tests/run_tests.ps1` runs the same suites in a bare
-host project with no game, which is how the module repository tests itself.
-`test_bridge_integration.gd` there needs SimBridge running first.
-`smoke_bridge_supervisor.gd` launches SimBridge and runs on Windows only; its
-header gives the command line.
+## Documentation
 
-## Calibration
+- The [KinectGame wiki](https://github.com/lucthesloth/KinectGame/wiki) is a
+  guide in English and Portuguese.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) covers layers, the folder map
+  and the scene flow.
+- [docs/CONTRACTS.md](docs/CONTRACTS.md) lists every public class, signal and
+  method.
+- [docs/ASSETS.md](docs/ASSETS.md) says where each asset came from and its
+  license.
+- The [utfpr_kinect wiki](https://github.com/lucthesloth/utfpr_kinect/wiki)
+  covers the input API, the bridges, the wire protocol and multiplayer.
 
-Calibration asks you to reach as far left as is comfortable with your left
-hand, as far right with your right hand, then up and down with both hands.
-Each edge is read from the hand it names, so the two hands never get mixed up.
-If one hand never shows up, the other one fills in after a few seconds, so
-one arm is enough. Whatever range you show becomes the full play area.
-Someone who can move ten centimetres gets the same reach in the game as someone
-who can move eighty. The measurement is relative to your own shoulders, so it
-does not matter where you sit, how tall you are, or which Kinect generation is
-watching.
+## Credits
 
-Each step shows its number. After you hold still at one edge, the next step
-waits until you move that step's hand toward the new edge, so a hand left at
-the old edge cannot record the next limit.
+The 3D props, cursor, panels, fonts, icons and two click sounds come from
+[Kenney](https://kenney.nl) and are CC0 1.0 Universal:
+[City Kit Industrial](https://kenney.nl/assets/city-kit-industrial) 2.0,
+[Nature Kit](https://kenney.nl/assets/nature-kit) 2.1,
+[Car Kit](https://kenney.nl/assets/car-kit) 3.1,
+[Train Kit](https://kenney.nl/assets/train-kit) 1.1,
+[Mini Characters](https://kenney.nl/assets/mini-characters) 1.0,
+[City Kit Roads](https://kenney.nl/assets/city-kit-roads) 2.2,
+[City Kit Commercial](https://kenney.nl/assets/city-kit-commercial) 2.1,
+[City Kit Suburban](https://kenney.nl/assets/city-kit-suburban) 2.0,
+[Survival Kit](https://kenney.nl/assets/survival-kit) 2.0,
+[Mini Forest](https://kenney.nl/assets/mini-forest) 1.0,
+[Food Kit](https://kenney.nl/assets/food-kit) 2.0,
+[Cursor Pack](https://kenney.nl/assets/cursor-pack) 1.1,
+[UI Pack](https://kenney.nl/assets/ui-pack) 2.0,
+[Game Icons](https://kenney.nl/assets/game-icons) 1.0 and
+[Board Game Icons](https://kenney.nl/assets/board-game-icons).
 
-## Sound and voice
+The leaf backgrounds were supplied for this project. Scripts in `tools/`
+generate the aim mark, the dwell ring, the extra-life sound, Energy Slice's
+stylized models, and Sort it's items that the Food Kit lacks and its bins. The full list,
+with file paths, is in [docs/ASSETS.md](docs/ASSETS.md).
 
-Cuts, mistakes and a returned life each have a sound. Calibration speaks its
-prompts. When no recorded voice file exists for a line, the operating system's
-text-to-speech voice reads it, picked to match the line's language where the
-system has one. To use a human recording instead, drop a file named after the
-line's id (for example `assets/audio/narration/calibrate_left.ogg`) into
-`assets/audio/narration/`. It replaces the synthesized voice for that line with
-no code change. The sound files and their sources are listed in
-`docs/ASSETS.md`.
+## License
 
-## Languages
-
-The game ships in English, German and Brazilian Portuguese. Every word on
-screen and every spoken line comes from a JSON file in `locales/`. `en.json` is
-the authoritative key set. To add a language, copy `en.json`, translate the
-values, keep every key, and save it as `locales/<code>.json`. The game picks the
-file up by its name, and `tests/test_localization.gd` fails if the key sets
-differ.
-
-A key missing from the chosen language falls back to the English value. A key
-missing from every file shows the key itself and is logged once.
-
-Change language on the second settings page by holding your hand on the
-language tile, then on your language, which the picker lists in its own words.
-The choice is saved to
-`user://profile.cfg` (section `profile`, key `locale`). With nothing saved, the
-game starts in Brazilian Portuguese. Locales that need CJK or right-to-left
-scripts need a font added first.
+The code in this repository is under the [MIT License](LICENSE). Third-party
+assets keep their own licenses, which sit next to them under `assets/`. The
+`addons/utfpr_kinect` module is a separate repository, also under the
+[MIT License](https://github.com/lucthesloth/utfpr_kinect/blob/main/LICENSE).

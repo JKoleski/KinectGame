@@ -1,0 +1,33 @@
+### English
+
+- [Home](Home)
+- [Getting Started](Getting-Started)
+- [How to Play](How-to-Play)
+- [Sort it](Sort-It)
+- [Plant the city](Plant-the-City)
+- [Traffic conductor](Traffic-Conductor)
+- [Accessibility and Settings](Accessibility-and-Settings)
+- [Play Together](Play-Together)
+- [Architecture](Architecture)
+- [Localization](Localization)
+- [Testing](Testing)
+- [Exporting](Exporting)
+- [Assets and Credits](Assets-and-Credits)
+- [Troubleshooting](Troubleshooting)
+
+### Português
+
+- [Início](Inicio)
+- [Primeiros passos](Primeiros-Passos)
+- [Como jogar](Como-Jogar)
+- [Separe o lixo](Separe-o-Lixo)
+- [Cidade Verde](Cidade-Verde)
+- [Guarda de Trânsito](Guarda-de-Transito)
+- [Acessibilidade e ajustes](Acessibilidade-e-Ajustes)
+- [Jogar juntos](Jogar-Juntos)
+- [Arquitetura](Arquitetura)
+- [Idiomas](Idiomas)
+- [Testes](Testes)
+- [Exportar o jogo](Exportar-o-Jogo)
+- [Arte e som](Arte-e-Som)
+- [Problemas comuns](Problemas-Comuns)
