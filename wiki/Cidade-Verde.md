@@ -19,7 +19,7 @@ O que você coloca depende do quadrado:
 | Telhado | painéis solares | Soma a produção do telhado ao bairro e esfria só esse telhado |
 | Rua | nada | |
 | Linha de trem | nada | Barra o frescor das árvores, então os quadrados do outro lado continuam quentes |
-| Floresta | nada | Cenário depois dos limites da cidade. Não conta para nenhuma meta |
+| Floresta | nada | Morros, pedras e árvores depois dos limites da cidade. Não contam para nenhuma meta |
 
 Telhados maiores geram mais energia. Ao passar a mão, o jogo mostra "+1", "+2" ou "+3".
 Sobre um terreno aberto, ele contorna de verde cada quadrado que uma árvore deixaria
@@ -82,7 +82,8 @@ abaixo do limite de piscadas. A Tela mais calma deixa o contorno parado.
 
 ## A vida na cidade
 
-Carros, pessoas e trens circulam pela cidade. Os carros param na passagem de nível
+Carros, pessoas e trens circulam pela cidade. Ruas e linhas de trem seguem além da borda
+do mapa, e os carros entram e saem por elas. Os carros param na passagem de nível
 enquanto o trem passa. Quando um bairro chega às metas, as pessoas por perto comemoram
 e mais gente sai para a rua. A Tela mais calma deixa todos parados.
 

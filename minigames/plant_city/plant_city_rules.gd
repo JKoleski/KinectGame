@@ -35,6 +35,9 @@ const MAX_ATTEMPTS := 40
 const RAIL_OUT := 12
 ## A rail line must run this many cells with the city on both sides of it.
 const MIN_RAIL_INSIDE_CITY := 3
+const EXIT_WAYS: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+const MIN_EXITS := 2
+const MAX_EXITS := 5
 
 ## In difficulty order. A time_limit or par of 0 means none. city_share is how much of the grid
 ## the city covers. cool_goal and power_goal are each district's share of its tiles to cool and of
@@ -68,6 +71,10 @@ var sizes := PackedInt32Array()
 var districts := PackedInt32Array()
 ## Each rail line as its cells in order, running off the grid at both ends.
 var rails: Array = []
+## Roads leading out of the city past the edge of the map, each an Array of Vector2i cells. Their
+## cells stay forest in types, so the rules and the camera's framing never count them.
+var exits: Array = []
+var _exit_cells: Dictionary = {}
 ## A random number per tile, so the stage picks the same models for the same seed.
 var variants := PackedInt32Array()
 var zones := PackedInt32Array()
@@ -120,7 +127,7 @@ static func cooling_at(distance: float, power: float, radius: float) -> float:
 
 ## Builds a city from a seed. Same seed and settings, same city, on every platform.
 ## Returns {"cols", "rows", "types", "sizes", "districts", "variants", "zones", "heat", "rails",
-## "cool_goals", "power_goals"}.
+## "exits", "cool_goals", "power_goals"}.
 static func generate(city_seed: int, settings: Dictionary) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = city_seed
@@ -143,6 +150,7 @@ static func _build_city(rng: RandomNumberGenerator, settings: Dictionary) -> Dic
 		var line := _lay_rail(kinds, rng, width, height)
 		if not line.is_empty():
 			lines.append(line)
+	var exits := _lay_exits(kinds, lines, rng, width, height)
 	var blocks := _blocks(kinds, width, height)
 	var owner := PackedInt32Array()
 	owner.resize(kinds.size())
@@ -183,12 +191,87 @@ static func _build_city(rng: RandomNumberGenerator, settings: Dictionary) -> Dic
 			tall[i] = size
 
 	var result := {"cols": width, "rows": height, "types": kinds, "sizes": tall, "districts": owner,
-		"variants": rolls, "zones": zone_of, "heat": start, "rails": lines, "cool_goals": PackedInt32Array(),
+		"variants": rolls, "zones": zone_of, "heat": start, "rails": lines, "exits": exits, "cool_goals": PackedInt32Array(),
 		"power_goals": PackedInt32Array()}
 	var goals := _district_goals(result, settings)
 	result.cool_goals = goals.cool
 	result.power_goals = goals.power
 	return result
+
+
+## Roads out of the city. Every street that ends at the city limits carries on, and a junction adds
+## another when a city would otherwise have too few. Parallel roads keep a cell of forest between them.
+static func _lay_exits(kinds: PackedInt32Array, lines: Array, rng: RandomNumberGenerator, width: int, height: int) -> Array:
+	var rail_cells := {}
+	for line: Array in lines:
+		for cell: Vector2i in line:
+			rail_cells[cell] = true
+	var ends: Array = []
+	var junctions: Array = []
+	for i in kinds.size():
+		if kinds[i] != Tile.STREET:
+			continue
+		var from := Vector2i(i % width, i / width)
+		var joins: Array[Vector2i] = []
+		for way: Vector2i in EXIT_WAYS:
+			var next := from + way
+			if next.x >= 0 and next.y >= 0 and next.x < width and next.y < height and _is_road(kinds[next.y * width + next.x]):
+				joins.append(way)
+		for way: Vector2i in EXIT_WAYS:
+			var route := _exit_route(from, way, kinds, rail_cells, width, height)
+			if route.is_empty():
+				continue
+			if joins.size() == 1 and joins[0] == -way:
+				ends.append(route)
+			else:
+				junctions.append(route)
+	_shuffle(ends, rng)
+	_shuffle(junctions, rng)
+	var chosen: Array = []
+	for route: Array in ends:
+		if chosen.size() < MAX_EXITS and _keeps_apart(route, chosen):
+			chosen.append(route)
+	var wanted := rng.randi_range(MIN_EXITS, MIN_EXITS + 1)
+	for route: Array in junctions:
+		if chosen.size() < wanted and _keeps_apart(route, chosen):
+			chosen.append(route)
+	return chosen
+
+
+## Straight out from a street, over forest only, then RAIL_OUT cells past the grid. Empty if blocked.
+static func _exit_route(from: Vector2i, way: Vector2i, kinds: PackedInt32Array, rail_cells: Dictionary, width: int, height: int) -> Array:
+	var route: Array = []
+	var cell := from + way
+	var past := 0
+	while past < RAIL_OUT:
+		var inside := cell.x >= 0 and cell.y >= 0 and cell.x < width and cell.y < height
+		if rail_cells.has(cell) or (inside and kinds[cell.y * width + cell.x] != Tile.FOREST):
+			return []
+		if not inside:
+			past += 1
+		route.append(cell)
+		cell += way
+	return route
+
+
+static func _keeps_apart(route: Array, chosen: Array) -> bool:
+	var taken := {}
+	for other: Array in chosen:
+		for cell: Vector2i in other:
+			taken[cell] = true
+	for cell: Vector2i in route:
+		for way: Vector2i in EXIT_WAYS:
+			if taken.has(cell + way) or taken.has(cell):
+				return false
+	return true
+
+
+static func _shuffle(items: Array, rng: RandomNumberGenerator) -> void:
+	for k in range(items.size() - 1, 0, -1):
+		var other := rng.randi_range(0, k)
+		var swap: Variant = items[k]
+		items[k] = items[other]
+		items[other] = swap
 
 
 ## The generator's own winning plan: {"trees": [tiles], "panels": [tiles]}. The round's stock is
@@ -279,6 +362,8 @@ static func is_valid_layout(layout: Dictionary) -> bool:
 		return false
 	if zone_of.is_empty() or (layout.rails as Array).is_empty() or _outline_is_rectangle(kinds, width):
 		return false
+	if (layout.exits as Array).size() < MIN_EXITS:
+		return false
 	var roofs := PackedInt32Array()
 	roofs.resize(zone_of.size())
 	var lots := PackedInt32Array()
@@ -359,6 +444,11 @@ func new_round(level: int, city_seed: int) -> void:
 	variants = layout.variants
 	zones = layout.zones
 	rails = layout.rails
+	exits = layout.exits
+	_exit_cells.clear()
+	for line: Array in exits:
+		for cell: Vector2i in line:
+			_exit_cells[cell] = true
 	base_heat = layout.heat
 	cool_goals = layout.cool_goals
 	power_goals = layout.power_goals
@@ -456,6 +546,10 @@ func cool_fraction() -> float:
 		if is_cool(i):
 			cool += 1
 	return float(cool) / float(maxi(open, 1))
+
+
+func is_exit(cell: Vector2i) -> bool:
+	return _exit_cells.has(cell)
 
 
 ## The cells the city covers: its districts, streets and the rails inside them. In grid cells.

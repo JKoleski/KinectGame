@@ -93,7 +93,7 @@ which sensor is attached.
                energy_slice_throws.gd energy_slice_fire.gd hand_trail.gd shaders/
   /sort_it     sort_it.gd sort_it_rules.gd
   /plant_city  plant_city.gd plant_city_rules.gd plant_city_stage.gd plant_city_life.gd
-               plant_city_forest.gd plant_city_catalog.gd (generated)
+               plant_city_forest.gd plant_city_batch.gd plant_city_catalog.gd (generated)
   /traffic     traffic.gd traffic_rules.gd traffic_stage.gd traffic_config.gd
 /ui            boot hub settings_host game_settings_pages
 /data          minigames.gd (the registry) narration_texts.gd game_settings.gd

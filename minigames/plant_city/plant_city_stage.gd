@@ -8,6 +8,7 @@ const Rules = preload("res://minigames/plant_city/plant_city_rules.gd")
 const Catalog = preload("res://minigames/plant_city/plant_city_catalog.gd")
 const Life = preload("res://minigames/plant_city/plant_city_life.gd")
 const Forest = preload("res://minigames/plant_city/plant_city_forest.gd")
+const Batch = preload("res://minigames/plant_city/plant_city_batch.gd")
 const StageViewport = preload("res://minigames/common/stage_viewport.gd")
 const MODELS := "res://assets/models/%s.glb"
 const PITCH := 60.0
@@ -35,17 +36,25 @@ const HOT := Color("dd5a33")
 ## Seconds for the shown heat to close most of the gap to the real heat.
 const HEAT_EASE := 0.35
 const GROW_SECONDS := 0.4
-const TREE_SPOTS: Array[Vector3] = [Vector3(-0.2, 0.0, -0.17), Vector3(0.22, 0.0, -0.04), Vector3(-0.04, 0.0, 0.25)]
+## Spaced so that no tree covers another from the camera at TREE_SCALE.
+const TREE_SPOTS: Array[Vector3] = [Vector3(-0.29, 0.0, -0.14), Vector3(0.29, 0.0, -0.14), Vector3(0.0, 0.0, 0.24)]
+const TREE_SCALE := 1.1
 
 var camera: Camera3D
 var rules: Rules
 var life: Life
 var forest: Forest
-## Per tile: {"root", "ground", "pivot", "model", "top", "material", "shown", "decor", "holder"}.
+## Per tile: {"root", "slot", "pivot", "model", "top", "shown", "decor", "holder"}. "slot" is the tile's
+## place in _ground_batch, or -1. "model" holds no mesh of its own: the building is in the merged city.
 var _tiles: Array[Dictionary] = []
 var _city: Node3D
 var _tallest := 0.0
 var _ground_mesh: BoxMesh
+var _slab_paint: StandardMaterial3D
+var _batch: Batch
+var _ground_batch: MultiMesh
+var _ground_tiles: Array[int] = []
+var _decor_meshes: Dictionary = {}
 
 
 func _ready() -> void:
@@ -59,9 +68,13 @@ func _ready() -> void:
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = 50.0
+	# The tall rock columns speckle with their own shadow at the default.
+	sun.shadow_normal_bias = 3.5
 	StageViewport.add_light(self, Vector3(-20.0, 150.0, 0.0), 0.12, Color("bfe0ff"))
 	_ground_mesh = BoxMesh.new()
 	_ground_mesh.size = Vector3(GROUND_TILE, GROUND_THICKNESS, GROUND_TILE)
+	_slab_paint = StandardMaterial3D.new()
+	_slab_paint.albedo_color = Color("d8dbe0")
 
 
 ## Builds the city for [param city_rules], replacing any earlier one.
@@ -79,8 +92,14 @@ func load_city(city_rules: Rules) -> void:
 	_city.add_child(forest)
 	forest.build(rules)
 	_build_kerb()
+	_batch = Batch.new()
+	_ground_tiles.clear()
 	for i in rules.tile_count():
 		_tiles.append(_build_tile(i))
+	_build_exits()
+	_batch.commit(_city, "StaticCity")
+	_batch = null
+	_build_ground()
 	life = Life.new()
 	life.name = "Life"
 	_city.add_child(life)
@@ -230,7 +249,7 @@ func update_heat(delta: float) -> void:
 	var step := 1.0 - exp(-delta / HEAT_EASE)
 	for i in _tiles.size():
 		var tile: Dictionary = _tiles[i]
-		if tile.material == null:
+		if int(tile.slot) < 0:
 			continue
 		var real: float = rules.heat[i]
 		var shown := float(tile.shown)
@@ -240,7 +259,7 @@ func update_heat(delta: float) -> void:
 		if absf(shown - real) < 0.002:
 			shown = real
 		tile.shown = shown
-		(tile.material as StandardMaterial3D).albedo_color = heat_color(shown)
+		_ground_batch.set_instance_color(int(tile.slot), heat_color(shown))
 
 
 ## Green at or under the cool line, then warm sand up to red at full heat.
@@ -297,28 +316,50 @@ func _build_tile(index: int) -> Dictionary:
 	root.name = "Tile%d" % index
 	root.position = _tile_centre(index)
 	_city.add_child(root)
-	var entry := {"root": root, "ground": null, "pivot": null, "model": null, "top": FLAT_TOP, "material": null,
+	var entry := {"root": root, "slot": -1, "pivot": null, "model": null, "top": FLAT_TOP,
 		"shown": rules.heat[index], "decor": null, "holder": null}
 	if Rules._is_road(rules.types[index]):
 		_build_street(index, root)
 		return entry
 	if rules.districts[index] < 0:
 		return entry
-	var ground := MeshInstance3D.new()
-	ground.name = "Ground"
-	ground.mesh = _ground_mesh
-	var material := StandardMaterial3D.new()
-	material.albedo_color = heat_color(rules.heat[index])
-	ground.material_override = material
-	ground.position.y = -GROUND_THICKNESS * 0.5
-	root.add_child(ground)
-	entry.ground = ground
-	entry.material = material
+	entry.slot = _ground_tiles.size()
+	_ground_tiles.append(index)
 	if rules.types[index] == Rules.Tile.ROOF:
 		_build_building(index, root, entry)
 	else:
 		entry.decor = _build_decor(index, root)
 	return entry
+
+
+## All the district ground as one batch. Its heat colour changes per tile through instance colours.
+func _build_ground() -> void:
+	_ground_batch = MultiMesh.new()
+	_ground_batch.transform_format = MultiMesh.TRANSFORM_3D
+	_ground_batch.use_colors = true
+	_ground_batch.mesh = _ground_mesh
+	_ground_batch.instance_count = _ground_tiles.size()
+	for slot in _ground_tiles.size():
+		var index := _ground_tiles[slot]
+		_ground_batch.set_instance_transform(slot, Transform3D(Basis.IDENTITY, _tile_centre(index) + Vector3(0.0, -GROUND_THICKNESS * 0.5, 0.0)))
+		_ground_batch.set_instance_color(slot, heat_color(rules.heat[index]))
+	var paint := StandardMaterial3D.new()
+	paint.vertex_color_use_as_albedo = true
+	paint.vertex_color_is_srgb = true
+	var holder := MultiMeshInstance3D.new()
+	holder.name = "DistrictGround"
+	holder.multimesh = _ground_batch
+	holder.material_override = paint
+	_city.add_child(holder)
+
+
+## Straight road from each street that leaves the city, out past the edge of the view.
+func _build_exits() -> void:
+	for line: Array in rules.exits:
+		for cell: Vector2i in line:
+			var yaw := 0.0 if (line[0] as Vector2i).y == (line[1] as Vector2i).y else 90.0
+			var at := Vector3(float(cell.x) - float(rules.cols - 1) * 0.5, 0.0, float(cell.y) - float(rules.rows - 1) * 0.5)
+			_batch.add_model(MODELS % "city-kit-roads/road-straight", Transform3D(Basis(Vector3.UP, deg_to_rad(yaw)), at))
 
 
 ## Doors face the street: towards the camera when one runs there, else the first side that has one.
@@ -346,12 +387,14 @@ func _build_building(index: int, root: Node3D, entry: Dictionary) -> void:
 	pivot.name = "Building"
 	pivot.rotation_degrees.y = _building_yaw(index)
 	root.add_child(pivot)
-	var model := StageViewport.load_model(MODELS % key)
+	var model := Node3D.new()
+	model.name = "Model"
 	model.scale = Vector3.ONE * fit
 	var low: Array = data.low
 	var box: Array = data.size
 	model.position = Vector3(-(float(low[0]) + float(box[0]) * 0.5) * fit, 0.0, -(float(low[2]) + float(box[2]) * 0.5) * fit)
 	pivot.add_child(model)
+	_batch.add_model(MODELS % key, root.transform * pivot.transform * model.transform)
 	entry.pivot = pivot
 	entry.model = model
 	entry.data = data
@@ -409,7 +452,10 @@ func _build_decor(index: int, root: Node3D) -> Node3D:
 
 
 func _decor_model(holder: Node3D, key: String, at: Vector3, scale_by: float) -> Node3D:
-	var model := StageViewport.load_model(MODELS % key)
+	if not _decor_meshes.has(key):
+		_decor_meshes[key] = Batch.merged_model(MODELS % key)
+	var model := MeshInstance3D.new()
+	model.mesh = _decor_meshes[key]
 	model.scale = Vector3.ONE * scale_by
 	model.position = at
 	holder.add_child(model)
@@ -422,23 +468,14 @@ func _build_street(index: int, root: Node3D) -> void:
 	var south := _is_street(index, 0, 1)
 	var west := _is_street(index, -1, 0)
 	var piece := road_piece(north, east, south, west)
-	var road := StageViewport.load_model(MODELS % ("city-kit-roads/" + String(piece.model)))
-	road.rotation_degrees.y = float(piece.yaw)
-	root.add_child(road)
+	var turn := Basis(Vector3.UP, deg_to_rad(float(piece.yaw)))
+	_batch.add_model(MODELS % ("city-kit-roads/" + String(piece.model)), Transform3D(turn, root.position))
 	# Under a bend or a road end the corner shows the slab, so give it a sidewalk colour.
 	if String(piece.model) != "road-straight" and String(piece.model) != "road-crossroad":
-		var under := MeshInstance3D.new()
-		under.mesh = _ground_mesh
-		under.position.y = -GROUND_THICKNESS * 0.5 - 0.005
-		var paint := StandardMaterial3D.new()
-		paint.albedo_color = Color("d8dbe0")
-		under.material_override = paint
-		root.add_child(under)
+		var under := root.position + Vector3(0.0, -GROUND_THICKNESS * 0.5 - 0.005, 0.0)
+		_batch.add_mesh(_ground_mesh, Transform3D(Basis.IDENTITY, under), _slab_paint)
 	if String(piece.model) == "road-straight" and rules.types[index] == Rules.Tile.STREET and rules.variants[index] % 3 == 0:
-		var lamp := StageViewport.load_model(MODELS % "city-kit-roads/light-square")
-		lamp.rotation_degrees.y = float(piece.yaw)
-		lamp.position = Vector3(0.0, 0.0, 0.46).rotated(Vector3.UP, deg_to_rad(float(piece.yaw)))
-		root.add_child(lamp)
+		_batch.add_model(MODELS % "city-kit-roads/light-square", Transform3D(turn, root.position + turn * Vector3(0.0, 0.0, 0.46)))
 
 
 ## The road model and turn for the streets around a tile. Kenney's pieces at yaw 0 open to:
@@ -485,7 +522,7 @@ static func road_piece(north: bool, east: bool, south: bool, west: bool) -> Dict
 
 func _is_street(index: int, dx: int, dy: int) -> bool:
 	var cell := rules.cell_of(index) + Vector2i(dx, dy)
-	return rules.in_bounds(cell) and Rules._is_road(rules.types[rules.index_of(cell)])
+	return rules.is_exit(cell) or (rules.in_bounds(cell) and Rules._is_road(rules.types[rules.index_of(cell)]))
 
 
 func _place_trees(index: int, tile: Dictionary, holder: Node3D) -> void:
@@ -495,7 +532,7 @@ func _place_trees(index: int, tile: Dictionary, holder: Node3D) -> void:
 		var key := "suburban/tree-large" if (roll + k) % 2 == 0 else "suburban/tree-small"
 		var tree := StageViewport.load_model(MODELS % key)
 		tree.position = TREE_SPOTS[k]
-		tree.scale = Vector3.ONE * 1.25
+		tree.scale = Vector3.ONE * TREE_SCALE
 		tree.rotation_degrees.y = float((roll >> k) % 360)
 		holder.add_child(tree)
 

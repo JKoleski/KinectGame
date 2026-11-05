@@ -279,12 +279,17 @@ func _check_life(packed: PackedScene) -> void:
 	life.advance(0.5, true)
 	_check(life._cars[0].node.position == before, "calm mode leaves the cars standing")
 	var off_street := 0
-	for k in 600:
+	var left_city := false
+	for k in 1500:
 		life.advance(0.1, false)
 		for mover in life._cars + life._people:
-			if not Rules._is_road(rules.types[mover.tile]):
+			var on_road: bool = rules.in_bounds(mover.cell) and Rules._is_road(rules.types[rules.index_of(mover.cell)])
+			var on_exit: bool = mover.leaves_city and rules.is_exit(mover.cell)
+			left_city = left_city or on_exit
+			if not on_road and not on_exit:
 				off_street += 1
 	_check(off_street == 0, "cars and people stay on the streets (%d off)" % off_street)
+	_check(left_city, "cars drive out along the roads that leave the city")
 	_check(life._cars[0].node.position != before, "the cars move on otherwise")
 	var people: int = life.person_count()
 	life.celebrate(0)
@@ -315,7 +320,7 @@ func _check_level_crossing(packed: PackedScene) -> void:
 					crossing = i
 					approach = rules.index_of(cell)
 					var car = life._cars[0]
-					car.tile = approach
+					car.cell = rules.cell_of(approach)
 					car.heading = way
 					car.out = way
 					car.along = 0.5
@@ -328,7 +333,7 @@ func _check_level_crossing(packed: PackedScene) -> void:
 							part.visible = false
 					_check(not life._waiting_for_train(car), "and goes once the crossing is clear")
 					train.cars[0].visible = true
-					car.tile = crossing
+					car.cell = rules.cell_of(crossing)
 					_check(not life._waiting_for_train(car), "a car already on the crossing keeps going")
 					game.free()
 					return
@@ -345,28 +350,81 @@ func _check_forest(packed: PackedScene) -> void:
 	var forest = game._stage.forest
 	_check(forest.instance_count() > 100, "the forest fills the land past the city (%d)" % forest.instance_count())
 	var half := Vector2(rules.cols - 1, rules.rows - 1) * 0.5
-	var rail_cells := {}
-	for line: Array in rules.rails:
+	var line_cells := {}
+	for line: Array in rules.rails + rules.exits:
 		for cell: Vector2i in line:
-			rail_cells[cell] = true
+			line_cells[cell] = true
 	var in_city := 0
-	var on_rail := 0
+	var on_line := 0
 	var hiding := 0
-	var tall_keys: Array = []
-	for entry: Array in forest.TALL:
-		tall_keys.append(entry[0])
-	for key: String in forest._batches:
-		for place: Transform3D in forest._batches[key]:
-			var cell := Vector2i(roundi(place.origin.x + half.x), roundi(place.origin.z + half.y))
-			if rail_cells.has(cell):
-				on_rail += 1
-			if rules.in_bounds(cell) and rules.types[rules.index_of(cell)] != Rules.Tile.FOREST:
-				in_city += 1
-			if key in tall_keys and forest._hides_city(rules, cell):
-				hiding += 1
+	var trees: Array[Dictionary] = []
+	var crags := 0
+	for item: Dictionary in forest.items:
+		var cell := Vector2i(roundi(float(item.x) + half.x), roundi(float(item.z) + half.y))
+		if line_cells.has(cell):
+			on_line += 1
+		if rules.in_bounds(cell) and rules.types[rules.index_of(cell)] != Rules.Tile.FOREST:
+			in_city += 1
+		if forest.hides_city(rules, item.x, item.z, float(item.ground) + float(item.height), item.radius):
+			hiding += 1
+		if item.kind == "tree":
+			trees.append(item)
+		if item.kind == "crag":
+			crags += 1
 	_check(in_city == 0, "no forest stands in the city (%d)" % in_city)
-	_check(on_rail == 0, "no forest stands on a rail line (%d)" % on_rail)
-	_check(hiding == 0, "no tall tree stands in front of a city tile (%d)" % hiding)
+	_check(on_line == 0, "no forest stands on a rail line or a road (%d)" % on_line)
+	_check(hiding == 0, "nothing in the forest stands in front of a city tile (%d)" % hiding)
+	_check(trees.size() > 150, "the forest has plenty of trees (%d)" % trees.size())
+	var on_screen := 0
+	var shapes: Array = []
+	for tree: Dictionary in trees:
+		shapes.append(forest.silhouette(tree.x, tree.z, tree.ground, tree.radius, tree.height))
+	for a in shapes.size():
+		for b in range(a + 1, shapes.size()):
+			for one: Rect2 in shapes[a]:
+				for two: Rect2 in shapes[b]:
+					if one.intersects(two):
+						on_screen += 1
+	_check(on_screen == 0, "no tree covers another on screen (%d)" % on_screen)
+	var touching := 0
+	for a in forest.items.size():
+		for b in range(a + 1, forest.items.size()):
+			var one: Dictionary = forest.items[a]
+			var two: Dictionary = forest.items[b]
+			if Vector2(one.x, one.z).distance_to(Vector2(two.x, two.z)) < float(one.radius) + float(two.radius):
+				touching += 1
+	_check(touching == 0, "no two pieces of forest stand in each other (%d)" % touching)
+	var raised := 0.0
+	var hill_hides := 0
+	for j in forest._depth:
+		for i in forest._width:
+			var height: float = forest._height(i, j)
+			raised = maxf(raised, height)
+			if forest.hides_city(rules, forest._origin.x + i * forest.STEP, forest._origin.y + j * forest.STEP, height, 0.0) and height > 0.05:
+				hill_hides += 1
+	_check(raised > 1.0, "the land rises into hills (%.2f)" % raised)
+	_check(hill_hides == 0, "no hill stands in front of a city tile (%d)" % hill_hides)
+	_check(crags > 0, "rock stands on the high ground")
+	var unlevel := 0
+	for cell: Vector2i in line_cells:
+		if absf(forest.height_at(float(cell.x) - half.x, float(cell.y) - half.y)) > 0.001:
+			unlevel += 1
+	for i in rules.tile_count():
+		if rules.types[i] != Rules.Tile.FOREST and absf(forest.height_at(float(rules.cell_of(i).x) - half.x, float(rules.cell_of(i).y) - half.y)) > 0.001:
+			unlevel += 1
+	_check(unlevel == 0, "the city, the rails and the roads stand on level ground (%d)" % unlevel)
+	var stage = game._stage
+	var merged: Mesh = stage._city.get_node(^"StaticCity").mesh
+	_check(merged.get_surface_count() <= 8, "the city's static models merge into few draws (%d)" % merged.get_surface_count())
+	var heated := -1
+	for i in rules.tile_count():
+		if rules.districts[i] >= 0:
+			heated = i
+			break
+	rules.heat[heated] = 0.3
+	stage.update_heat(60.0)
+	# The headless renderer doesn't store instance colours, so this reads what the batch was told.
+	_check(is_equal_approx(float(stage._tiles[heated].shown), 0.3), "a tile's shown heat follows its real heat")
 	for i in rules.tile_count():
 		if rules.types[i] == Rules.Tile.FOREST:
 			_check(not rules.is_open(i) and not rules.is_cool(i) and game._stage.tile_at(game._stage.tile_screen_point(i)) != i, "forest tile %d takes nothing and picks nothing" % i)
@@ -432,7 +490,7 @@ func _check_shared_models(life_script) -> void:
 		"suburban/planter", "commercial/detail-parasol-a", "commercial/detail-parasol-b", "train-kit/track",
 		"city-kit-roads/light-square"]
 	var forest_script = load("res://minigames/plant_city/plant_city_forest.gd")
-	for table: Array in [forest_script.TALL, forest_script.LOW, forest_script.CAMP]:
+	for table: Array in [forest_script.TALL, forest_script.LOW, forest_script.CAMP, forest_script.CRAGS]:
 		for entry: Array in table:
 			models.append(entry[0])
 	for piece: String in ["road-crossroad", "road-intersection", "road-straight", "road-bend", "road-end", "road-square"]:
@@ -441,9 +499,34 @@ func _check_shared_models(life_script) -> void:
 		models.append("car-kit/" + car)
 	for person: String in life_script.PEOPLE:
 		models.append("mini-characters/character-" + person)
-	for train: Array in [life_script.FREIGHT, life_script.PASSENGER, life_script.LOCOMOTIVE]:
-		for part: String in train:
-			models.append("train-kit/" + part)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31
+	var makeups := {}
+	var drawn_keys := {}
+	var extra_cabs := 0
+	var repeats := 0
+	var short := 0
+	for k in 400:
+		var train: Array = life_script.make_consist(rng)
+		makeups[str(train)] = true
+		if train.size() < 2:
+			short += 1
+		for at in train.size():
+			var key: String = train[at][0]
+			drawn_keys[key] = true
+			var is_cab: bool = key.ends_with("-a") and not key.contains("passenger") and not key.contains("sand")
+			var back_cab: bool = train[at][1] and at == train.size() - 1
+			var is_engine: bool = key.begins_with("train-diesel-") and not key.contains("box") or key.begins_with("train-locomotive-") and not key.contains("passenger")
+			if at > 0 and not back_cab and (is_cab or is_engine):
+				extra_cabs += 1
+			if at > 0 and not back_cab and train[at - 1][0] == key:
+				repeats += 1
+	_check(extra_cabs == 0, "a train has one cab at the front, and at most one more facing back at the end (%d)" % extra_cabs)
+	_check(repeats == 0, "no car follows one of the same kind (%d)" % repeats)
+	_check(short == 0, "every train pulls something (%d)" % short)
+	_check(makeups.size() > 100, "trains differ from each other (%d makeups)" % makeups.size())
+	for key: String in drawn_keys:
+		models.append("train-kit/" + key)
 	for key in models:
 		_check(ResourceLoader.exists("res://assets/models/%s.glb" % key), "%s is in the project" % key)
 
@@ -685,6 +768,8 @@ func _check_outline_and_rails() -> void:
 	var count := 0
 	var stranded := 0
 	var edge_only := 0
+	var exit_total := 0
+	var blocked_exits := 0
 	for level in [Rules.EASY, Rules.NORMAL, Rules.HARD]:
 		var tuning := Rules.tuning_for(level)
 		for s in 60:
@@ -710,6 +795,24 @@ func _check_outline_and_rails() -> void:
 						inside += 1
 				if inside < Rules.MIN_RAIL_INSIDE_CITY:
 					edge_only += 1
+			_check((city.exits as Array).size() >= Rules.MIN_EXITS, "a city has roads leading out of it")
+			exit_total += (city.exits as Array).size()
+			var rail_set := {}
+			for line: Array in city.rails:
+				for cell: Vector2i in line:
+					rail_set[cell] = true
+			for line: Array in city.exits:
+				var first: Vector2i = line[0]
+				var way: Vector2i = line[1] - line[0]
+				var from := first - way
+				_check(from.x >= 0 and from.y >= 0 and from.x < city.cols and from.y < city.rows and city.types[from.y * city.cols + from.x] == Rules.Tile.STREET, "a road out starts at a street")
+				var past := 0
+				for cell: Vector2i in line:
+					var in_grid: bool = cell.x >= 0 and cell.y >= 0 and cell.x < city.cols and cell.y < city.rows
+					past += 0 if in_grid else 1
+					if rail_set.has(cell) or (in_grid and city.types[cell.y * city.cols + cell.x] != Rules.Tile.FOREST):
+						blocked_exits += 1
+				_check(past >= Rules.RAIL_OUT, "a road out runs past the edge of the map")
 			var cell_uses := {}
 			for line: Array in city.rails:
 				_check(_runs_off_grid(line, city.cols, city.rows), "a rail line leaves the map at both ends")
@@ -724,6 +827,8 @@ func _check_outline_and_rails() -> void:
 					if cell.x >= 0 and cell.y >= 0 and cell.x < city.cols and cell.y < city.rows:
 						var kind: int = city.types[cell.y * city.cols + cell.x]
 						_check(kind == Rules.Tile.RAIL or kind == Rules.Tile.CROSSING, "rail cells are marked as rail")
+	_check(blocked_exits == 0, "a road out crosses only forest (%d)" % blocked_exits)
+	_check(float(exit_total) / count >= 2.0, "cities average at least two roads out (%.2f)" % (float(exit_total) / count))
 	_check(stranded == 0, "no piece of a city is cut off from the roads (%d)" % stranded)
 	_check(edge_only == 0, "every rail line runs through the city, not just along it (%d)" % edge_only)
 	_check(shapes.size() >= count / 2, "outlines differ between cities (%d of %d)" % [shapes.size(), count])

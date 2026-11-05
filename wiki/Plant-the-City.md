@@ -19,7 +19,7 @@ What you place depends on the tile:
 | Roof | solar panels | Adds the roof's output to its district and cools that roof only |
 | Street | nothing | |
 | Rail line | nothing | Stops a tree's cooling, so tiles on the far side stay hot |
-| Forest | nothing | Scenery past the city limits. It counts toward no goal |
+| Forest | nothing | Hills, rock and trees past the city limits. They count toward no goal |
 
 Bigger roofs make more power. The hover shows it as "+1", "+2" or "+3". Over open
 ground, the hover outlines in green each tile that a tree would turn cool.
@@ -81,7 +81,8 @@ flash limit. Calmer screen holds it steady.
 
 ## Life in the city
 
-Cars, people and trains move through the city. Cars stop at a level crossing while a
+Cars, people and trains move through the city. Roads and rail lines run off the edge of
+the map, and cars drive in and out along them. Cars stop at a level crossing while a
 train passes. When a district reaches its goals, people nearby cheer and more come
 outside. Calmer screen keeps them still.
 
