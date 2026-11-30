@@ -5,7 +5,32 @@ class_name NarrationTexts
 extends RefCounted
 
 ## Narration id -> localization key for the game's own ids and module overrides; key_for() falls back to UTFKctHost.NARRATION_KEYS.
-const KEYS: Dictionary = {}
+const KEYS: Dictionary = {
+	&"salvar_descartar_phase_1_description": "ui.salvar_e_descartar.phase_1_description",
+	&"salvar_descartar_phase_2_description": "ui.salvar_e_descartar.phase_2_description",
+	&"salvar_descartar_phase_3_description": "ui.salvar_e_descartar.phase_3_description",
+	&"salvar_descartar_phase_1_hint": "ui.salvar_e_descartar.phase_1_hint",
+	&"salvar_descartar_phase_2_hint": "ui.salvar_e_descartar.phase_2_hint",
+	&"salvar_descartar_phase_3_hint": "ui.salvar_e_descartar.phase_3_hint",
+	&"ecobot_phase_complete": "ui.ecobot.phase_complete_speech",
+	&"ecobot_game_victory": "ui.ecobot.victory_title",
+	&"ecobot_hint_plastic": "ui.ecobot.hint_plastic",
+	&"ecobot_hint_paper": "ui.ecobot.hint_paper",
+	&"ecobot_hint_metal": "ui.ecobot.hint_metal",
+	&"ecobot_hint_glass": "ui.ecobot.hint_glass",
+	&"ecobot_item_pet_bottle": "ui.ecobot.item_pet_bottle_name",
+	&"ecobot_item_plastic_bag": "ui.ecobot.item_plastic_bag_name",
+	&"ecobot_item_plastic_cup": "ui.ecobot.item_plastic_cup_name",
+	&"ecobot_item_cardboard_box": "ui.ecobot.item_cardboard_box_name",
+	&"ecobot_item_old_newspaper": "ui.ecobot.item_old_newspaper_name",
+	&"ecobot_item_notebook_sheet": "ui.ecobot.item_notebook_sheet_name",
+	&"ecobot_item_soda_can": "ui.ecobot.item_soda_can_name",
+	&"ecobot_item_corn_can": "ui.ecobot.item_corn_can_name",
+	&"ecobot_item_metal_lid": "ui.ecobot.item_metal_lid_name",
+	&"ecobot_item_jam_jar": "ui.ecobot.item_jam_jar_name",
+	&"ecobot_item_glass_bottle": "ui.ecobot.item_glass_bottle_name",
+	&"ecobot_item_glass_cup": "ui.ecobot.item_glass_cup_name",
+}
 
 
 ## The localization key behind a narration id, or "" when the id has none.

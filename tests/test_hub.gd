@@ -39,12 +39,16 @@ func _run() -> void:
 	_test_registry()
 	await _test_hub_tiles()
 	await _test_hub_fits()
+	await _test_credits_screen()
 	await _test_hub_fits_with_dyslexia_font()
+	await _test_settings_refit_when_font_changes()
+	await _test_title_card_fits_with_dyslexia_font()
 	await _test_best_score_on_tiles()
 	await _test_tile_hold_opens_game()
 	_test_return_targets()
 	await _test_settings_and_games_button_routes()
 	await _test_real_route_records_return_target()
+	await _test_scene_change_stops_speech_and_picks_music()
 	_test_scores_per_minigame()
 	await _test_shell_helpers()
 
@@ -55,7 +59,7 @@ func _run() -> void:
 
 func _test_registry() -> void:
 	_begin("the registry lists games in hub order and drops missing scenes")
-	_expect(Minigames.ALL.size() == 4, "four minigames are registered")
+	_expect(Minigames.ALL.size() == 6, "six minigames are registered")
 	_expect(Minigames.ALL[0]["id"] == &"energy_slice", "Energy Slice comes first")
 	var fake: Array[Dictionary] = [
 		Minigames.ALL[0],
@@ -79,7 +83,7 @@ func _test_registry() -> void:
 
 
 func _test_hub_tiles() -> void:
-	_begin("the hub builds one tile per available game, plus Play together and Settings")
+	_begin("the hub builds one tile per available game, plus Play together, Settings and Credits")
 	var hub := _open_hub()
 	await process_frame
 	var tiles: Dictionary = hub.call("get_tiles")
@@ -89,7 +93,8 @@ func _test_hub_tiles() -> void:
 		if String(id).begins_with("hub_game_"):
 			games += 1
 	_expect(games == available.size(), "one game tile per available game (%d of %d)" % [games, available.size()])
-	_expect(tiles.has(&"hub_together") and tiles.has(&"hub_settings"), "Play together and Settings tiles exist")
+	_expect(tiles.has(&"hub_together") and tiles.has(&"hub_settings") and tiles.has(&"hub_credits"),
+		"Play together, Settings and Credits tiles exist")
 	var lm := root.get_node(^"LocalizationManager")
 	for entry: Dictionary in available:
 		var tile: Node = tiles.get(StringName("hub_game_" + String(entry["id"])))
@@ -131,6 +136,89 @@ func _test_hub_fits() -> void:
 		_expect(below, "%dx%d: no tile in the top 15%%" % [screen.x, screen.y])
 	hub.queue_free()
 	await process_frame
+
+
+func _test_credits_screen() -> void:
+	_begin("the credits name the students, UTFPR, Kenney and every sound author, and fit the window")
+	var credits: Control = (load("res://scenes/credits.tscn") as PackedScene).instantiate()
+	root.add_child(credits)
+	for screen: Vector2 in [Vector2(1920, 1080), Vector2(1280, 720), Vector2(800, 600)]:
+		credits.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		credits.size = screen
+		for i in 8:
+			await process_frame
+		var back: Control = credits.find_child("Back", true, false)
+		var rect: Rect2 = back.get_global_rect()
+		_expect(Rect2(Vector2.ZERO, screen).encloses(rect.grow(-1.0)), "%dx%d: the back tile is on screen" % [screen.x, screen.y])
+	var logo := credits.find_child("Logo", true, false) as TextureRect
+	_expect(logo != null and logo.texture != null, "the UTFPR logo is shown")
+	var names: Array[String] = []
+	for label: Node in credits.find_children("Student_*", "Label", true, false):
+		names.append((label as Label).text)
+	_expect(names == ["Lucas Ribeiro de Carvalho", "João K.", "Lucas Stadler"], "the three students are named, in order (%s)" % [names])
+	var authors := credits.find_child("Authors", true, false)
+	_expect(authors != null and authors.get_child_count() == credits.SOUND_AUTHORS.size(), "every sound author has a line")
+	var tracks := credits.find_child("Tracks", true, false)
+	_expect(tracks != null and tracks.get_child_count() == credits.MUSIC.size() * 3, "every track has its title, author and license")
+	if tracks != null and tracks.get_child_count() == 15:
+		_expect((tracks.get_child(0) as Label).text == "Eye of the Storm", "the first track is named")
+		_expect((tracks.get_child(13) as Label).text.contains("wrathgames.com/blog"), "Happy Land carries the credit its author asks for")
+		_expect((tracks.get_child(14) as Label).text == "CC BY 3.0", "and its license")
+	credits.queue_free()
+	await process_frame
+
+
+func _test_settings_refit_when_font_changes() -> void:
+	_begin("turning the dyslexia font on while settings is open keeps the page on screen")
+	var settings: Node = (load("res://scenes/settings.tscn") as PackedScene).instantiate()
+	root.add_child(settings)
+	await process_frame
+	var panel: Control = settings.get_node("Panel")
+	var layout: Control = panel.get("_layout")
+	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	panel.position = Vector2.ZERO
+	panel.size = Vector2(1920, 1080)
+	panel.call("_show_page", 2)
+	for i in 8:
+		await process_frame
+	var plain_fit := float(panel.get("_layout_fit"))
+	GameFonts.apply(true)
+	for i in 8:
+		await process_frame
+	_expect(float(panel.get("_layout_fit")) < plain_fit, "the page scales down for the wider font")
+	_expect(layout.position.y >= 0.0, "the top of the page is on screen")
+	_expect(layout.get_global_rect().end.y <= panel.size.y + 1.0, "the bottom of the page is on screen")
+	GameFonts.apply(false)
+	for i in 8:
+		await process_frame
+	_expect(is_equal_approx(float(panel.get("_layout_fit")), plain_fit), "the page returns to its size with the plain font")
+	settings.queue_free()
+	await process_frame
+
+
+func _test_title_card_fits_with_dyslexia_font() -> void:
+	_begin("with the dyslexia font on, Traffic's longest instructions still fit the title card")
+	GameFonts.apply(true)
+	var lm := root.get_node(^"LocalizationManager")
+	lm.call("set_locale", "pt-br")
+	var settings: GameSettings = root.get_node(^"SaveManager").call("get_settings")
+	var difficulty := settings.difficulty
+	settings.difficulty = 2
+	var game: Control = (load("res://scenes/minigames/traffic.tscn") as PackedScene).instantiate()
+	root.add_child(game)
+	game.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	game.position = Vector2.ZERO
+	game.size = Vector2(1920, 1080)
+	for i in 8:
+		await process_frame
+	var card := game.find_child("Card", true, false) as Control
+	_expect(card != null and card.get_combined_minimum_size().y <= game.size.y, "the card is no taller than the window")
+	_expect(card != null and card.modulate.a == 1.0, "the card shows once it fits")
+	game.queue_free()
+	await process_frame
+	settings.difficulty = difficulty
+	lm.call("set_locale", "en")
+	GameFonts.apply(false)
 
 
 func _test_hub_fits_with_dyslexia_font() -> void:
@@ -279,6 +367,25 @@ func _test_real_route_records_return_target() -> void:
 		"the hub is the return target and the current scene")
 	unload_current_scene()
 	await process_frame
+
+
+func _test_scene_change_stops_speech_and_picks_music() -> void:
+	_begin("a scene change stops narration and picks the music")
+	var audio := root.get_node(^"AudioManager")
+	audio.get("_narration_queue").append(&"calibrate_left")
+	_sm.call("open_minigame", &"traffic")
+	await scene_changed
+	_expect(audio.call("queued_narration_count") == 0, "a line still queued does not reach the next screen")
+	_expect(audio.call("music_id") == &"traffic", "a game plays its own track")
+	_sm.call("open_settings")
+	await scene_changed
+	_expect(audio.call("music_id") == &"traffic", "settings keeps the game's track")
+	_sm.call("open_credits")
+	await scene_changed
+	_expect(audio.call("music_id") == &"menu", "credits plays the menu track")
+	_sm.call("open_hub")
+	await scene_changed
+	_expect(audio.call("music_id") == &"menu", "and the hub carries on with it")
 
 
 func _test_scores_per_minigame() -> void:

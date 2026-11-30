@@ -8,8 +8,12 @@ signal scene_unavailable(id: StringName, path: String)
 const CALIBRATION_SCENE: String = "res://addons/utfpr_kinect/ui/calibration.tscn"
 const SETTINGS_SCENE: String = "res://scenes/settings.tscn"
 const LOBBY_SCENE: String = "res://addons/utfpr_kinect/ui/lobby.tscn"
+const NO_TOUCH_SCENE: String = "res://addons/utfpr_kinect/ui/no_touch_editor.tscn"
 const HUB_SCENE: String = "res://scenes/hub.tscn"
+const CREDITS_SCENE: String = "res://scenes/credits.tscn"
 const HUB_ID: StringName = &"hub"
+const CREDITS_ID: StringName = &"credits"
+const MENU_MUSIC: StringName = &"menu"
 const Minigames = preload("res://data/minigames.gd")
 const BASE_CANVAS := Vector2(1920.0, 1080.0)
 ## Smallest canvas-to-window scale in a minigame. A smaller window gets a smaller canvas instead, so 24 px text stays at least 18 px on screen.
@@ -23,12 +27,34 @@ var _current: StringName = &""
 var _return_target: StringName = HUB_ID
 ## Only the minigames lay out for a small canvas; the module screens assume 1920 x 1080 or larger.
 var _readable_canvas := false
+## The window mode fullscreen returns to.
+var _windowed_mode := Window.MODE_WINDOWED
 
 
 func _ready() -> void:
 	_fit_window_to_screen()
 	get_tree().root.size_changed.connect(_fit_canvas)
 	_fit_canvas()
+
+
+## Alt+Enter toggles fullscreen. Handled in _input so a focused button does not also take the Enter.
+func _input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo or not key.alt_pressed:
+		return
+	if key.keycode != KEY_ENTER and key.keycode != KEY_KP_ENTER:
+		return
+	get_viewport().set_input_as_handled()
+	toggle_fullscreen()
+
+
+func toggle_fullscreen() -> void:
+	var window := get_tree().root
+	if window.mode == Window.MODE_FULLSCREEN or window.mode == Window.MODE_EXCLUSIVE_FULLSCREEN:
+		window.mode = _windowed_mode
+	else:
+		_windowed_mode = window.mode
+		window.mode = Window.MODE_FULLSCREEN
 
 
 ## A 1920 x 1080 window on a 1080 p screen runs under the taskbar and past the
@@ -80,6 +106,15 @@ func open_settings() -> void:
 	_go(&"settings", _registered.get(&"settings", SETTINGS_SCENE))
 
 
+## The no-touch areas editor. It returns to Settings, where it is opened from.
+func open_no_touch() -> void:
+	_go(&"no_touch", _registered.get(&"no_touch", NO_TOUCH_SCENE))
+
+
+func open_credits() -> void:
+	_go(CREDITS_ID, _registered.get(CREDITS_ID, CREDITS_SCENE))
+
+
 func open_hub() -> void:
 	_go(HUB_ID, _registered.get(HUB_ID, HUB_SCENE))
 
@@ -128,9 +163,19 @@ func _go(id: StringName, path: String) -> void:
 		return
 	_current = id
 	set_return_target(id)
+	AudioManager.stop_instruction()
+	_play_music_for(id)
 	# The new scene is in the tree once scene_changed fires.
 	await get_tree().scene_changed
 	connect_screen(get_tree().current_scene)
+
+
+## Settings, the lobby and calibration keep whatever is playing, so a game's track carries on behind them.
+func _play_music_for(id: StringName) -> void:
+	if id == HUB_ID or id == CREDITS_ID:
+		AudioManager.play_music(MENU_MUSIC)
+	elif Minigames.is_registered(id):
+		AudioManager.play_music(Minigames.find(id).get("music", id))
 
 
 ## Routes a module screen's "done" signal: calibration to the hub, the lobby to the return target. Safe to call on any node and more than once.
@@ -143,6 +188,10 @@ func connect_screen(node: Node) -> void:
 		var lobby := node as UTFKctPlayLobby
 		if not lobby.closed.is_connected(_on_lobby_closed):
 			lobby.closed.connect(_on_lobby_closed)
+	elif node is UTFKctNoTouchEditor:
+		var editor := node as UTFKctNoTouchEditor
+		if not editor.closed.is_connected(open_settings):
+			editor.closed.connect(open_settings)
 
 
 func _on_calibration_finished(_skipped: bool) -> void:

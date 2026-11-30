@@ -4,8 +4,6 @@
 extends RefCounted
 
 
-# --- Points ------------------------------------------------------------------
-
 ## Points for one vehicle leaving its last crossroad, before the multiplier.
 const POINTS_CAR := 5
 ## Police, fire truck, ambulance.
@@ -16,15 +14,11 @@ const POINTS_BIG := 20
 const POINTS_PEDESTRIAN := 5
 
 
-# --- Survival multiplier -----------------------------------------------------
-
 ## Every MULTIPLIER_STEP_SECONDS survived adds MULTIPLIER_STEP to the multiplier.
 const MULTIPLIER_STEP_SECONDS := 30.0
 const MULTIPLIER_STEP := 0.5
 const MULTIPLIER_MAX := 5.0
 
-
-# --- Signals -----------------------------------------------------------------
 
 ## Seconds to hold a hand on a traffic light to switch it. 0 uses the player's own hold time from settings.
 const SIGNAL_HOLD_SECONDS := 0.6
@@ -32,8 +26,6 @@ const SIGNAL_HOLD_SECONDS := 0.6
 ## The player's saved choice in Settings, Game look, wins.
 const ONE_SIGNAL_DEFAULT := false
 
-
-# --- Vehicles ----------------------------------------------------------------
 
 ## length is bumper to bumper, speed is metres per second.
 const VEHICLES := {
@@ -45,16 +37,12 @@ const VEHICLES := {
 const MIN_GAP := 1.5
 
 
-# --- New crossroads ----------------------------------------------------------
-
 ## Map sizes in the order they open up, as [columns, rows]. Every road crosses
 ## every other road at a crossroad, so a new row brings one crossroad per column.
 const LAYOUTS: Array[Vector2i] = [Vector2i(1, 1), Vector2i(2, 1), Vector2i(2, 2), Vector2i(3, 2)]
 ## Seconds a new crossroad spends being built before traffic uses it.
 const BUILD_SECONDS := 4.0
 
-
-# --- Per difficulty ----------------------------------------------------------
 
 ## Easy, Normal, Hard.
 ## interval_*: seconds between vehicles on one lane, at the start and after ramp_seconds.
@@ -101,22 +89,16 @@ const TUNING: Array[Dictionary] = [
 ]
 
 
-# --- Trains ------------------------------------------------------------------
-
 ## Seconds before a train when vehicles stop entering a box they could not clear
 ## with the barriers down. Long enough for the slowest vehicle to get over the track.
 const TRAIN_CLEAR_LEAD := 9.0
 
-
-# --- Pedestrians -------------------------------------------------------------
 
 ## Walking speed.
 const PED_SPEED := 2.4
 ## Most pedestrians on one crossroad at a time.
 const PED_MAX_PER_CROSSROAD := 14
 
-
-# --- Lost-round pressure -----------------------------------------------------
 
 ## The jam and pedestrian clocks count back at this rate once the problem clears.
 const PRESSURE_RECOVERY_RATE := 1.0

@@ -23,7 +23,6 @@ const GAME_OVERRIDES: PackedStringArray = [
 	"ui.accessibility.tiles.acc_more",
 	"ui.accessibility.note.acc_motion",
 	"ui.accessibility.title",
-	"ui.accessibility.tiles.acc_done",
 ]
 const FIXTURE_DIRECTORY: String = "res://tests/fixtures/locales"
 const FALLBACK_LOCALE: String = "en"
@@ -108,7 +107,7 @@ func _test_tables_load() -> void:
 		"text() agrees with the English table for a known key"
 	)
 	_expect(
-		str(_de.get("calibration.got_it", "")) == "Geschafft",
+		str(_de.get("calibration.got_it", "")) == "Geschafft!",
 		"the German table holds German words, not a copy of English"
 	)
 	_expect(

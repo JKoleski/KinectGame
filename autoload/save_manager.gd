@@ -21,8 +21,14 @@ const KEY_TRAFFIC_ONE_SIGNAL: String = "traffic_one_signal"
 const KEY_MODEL_STYLE: String = "model_style"
 const KEY_EXTRA_GRAPHICS: String = "extra_graphics"
 const KEY_DYSLEXIC_FONT: String = "dyslexic_font"
+const KEY_SLICE_HAND_SIZE: String = "slice_hand_size"
+const KEY_VOLUME: String = "volume"
+const KEY_MUSIC_VOLUME: String = "music_volume"
+const KEY_VOICE_VOLUME: String = "voice_volume"
+const KEY_VOICE_SPEED: String = "voice_speed"
 ## Locale code ("en", "de"), stored for LocalizationManager, which decides whether the game ships it.
 const KEY_LOCALE: String = "locale"
+const SliceConfig = preload("res://minigames/energy_slice/energy_slice_config.gd")
 
 var _settings: GameSettings = null
 
@@ -31,6 +37,9 @@ func _ready() -> void:
 	# Narration follows the saved switch from the first line, not only after the settings screen.
 	_apply_voice(get_settings())
 	settings_changed.connect(_apply_voice)
+	_apply_volume(get_settings())
+	settings_changed.connect(_apply_volume)
+	settings_changed.connect(_apply_cursor_size)
 	GameFonts.apply(get_settings().dyslexic_font)
 	settings_changed.connect(_apply_font)
 
@@ -58,6 +67,11 @@ func save_settings(settings: GameSettings = null) -> void:
 	config.set_value(SECTION_GAME, KEY_MODEL_STYLE, current.model_style)
 	config.set_value(SECTION_GAME, KEY_EXTRA_GRAPHICS, current.extra_graphics)
 	config.set_value(SECTION_GAME, KEY_DYSLEXIC_FONT, current.dyslexic_font)
+	config.set_value(SECTION_GAME, KEY_SLICE_HAND_SIZE, current.slice_hand_size)
+	config.set_value(SECTION_GAME, KEY_VOLUME, current.volume)
+	config.set_value(SECTION_GAME, KEY_MUSIC_VOLUME, current.music_volume)
+	config.set_value(SECTION_GAME, KEY_VOICE_VOLUME, current.voice_volume)
+	config.set_value(SECTION_GAME, KEY_VOICE_SPEED, current.voice_speed)
 	if not current.locale.is_empty():
 		config.set_value(SECTION_GAME, KEY_LOCALE, current.locale)
 	config.set_value(SECTION_META, "saved_at", Time.get_unix_time_from_system())
@@ -87,6 +101,17 @@ func save_locale(code: String) -> void:
 
 func _apply_voice(settings: GameSettings) -> void:
 	AudioManager.set_narration_enabled(settings.voice_instructions)
+
+
+func _apply_cursor_size(settings: GameSettings) -> void:
+	GlobalSettings.apply_cursor_size(settings.slice_hand_size)
+
+
+func _apply_volume(settings: GameSettings) -> void:
+	AudioManager.set_volume(settings.volume)
+	AudioManager.set_music_volume(settings.music_volume)
+	AudioManager.set_voice_volume(settings.voice_volume)
+	AudioManager.set_voice_speed(settings.voice_speed)
 
 
 func _apply_font(settings: GameSettings) -> void:
@@ -123,6 +148,13 @@ func _read() -> GameSettings:
 		GameSettings.MODEL_STYLES.size())
 	settings.extra_graphics = _read_bool(config, section, KEY_EXTRA_GRAPHICS, settings.extra_graphics)
 	settings.dyslexic_font = _read_bool(config, section, KEY_DYSLEXIC_FONT, settings.dyslexic_font)
+	settings.slice_hand_size = _read_clamped(config, section, KEY_SLICE_HAND_SIZE, settings.slice_hand_size,
+		SliceConfig.HAND_SIZE_MIN, SliceConfig.HAND_SIZE_MAX)
+	settings.volume = _read_clamped(config, section, KEY_VOLUME, settings.volume, 0, 100)
+	settings.music_volume = _read_clamped(config, section, KEY_MUSIC_VOLUME, settings.music_volume, 0, 100)
+	settings.voice_volume = _read_clamped(config, section, KEY_VOICE_VOLUME, settings.voice_volume, 0, 100)
+	settings.voice_speed = _read_clamped(config, section, KEY_VOICE_SPEED, settings.voice_speed,
+		-GameSettings.VOICE_SPEED_LIMIT, GameSettings.VOICE_SPEED_LIMIT)
 	var locale: Variant = config.get_value(section, KEY_LOCALE, "")
 	settings.locale = locale if typeof(locale) == TYPE_STRING else ""
 	return settings
@@ -141,6 +173,15 @@ func _read_choice(config: ConfigFile, section: String, key: String, fallback: in
 		return fallback
 	var index := int(value)
 	return index if index >= 0 and index < count else fallback
+
+
+## A number kept inside its range. A value that is not a number falls back to the default.
+func _read_clamped(config: ConfigFile, section: String, key: String, fallback: int, low: int, high: int) -> int:
+	var value: Variant = config.get_value(section, key, fallback)
+	var t := typeof(value)
+	if t != TYPE_FLOAT and t != TYPE_INT:
+		return fallback
+	return clampi(int(value), low, high)
 
 
 func _read_bool(config: ConfigFile, section: String, key: String, fallback: bool) -> bool:

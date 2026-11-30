@@ -19,8 +19,6 @@ const RECYCLABLE: StringName = &"recyclable"
 const RECYCLABLES: Array[StringName] = [PAPER, PLASTIC, GLASS, METAL]
 
 
-# --- Per difficulty ----------------------------------------------------------
-
 ## Easy, Normal, Hard.
 ## bins: the bins on screen, left to right.
 ## score_multiplier: applied to everything scored or lost.
@@ -35,6 +33,7 @@ const RECYCLABLES: Array[StringName] = [PAPER, PLASTIC, GLASS, METAL]
 ## interval_start, interval_min: time between new items, at the start and after ramp_seconds.
 ## belt_slots_per_second: how fast items ride toward the front.
 ## time_limit: the round ends here. 0 means no limit.
+## bin_gap_share: space between neighbouring bins as a share of the view width. Without it, SortItRules.BIN_GAP_SHARE.
 const DIFFICULTIES: Array[Dictionary] = [
 	{
 		"bins": [RECYCLABLE, ORGANIC] as Array[StringName],
@@ -45,6 +44,7 @@ const DIFFICULTIES: Array[Dictionary] = [
 		"interval_start": 6.0, "interval_min": 2.5, "ramp_seconds": 240.0,
 		"belt_slots_per_second": 0.8,
 		"time_limit": 0.0,
+		"bin_gap_share": 0.2,
 	},
 	{
 		"bins": [PAPER, PLASTIC, GLASS, METAL] as Array[StringName],
@@ -69,8 +69,6 @@ const DIFFICULTIES: Array[Dictionary] = [
 ]
 
 
-# --- Points ------------------------------------------------------------------
-
 ## Points for an item in the right bin, before the multiplier, on the first try and after a wrong one.
 const POINTS_FIRST_TRY := 10
 const POINTS_RETRY := 5
@@ -86,8 +84,6 @@ const THREE_STARS_AT := 0.85
 const STARS_MIN_ITEMS := 10
 
 
-# --- Hands -------------------------------------------------------------------
-
 ## Hold still on an item to pick it up. 0 uses the player's own hold time from settings.
 ## The item stops on the belt while a hand holds on it.
 const PICK_HOLD_SECONDS := 0.6
@@ -102,8 +98,6 @@ const PICK_RADIUS_SHARE := 0.09
 const GRAB_RADIUS_SCALE := 1.5
 
 
-# --- Belt --------------------------------------------------------------------
-
 ## Slots between the front of the line and where items come in.
 const BELT_SLOTS := 8.0
 ## Most items on the belt at once. New items wait until there is room.
@@ -114,21 +108,15 @@ const FIRST_SPAWN_AT := 0.5
 const BOUNCE_WAIT_SHARE := 0.5
 
 
-# --- Playing together --------------------------------------------------------
-
 const MAX_PLAYERS := 6
 ## Each extra player brings items this much faster: 0.35 means 35 percent.
 const SPAWN_SPEEDUP_PER_PLAYER := 0.35
 
 
-# --- Feedback ----------------------------------------------------------------
-
 ## How long the right bin glows after a wrong drop. It pulses at HINT_PULSE_HZ, well under 3 Hz.
 const HINT_SECONDS := 1.6
 const HINT_PULSE_HZ := 1.25
 
-
-# --- Bins --------------------------------------------------------------------
 
 ## CONAMA Resolution 275/2001: paper blue, plastic red, glass green, metal yellow, organic brown.
 const BIN_COLOURS: Dictionary = {
@@ -140,8 +128,6 @@ const BIN_COLOURS: Dictionary = {
 	RECYCLABLE: Color("f4f6f8"),
 }
 
-
-# --- Items -------------------------------------------------------------------
 
 ## Whether the "Remove hard items" setting starts on. The player's saved choice wins.
 const REMOVE_HARD_ITEMS_DEFAULT := false

@@ -51,14 +51,17 @@ godot --headless --path . --script res://addons/utfpr_kinect/tests/test_four_cor
 
 ## As suítes
 
-O jogo tem 14 suítes em `tests/`:
+O jogo tem 17 suítes em `tests/`:
 
 - `test_energy_slice.gd`
 - `test_energy_slice_multiplayer.gd`
 - `test_sort_it.gd`
 - `test_plant_city.gd`
 - `test_traffic.gd`
+- `test_ecobot.gd`
+- `test_salvar_e_descartar.gd`
 - `test_hub.gd`
+- `test_navigation.gd`
 - `test_calibration_flow.gd`
 - `test_ui.gd`
 - `test_audio.gd`
@@ -68,7 +71,7 @@ O jogo tem 14 suítes em `tests/`:
 - `test_shadow_gameplay.gd`
 - `test_module_boundary.gd`
 
-O módulo tem mais 10 em `addons/utfpr_kinect/tests/`, que também rodam a partir
+O módulo tem mais 12 em `addons/utfpr_kinect/tests/`, que também rodam a partir
 deste projeto:
 
 - `test_module_screens.gd`
@@ -81,6 +84,11 @@ deste projeto:
 - `test_shadow_receiver.gd`
 - `test_player_cursors.gd`
 - `test_hand_states.gd`
+- `test_bridge_unpacker.gd`
+- `test_input_regressions.gd`
+
+O `test_navigation.gd` leva cada jogo registrado pelo bloco na tela de jogos, pelo
+botão Ajustes e de volta, e pelo botão Jogos até a tela de jogos.
 
 Vale conhecer o `test_module_boundary.gd`. Ele falha quando um arquivo do
 módulo cita um autoload do jogo ou um caminho fora do addon, e é isso que

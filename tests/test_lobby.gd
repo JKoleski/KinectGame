@@ -446,12 +446,12 @@ func _test_language_switch_while_open() -> void:
 	var calibration := (load(CALIBRATION_SCENE) as PackedScene).instantiate()
 	root.add_child(calibration)
 	await process_frame
-	var steps: Array = calibration.get_script().get_script_constant_map()["STEPS"]
+	var start_keys: Dictionary = calibration.get_script().get_script_constant_map()["START_KEYS"]
 	var prompt := calibration.get("_prompt") as Label
 	var skip := calibration.get("_skip") as Label
 	var english_prompt := prompt.text if prompt != null else ""
 	localization.call("set_locale", "de")
-	_expect(prompt != null and prompt.text == _word(str(steps[0]["prompt_key"])) and prompt.text != english_prompt,
+	_expect(prompt != null and prompt.text == _word(str(start_keys[&"right"])) and prompt.text != english_prompt,
 		"the calibration prompt switches at once (%s)" % [prompt.text if prompt != null else "<none>"])
 	_expect(skip != null and skip.text == _word("calibration.skip"),
 		"and so does the skip line (%s)" % [skip.text if skip != null else "<none>"])

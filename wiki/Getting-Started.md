@@ -66,8 +66,8 @@ you hold still at one edge, the next step waits until you move that step's
 hand toward the new edge, so a hand left at the old edge cannot record the
 next limit.
 
-Press `Space` or `Enter` to skip calibration and use standard settings.
-Skipping saves a default profile, so a mouse player sees calibration once.
+Press `Space` or `Enter` to skip calibration and keep the current settings.
+Skipping saves those settings, so a mouse player sees calibration once.
 Press `F2` at any time to calibrate again.
 
 ## Play with a Kinect

@@ -13,5 +13,9 @@ addons/utfpr_kinect/bridge/**/obj/
 /*.pck
 /*.console.exe
 
+# Output of utility-scripts/build_release, and the bridges it stages for the export
+/utility-scripts/dist/
+/embedded_bridges/
+
 # Python bytecode from the scripts in tools/
 __pycache__/

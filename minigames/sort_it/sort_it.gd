@@ -25,7 +25,6 @@ const TEXT_KEYS := {
 	"correct": "ui.sort_it.correct",
 	"try_again": "ui.sort_it.try_again",
 	"guided": "ui.sort_it.guided",
-	"missed": "ui.sort_it.missed",
 	"stars": "ui.sort_it.stars",
 	"first_try": "ui.sort_it.first_try",
 	"penalty": "ui.sort_it.penalty",
@@ -33,6 +32,9 @@ const TEXT_KEYS := {
 	"over_queue": "ui.sort_it.over_queue",
 	"over_missed": "ui.sort_it.over_missed",
 	"over_wrong": "ui.sort_it.over_wrong",
+	"why_queue": "ui.sort_it.why_queue",
+	"why_missed": "ui.sort_it.why_missed",
+	"why_wrong": "ui.sort_it.why_wrong",
 	"mode_easy": "ui.sort_it.mode_easy",
 	"mode_normal": "ui.sort_it.mode_normal",
 	"mode_hard": "ui.sort_it.mode_hard",
@@ -40,7 +42,9 @@ const TEXT_KEYS := {
 ## In difficulty order: the line the title card adds, and the round-over titles by end reason.
 const MODE_TEXTS: Array[String] = ["mode_easy", "mode_normal", "mode_hard"]
 const OVER_TITLES := {Rules.END_QUEUE: "over_queue", Rules.END_MISSED: "over_missed", Rules.END_WRONG: "over_wrong"}
+const OVER_REASONS := {Rules.END_QUEUE: "why_queue", Rules.END_MISSED: "why_missed", Rules.END_WRONG: "why_wrong"}
 const HOLD_PREFIX := "sort_it_target_"
+const BIN_PICTURE_TILT := 12.0
 const ITEM_TARGET := HOLD_PREFIX + "item_"
 ## Bin targets carry the pointer id, so two seats can drop into one bin at once.
 const BIN_TARGET := HOLD_PREFIX + "bin_"
@@ -59,7 +63,6 @@ const GUIDE_SECONDS := 0.8
 const FADE_SECONDS := 0.5
 ## How fast an item catches up when the line shifts under it, in item widths per second.
 const FOLLOW_ITEMS_PER_SECOND := 6.0
-const FLOAT_SECONDS := 1.1
 ## The last drop's feedback plays out before the round-over card covers it.
 const END_DELAY := 1.0
 const STREAK_SHOW_AT := 3
@@ -76,8 +79,6 @@ var _bin_nodes: Array[Node3D] = []
 var _bin_rects: Array[Rect2] = []
 ## {"bin": index, "left": seconds, "text": String}
 var _hints: Array[Dictionary] = []
-## {"text", "pos", "t"}
-var _floaters: Array[Dictionary] = []
 ## pointer -> seconds its carried item has spent away from every bin.
 var _carry_idle: Dictionary = {}
 ## pointer -> true while that pointer's item was taken with a closed hand.
@@ -172,7 +173,7 @@ func _build_hud_items(row: HBoxContainer) -> void:
 
 
 func _on_layout_changed() -> void:
-	_bin_rects = Rules.bin_rects(rules.bins.size(), size)
+	_bin_rects = Rules.bin_rects(rules.bins.size(), size, rules.bin_gap_share)
 	if _score_label != null:
 		if _is_small():
 			_score_label.add_theme_font_size_override("font_size", 28)
@@ -204,7 +205,6 @@ func _on_round_started() -> void:
 	_visuals.clear()
 	_leaving.clear()
 	_hints.clear()
-	_floaters.clear()
 	_carry_idle.clear()
 	_grabbed.clear()
 	_grab_pending.clear()
@@ -233,7 +233,10 @@ func _on_round_process(delta: float) -> void:
 			_end_in = END_DELAY
 		_end_in -= delta
 		if _end_in <= 0.0:
-			AudioManager.play_sfx(&"minigame_success" if rules.end_reason == Rules.END_TIME else &"lights_off")
+			if rules.end_reason == Rules.END_TIME:
+				AudioManager.play_sfx(&"round_win")
+			else:
+				AudioManager.play_sfx(&"round_over")
 			_finish_round(rules.score)
 		_update_hud()
 		return
@@ -276,13 +279,83 @@ func _show_title() -> void:
 
 
 func _show_game_over() -> void:
-	var lines := PackedStringArray([
-		_t("stars") % rules.stars(),
-		_t("game_over_hint") % _last_score,
-		_t("sorted") % (rules.sorted + rules.guided),
-		_t("first_try") % rules.first_try,
-	])
-	_show_overlay(_t(OVER_TITLES.get(rules.end_reason, "game_over")), "\n".join(lines), _t("retry"), _start_game)
+	var total := rules.sorted + rules.guided
+	var reason := ""
+	if OVER_REASONS.has(rules.end_reason):
+		reason = _t(OVER_REASONS[rules.end_reason])
+		if reason.contains("%d"):
+			reason = reason % total
+	var stats := PackedStringArray([_t("sorted") % total, _t("first_try") % rules.first_try])
+	_show_result(_t(OVER_TITLES.get(rules.end_reason, "game_over")), reason, rules.stars(), stats, _correction_art())
+
+
+## The item that ended the round beside the bin it belongs in, or null when no single item did.
+func _correction_art() -> Control:
+	if rules.ending_item == &"":
+		return null
+	var tier := _result_tier()
+	var large := tier == 0
+	var side := 200.0 if large else (120.0 if tier == 1 else 84.0)
+	var font_size := 34 if large else 22
+	var row := HBoxContainer.new()
+	row.name = "Correction"
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 20 if large else 10)
+	var item_id := rules.ending_item
+	var item := StageViewport.posed_model(Rules.item_model_path(item_id), Rules.item_tilt(item_id), Rules.item_turn(item_id))
+	var item_name := Label.new()
+	item_name.text = _t(String(Rules.item_key(item_id)))
+	item_name.theme_type_variation = &"BodyLabel"
+	item_name.add_theme_font_size_override("font_size", font_size)
+	row.add_child(_picture_over_label(item, side, item_name))
+	var arrow := TextureRect.new()
+	arrow.texture = load(UiIcons.path("gi_arrowRight.png"))
+	arrow.custom_minimum_size = Vector2(side, side) * 0.42
+	arrow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	arrow.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	arrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	arrow.modulate = get_theme_color(&"text_soft", &"GameColors")
+	arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(arrow)
+	var bin := StageViewport.posed_model(Rules.bin_model_path(rules.ending_bin), BIN_PICTURE_TILT, 0.0)
+	row.add_child(_picture_over_label(bin, side, _bin_chip(rules.ending_bin, font_size)))
+	return row
+
+
+func _picture_over_label(model: Node3D, side: float, label: Control) -> VBoxContainer:
+	var stack := VBoxContainer.new()
+	stack.alignment = BoxContainer.ALIGNMENT_CENTER
+	stack.add_theme_constant_override("separation", 6)
+	var picture := StageViewport.model_picture(model, side)
+	picture.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	stack.add_child(picture)
+	label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	stack.add_child(label)
+	return stack
+
+
+## The bin's name on its own colour, like the strip under each bin in play.
+func _bin_chip(bin: StringName, font_size: int) -> PanelContainer:
+	var ink: Color = Rules.BIN_COLOURS[bin]
+	var box := StyleBoxFlat.new()
+	box.bg_color = ink
+	box.border_color = get_theme_color(&"text_dark", &"GameColors")
+	box.set_border_width_all(3)
+	box.set_corner_radius_all(14)
+	box.content_margin_left = 18.0
+	box.content_margin_right = 18.0
+	box.content_margin_top = 2.0
+	box.content_margin_bottom = 4.0
+	var chip := PanelContainer.new()
+	chip.add_theme_stylebox_override("panel", box)
+	var word := Label.new()
+	word.text = _bin_name(bin)
+	word.theme_type_variation = &"BodyLabel"
+	word.add_theme_font_size_override("font_size", font_size)
+	word.add_theme_color_override("font_color",
+		get_theme_color(&"text_dark", &"GameColors") if ink.get_luminance() > 0.5 else Color.WHITE)
+	chip.add_child(word)
+	return chip
 
 #endregion
 
@@ -395,6 +468,7 @@ func _on_hand_state_changed(pointer: StringName, state: int) -> void:
 func _take(uid: int, pointer: StringName) -> bool:
 	if uid == 0 or not rules.claim(uid, pointer):
 		return false
+	AudioManager.play_sfx(&"item_pick", true)
 	_carry_idle[pointer] = 0.0
 	return true
 
@@ -409,25 +483,25 @@ func _drop(uid: int, bin: int, pointer: StringName) -> void:
 	var right := rules.bins.find(outcome.correct_bin)
 	match outcome.result:
 		&"correct":
-			AudioManager.play_sfx(&"confirm")
+			AudioManager.play_sfx(&"good_drop")
 			_send_away(uid, _bin_mouth(bin), SINK_SECONDS)
-			_float(_t("correct") % int(outcome.points), _bin_mouth(bin))
+			_cheer(_t("correct") % int(outcome.points), _bin_mouth(bin))
 			if int(outcome.streak) >= STREAK_SHOW_AT:
-				_float(_t("streak") % int(outcome.streak), _bin_mouth(bin) + Vector2(0.0, -_item_px() * 0.5))
+				_cheer(_t("streak") % int(outcome.streak), _bin_mouth(bin), Stickers.Kind.BONUS, 1.15)
 			if not _reduced_motion():
 				_pop(_bin_nodes[bin], Vector3(1.12, 0.86, 1.12))
 		&"wrong":
-			AudioManager.play_sfx(&"lights_off")
+			AudioManager.play_sfx(&"mistake")
 			_glide_home(uid, at, true)
 			_hint(right, _t("try_again") % _bin_name(rules.bins[right]))
 			_float_penalty(int(outcome.penalty), _bin_mouth(bin))
 		&"lost":
-			AudioManager.play_sfx(&"lights_off")
+			AudioManager.play_sfx(&"mistake")
 			_glide_home(uid, at, true)
 			_hint(right, _t("guided") % _bin_name(rules.bins[right]))
 			_float_penalty(int(outcome.penalty), _bin_mouth(bin))
 		&"guided":
-			AudioManager.play_sfx(&"lights_off")
+			AudioManager.play_sfx(&"mistake")
 			_send_away(uid, _bin_mouth(right), GUIDE_SECONDS)
 			_hint(right, _t("guided") % _bin_name(rules.bins[right]))
 			_float_penalty(int(outcome.penalty), _bin_mouth(bin))
@@ -512,10 +586,9 @@ func _on_missed(uid: int, penalty: int) -> void:
 	if not _visuals.has(uid):
 		return
 	var at: Vector2 = _visuals[uid].pos
-	AudioManager.play_sfx(&"lights_off")
+	AudioManager.play_sfx(&"item_lost")
 	_send_away(uid, at + Vector2(-_item_px() * 1.5, 0.0), FADE_SECONDS)
-	_float(_t("missed"), at + Vector2(_item_px(), 0.0))
-	_float_penalty(penalty, at + Vector2(_item_px(), -_item_px() * 0.5))
+	_float_penalty(penalty, at + Vector2(_item_px(), _item_px()))
 
 
 func _glide_home(uid: int, from: Vector2, arc: bool) -> void:
@@ -570,10 +643,6 @@ func _update_visuals(delta: float) -> void:
 			continue
 		var eased := ease(float(leaving.t), -2.0)
 		_place_node(node, Vector2(leaving.from).lerp(leaving.to, eased), px * (1.0 - 0.7 * eased))
-	for i in range(_floaters.size() - 1, -1, -1):
-		_floaters[i].t = float(_floaters[i].t) + delta / FLOAT_SECONDS
-		if float(_floaters[i].t) >= 1.0:
-			_floaters.remove_at(i)
 
 
 func _build_bins() -> void:
@@ -585,7 +654,7 @@ func _build_bins() -> void:
 		node.name = "Bin_%s" % String(bin)
 		_actors.add_child(node)
 		_bin_nodes.append(node)
-	_bin_rects = Rules.bin_rects(rules.bins.size(), size)
+	_bin_rects = Rules.bin_rects(rules.bins.size(), size, rules.bin_gap_share)
 	_place_bins()
 
 
@@ -606,21 +675,20 @@ func _bin_name(bin: StringName) -> String:
 
 
 func _hint(bin: int, text: String) -> void:
+	var rect := _bin_rects[bin]
+	var fresh := true
 	for hint in _hints:
 		if int(hint.bin) == bin:
 			hint.left = Config.HINT_SECONDS
-			hint.text = text
-			return
-	_hints.append({"bin": bin, "left": Config.HINT_SECONDS, "text": text})
-
-
-func _float(text: String, at: Vector2) -> void:
-	_floaters.append({"text": text, "pos": at, "t": 0.0})
+			fresh = false
+	if fresh:
+		_hints.append({"bin": bin, "left": Config.HINT_SECONDS})
+	_cheer(text, Vector2(rect.get_center().x, rect.position.y - _reach_up() * 0.35), Stickers.Kind.INFO, 0.8, Config.HINT_SECONDS, "idea")
 
 
 func _float_penalty(penalty: int, at: Vector2) -> void:
 	if penalty > 0:
-		_float(_t("penalty") % penalty, at + Vector2(0.0, -_item_px() * 0.5))
+		_cheer(_t("penalty") % penalty, at, Stickers.Kind.BAD)
 
 
 ## A quick squash that springs back when a bin takes an item.
@@ -729,8 +797,6 @@ func _draw_fx() -> void:
 		var rect := _bin_rects[int(hint.bin)]
 		var glow := 0.9 if calm else 0.55 + 0.35 * sin(TAU * Config.HINT_PULSE_HZ * float(hint.left))
 		_fx.draw_rect(rect.grow(6.0), Color(ACCENT, glow), false, 8.0)
-		_draw_centered(String(hint.text), Vector2(rect.get_center().x, rect.position.y - _reach_up() * 0.35),
-			label_size + 4, ACCENT, maxf(rect.size.x * 1.6, 240.0), _fx)
 	for hand: StringName in _game_hand_ids():
 		var claimed := String(UTFKctInputManager.get_hand_owner(hand))
 		if not claimed.begins_with(HOLD_PREFIX):
@@ -744,11 +810,6 @@ func _draw_fx() -> void:
 			var uid := int(claimed.trim_prefix(ITEM_TARGET))
 			if _visuals.has(uid):
 				_fx.draw_arc(_visuals[uid].pos, px * 0.62, 0.0, TAU, 40, Color(1, 1, 1, 0.55), 4.0, true)
-	for floater in _floaters:
-		var t := float(floater.t)
-		var rise := 0.0 if calm else px * 0.6 * t
-		_draw_centered(String(floater.text), Vector2(floater.pos) - Vector2(0.0, rise), label_size + 8,
-			Color(Color.WHITE, 1.0 - t * t), -1.0, _fx)
 
 
 ## A ring that empties around the item about to leave, and a bar that drains while the belt is too full.
@@ -764,6 +825,6 @@ func _draw_belt_warnings(px: float, label_size: int) -> void:
 	var belt_top := size.y * BELT_Y_SHARE - px * 0.75
 	var bar := Rect2(0.0, belt_top - 10.0, size.x * (1.0 - danger), 10.0)
 	_fx.draw_rect(bar, ACCENT)
-	_draw_centered(_t("belt_full"), Vector2(size.x * 0.5, belt_top - 18.0), label_size + 6, ACCENT, -1.0, _fx)
+	_draw_notice(_t("belt_full"), Vector2(size.x * 0.5, belt_top - 18.0), Stickers.Kind.BAD, _fx)
 
 #endregion

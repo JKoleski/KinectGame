@@ -12,7 +12,7 @@
 [![Game text: en, de, pt-BR](https://img.shields.io/badge/game%20text-en%20%7C%20de%20%7C%20pt--BR-8A4FFF)](locales)
 [![Last commit](https://img.shields.io/github/last-commit/lucthesloth/KinectGame)](https://github.com/lucthesloth/KinectGame/commits/main)
 
-Four Kinect minigames about a cleaner city, picked from one hub:
+Six Kinect minigames about a cleaner city, picked from one hub:
 
 - **Energy Slice.** Sweep your hands through flying oil, gas and coal, and
   leave water, wind and solar alone.
@@ -22,6 +22,10 @@ Four Kinect minigames about a cleaner city, picked from one hub:
   that every district of a generated city reaches its goals.
 - **Traffic conductor.** Switch the lights of a growing city and keep the
   traffic jam small for as long as you can.
+- **EcoBot.** Pick each recyclable item up and carry it to the right bin across three city
+  sectors, with no timer and no lives.
+- **Salvar e Descartar.** Carry clean energy to its structure and discard the
+  bad energy, over three phases.
 
 Every minigame plays on Kinect v1, Kinect v2 and the mouse. Kinect v2 and the
 mouse also report open and closed hands. Sort it, Plant the city and Traffic
@@ -41,14 +45,16 @@ would reset saved settings.
 
 ## How to play
 
-The hub shows one large tile per minigame, plus Play together and Settings.
-Hold a hand still on a tile, or click it, to open it. Every minigame starts
-on a title panel with its instructions and a Start button. Its title, pause
-and end panels all have a Games button that goes back to the hub.
+The hub shows one large tile per minigame, plus Play together, Settings and Credits.
+Hold a hand still on a tile, or click it, to open it. Energy Slice, Sort
+it, Plant the city and Traffic conductor start on a title panel with their
+instructions and a Start button. EcoBot and Salvar e Descartar keep their own
+start screens, with a Play button. Every game's start, pause and end panels
+have a Games button that goes back to the hub.
 
-The Difficulty setting applies to every minigame. The
-[KinectGame wiki](https://github.com/lucthesloth/KinectGame/wiki) has a page
-per game with its rules and difficulty levels.
+The Difficulty setting applies to every minigame except EcoBot and Salvar e
+Descartar. The [KinectGame wiki](https://github.com/lucthesloth/KinectGame/wiki)
+has each game's rules and difficulty levels.
 
 ### Energy Slice
 
@@ -61,8 +67,8 @@ per game with its rules and difficulty levels.
 - Targets arrive faster over the first 95 seconds. After 11 seconds fossil
   targets can come in pairs, and after 38 seconds in threes, so one long sweep
   can cut several.
-- The Difficulty setting changes how targets fly. On Easy, each target hovers
-  for 1.5 seconds at the top, then falls slowly at first. Normal throws them
+- The Difficulty setting changes how targets fly. On Easy, targets rise to
+  different heights and slow until they are almost still, then speed back up. Normal throws them
   up and lets them fall back. Hard mixes in angled throws that cross from a
   side edge and high throws that go off the top and fall back.
 - An arc at the bottom of the screen shows where the next target comes from:
@@ -154,6 +160,7 @@ in the wiki shows how to run it by hand with a chosen reach or motion.
 | Arrow keys, `Space` | Traffic conductor, at the crossroad nearest the hand or mouse: Left or Right for the left-right road, Up or Down for the up-down road, Space to switch. |
 | `Esc`, or a still hand on the Pause corner | Pauses and resumes. A hand moving faster than 420 px/s does not count. |
 | `Space` or `Enter` in calibration | Skips calibration and uses standard settings. |
+| Touch your head with your right hand for 0.3 s | Kinect only: you become the player the game follows. In Play together this waits for no round to be running: a seated player becomes the lead, and anyone else takes the lead's seat. |
 | `F1` | Opens the input debug overlay. |
 | `F2` | Reruns calibration. |
 
@@ -162,19 +169,24 @@ mouse, then counts down from 3.
 
 ## Accessibility settings
 
-The hub and every minigame's start, pause and end panels have a Settings
-button. You choose an option by
+The hub and every minigame's start and pause panels have a Settings button.
+So do the end panels of Energy Slice, Sort it, Plant the city and Traffic
+conductor. You choose an option by
 holding your hand still on it. A setting with more than two values opens a
 picker with every choice on screen. A two-value setting flips with one hold.
 
 | Page | Tiles |
 | --- | --- |
 | Movement and selection | Selection time, Movement distance, Position (sitting or standing), Steady my hand, Calibrate movement, and Pointers in a group while Play together is on |
-| Difficulty, sound and language | Language, Difficulty (Easy, Normal, Hard), Voice instructions, Calmer screen, Restore defaults, Game look |
-| Game look | Hand trail color, Background, Item style (Classic (A), Stylized (B)), Extra graphics |
+| Difficulty, sound and language | Language, Difficulty (Easy, Normal, Hard), Sound (volume, music and voice instructions), Dyslexia font, Calmer screen, Restore defaults, Options by game |
+| Options by game | Hand trail color, Item style (Classic (A), Stylized (B)), Extra graphics, Hand size, Background, Remove hard items, One big signal |
 
-Hand trail color, Background, Item style and Extra graphics change Energy
-Slice. Item style picks the 3D models: the Kenney set or a stylized set made
+The first page comes from the Kinect module. The second holds settings for the
+whole game, but Difficulty does not change EcoBot or Salvar e Descartar. Hand
+trail color, Item style, Extra graphics and Hand size change Energy Slice only.
+Background changes Energy Slice, Sort it and the start screen of Salvar e
+Descartar. Remove hard items changes Sort it, and One big signal changes Traffic
+conductor. Item style picks the 3D models: the Kenney set or a stylized set made
 for this game, and the picker shows a 3D sample of each. Extra graphics is
 off by default. Turn it on for a rim light, a stronger outline and combo fire that
 starts at a combo of 2 and burns hottest at 8. With Calmer screen on, the fire
@@ -188,7 +200,9 @@ exists in `assets/audio/narration/`.
 
 ## Play together
 
-The hub and each minigame's start panel have a Play together button. It opens
+The hub and the start panels of Energy Slice, Sort it, Plant the city and
+Traffic conductor have a Play together button. EcoBot and Salvar e Descartar
+do not have one. It opens
 a lobby that asks each
 player in turn to raise a hand: Player 1 first, then Player 2, up to 6 players
 with Kinect v2, 2 with Kinect v1 and 1 with the mouse.
@@ -201,7 +215,8 @@ with Kinect v2, 2 with Kinect v1 and 1 with the mouse.
 - The Both hands pointer mode lets each player use both hands.
 - Kinect body shadows show who is playing. The round keeps going if one player
   loses tracking while another is still seen.
-- The player with the lowest number controls pause during play.
+- The lead controls pause during play. That is the player with the lowest number,
+  until someone touches their head with their right hand between rounds.
 
 Lobby, roster and bridge details are in the
 [utfpr_kinect wiki](https://github.com/lucthesloth/utfpr_kinect/wiki).
@@ -209,8 +224,8 @@ Lobby, roster and bridge details are in the
 ## Running the tests
 
 Each suite is a headless `SceneTree` script that exits 0 on success. The
-runners import the project once, run the game's 14 suites in `tests/` and the
-module's 10 suites in `addons/utfpr_kinect/tests/`, and point `user://` at a
+runners import the project once, run the game's 17 suites in `tests/` and the
+module's 12 suites in `addons/utfpr_kinect/tests/`, and point `user://` at a
 temporary folder so your saved profile stays untouched.
 
 ```bash
@@ -232,6 +247,26 @@ skip `test_bridge_integration.gd`, which needs SimBridge running first.
 `City Power.exe` in the project root with the game data embedded in the
 executable.
 
+For one exe that carries the bridges, run the release script on Windows or
+Linux. It rebuilds the bridges and writes `utility-scripts/dist/City Power.exe`.
+
+```
+utility-scripts\build_release.cmd -Godot C:\Godot\Godot_v4.7.2-stable_win64_console.exe
+GODOT=/path/to/godot utility-scripts/build_release.sh
+```
+
+It needs the Godot export templates that match your editor version and the .NET
+SDK 7.0 or newer. A sensor bridge whose Kinect SDK is missing keeps its committed
+build in `prebuilt/`, and the script prints a warning. The Kinect runtime is
+still a separate install on the game machine.
+
+The game unpacks the bridges to `bridge/<Name>/` beside the exe before launching
+one, or into its user data folder if the exe's folder is read-only. A file
+already there stays, so delete a `bridge/` folder you copied by hand before
+running a new build next to it.
+
+To export without the script:
+
 1. Install the Godot export templates that match your editor version.
 2. In the editor, open **Project > Export**, select "Windows Desktop", and
    export.
@@ -246,14 +281,15 @@ game. Add `addons/utfpr_kinect/tests/*` to the filter to leave them out.
 
 ```
 addons/utfpr_kinect/   Kinect module, a git submodule
+utility-scripts/       release build script, hidden from Godot
 autoload/              AudioManager, SaveManager, LocalizationManager, GameManager, SceneManager
-minigames/common/      the minigame shell and the 3D stage builders
+minigames/common/      the minigame shell, the 3D stage builders and shared shaders
 minigames/<id>/        one folder per minigame: gameplay, rules, stage
 ui/                    boot scene, the hub and the game's settings pages
-scenes/                main.tscn, hub.tscn, settings.tscn, minigames/<id>.tscn
-data/                  the minigame registry, narration text and game settings
+scenes/                main.tscn, hub.tscn, credits.tscn, settings.tscn, minigames/<id>.tscn
+data/                  the minigame registry, icon lookup, narration text and game settings
 locales/               en.json, de.json, pt-br.json
-assets/                Kenney and generated models, UI theme, backgrounds, audio
+assets/                Kenney and generated models, UI theme, backgrounds, audio, each group game's art
 tools/                 scripts that generate the theme, vectors, sounds and models
 tests/                 headless suites and the two runners
 docs/                  architecture, contracts and asset log
@@ -274,7 +310,16 @@ docs/                  architecture, contracts and asset log
 
 ## Credits
 
-The 3D props, cursor, panels, fonts, icons and two click sounds come from
+Lucas Ribeiro de Carvalho, student, and
+[UTFPR](https://www.utfpr.edu.br). The sound effects are CC0 files from
+[OpenGameArt.org](https://opengameart.org) by qubodup, artisticdude, Robin Lamb,
+rubberduck, themightyglider, looneybits, PWL and Kenney. The music is from there
+too: Eye of the Storm by Joth and Summer Park by Scribe (CC0), and Drum Dirty Loop
+by Gega, Mysterious Calm by bart and Happy Land by Retimer of
+[WrathGames Studio](http://wrathgames.com/blog) (CC BY 3.0). Which track plays where,
+with links, is in [docs/ASSETS.md](docs/ASSETS.md).
+
+The 3D props, cursor, panels, fonts and icons come from
 [Kenney](https://kenney.nl) and are CC0 1.0 Universal:
 [City Kit Industrial](https://kenney.nl/assets/city-kit-industrial) 2.0,
 [Nature Kit](https://kenney.nl/assets/nature-kit) 2.1,
@@ -293,13 +338,20 @@ The 3D props, cursor, panels, fonts, icons and two click sounds come from
 [Board Game Icons](https://kenney.nl/assets/board-game-icons).
 
 The leaf backgrounds were supplied for this project. Scripts in `tools/`
-generate the aim mark, the dwell ring, the extra-life sound, Energy Slice's
+generate the aim mark, the dwell ring, the sound effect files, Energy Slice's
 stylized models, and Sort it's items that the Food Kit lacks and its bins. The full list,
 with file paths, is in [docs/ASSETS.md](docs/ASSETS.md).
+
+EcoBot and Salvar e Descartar were made by group classmates João K. and Lucas Stadler. Their art under
+`assets/ecobot/` and `assets/salvar_e_descartar/` came with the games, with no
+source or license information. See [docs/ASSETS.md](docs/ASSETS.md).
 
 ## License
 
 The code in this repository is under the [MIT License](LICENSE). Third-party
-assets keep their own licenses, which sit next to them under `assets/`. The
+assets keep their own licenses, which sit next to them under `assets/` or in
+[docs/ASSETS.md](docs/ASSETS.md). The MIT License does not cover the music. The
+origin and license of the art under `assets/ecobot/` and
+`assets/salvar_e_descartar/` are not confirmed yet. The
 `addons/utfpr_kinect` module is a separate repository, also under the
 [MIT License](https://github.com/lucthesloth/utfpr_kinect/blob/main/LICENSE).

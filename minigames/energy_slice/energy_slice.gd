@@ -9,7 +9,7 @@ const ComboFire = preload("res://minigames/energy_slice/energy_slice_fire.gd")
 const HandTrail = preload("res://minigames/energy_slice/hand_trail.gd")
 const Config = preload("res://minigames/energy_slice/energy_slice_config.gd")
 const StageViewport = preload("res://minigames/common/stage_viewport.gd")
-const ORB_SHADER := preload("res://minigames/energy_slice/shaders/energy_orb.gdshader")
+const ORB_SHADER := preload("res://minigames/common/shaders/energy_orb.gdshader")
 ## One tile spans this many pixels at 1080 p, so the leaves stay the same
 ## size on screen whatever the window height.
 const BACKGROUND_TILE_PX := Config.BACKGROUND_TILE_PX
@@ -28,6 +28,7 @@ const TEXT_KEYS := {
 	"start": "ui.energy_slice.start",
 	"score": "ui.energy_slice.score",
 	"lives": "ui.energy_slice.lives",
+	"combo": "ui.energy_slice.combo",
 	"pause": "ui.energy_slice.pause",
 	"paused": "ui.energy_slice.paused",
 	"continue": "ui.energy_slice.continue",
@@ -36,30 +37,26 @@ const TEXT_KEYS := {
 	"game_over": "ui.energy_slice.game_over",
 	"game_over_hint": "ui.energy_slice.game_over_hint",
 	"retry": "ui.energy_slice.retry",
-	"missed": "ui.energy_slice.missed",
-	"protect": "ui.energy_slice.protect",
 	"life_gained": "ui.energy_slice.life_gained",
-	"combo": "ui.energy_slice.combo",
 	"ready": "ui.energy_slice.ready",
-	"go": "ui.energy_slice.go",
 	"hand_searching": "ui.energy_slice.hand_searching",
 	"hand_found": "ui.energy_slice.hand_found",
 	"mouse_ready": "ui.energy_slice.mouse_ready",
 	"gesture": "ui.energy_slice.gesture",
 	"starts_when_seen": "ui.energy_slice.starts_when_seen",
-	"oil": "ui.energy_slice.oil",
-	"gas": "ui.energy_slice.gas",
-	"coal": "ui.energy_slice.coal",
-	"water": "ui.energy_slice.water",
-	"wind": "ui.energy_slice.wind",
-	"solar": "ui.energy_slice.solar",
 }
-const STAR := preload("res://assets/ui/kenney/star.svg")
-const STAR_EMPTY := preload("res://assets/ui/kenney/star_outline.svg")
 ## The composed shadow image from the bridge, and how old it may be.
 const SHADOW_SIZE := Vector2i(1280, 720)
 const SHADOW_MAX_AGE_MS := 200
+## How much the two previous shadow frames count against the newest, so a limb
+## the sensor drops for one frame dims instead of blinking out.
+const SHADOW_HISTORY_WEIGHT := 0.4
 const LANES := 5
+## Points and lost lives are a small, quick number, so they stay out of the way of the next throw.
+const NUMBER_SCALE := 0.7
+const NUMBER_HOLD := 0.35
+## A lost life wears a heart, so its -1 never reads as points.
+const LIFE_EMOTE := "heart"
 ## Combo heat eases toward its target at these rates per second.
 const HEAT_RISE := 4.0
 const HEAT_FALL := 1.8
@@ -87,20 +84,25 @@ var _extra := false
 ## Only exists while extra graphics are on.
 var _fire: ComboFire
 var _heat := 0.0
+var _fire_lit := false
+## Hand sphere diameter in pixels at 1080 p, from the settings.
+var _hand_size: int = Config.HAND_SIZE_MIN
 var _mouse_dragging := false
 var _hands: Dictionary = {}
 var _anchors: Dictionary = {}
+## pointer -> seconds its cut anchor has waited for the hand to cover the minimum distance.
+var _anchor_age: Dictionary = {}
 ## A pointer can follow a different hand or be rebound to a new sensor body.
 var _hand_sources: Dictionary = {}
 var _hand_trails: Dictionary = {}
 var _trail_layer: Node2D
 var _orb_layer: Control
+var _item_glow_layer: Control
 var _trail_style := -1
 var _background_style := 0
 var _look_reduced := false
-var _message := ""
-var _message_extra := ""
-var _message_time := 0.0
+## Easy: where the last throw peaks, so the next one picks a different height.
+var _last_peak := -INF
 var _score_label: Label
 var _life_label: Label
 var _lives_row: HBoxContainer
@@ -111,7 +113,12 @@ var _actors: Node3D
 var _fx: Control
 var _shadow_view: TextureRect
 var _shadow_key := ""
+## The newest shadow frames, newest first, reused so no frame allocates a texture.
+var _shadow_textures: Array[ImageTexture] = []
+## How many of _shadow_textures hold frames of the current stretch of play.
+var _shadow_history := 0
 static var _ground_colors: Dictionary = {}
+static var _item_glow: Texture2D
 
 
 func _minigame_id() -> StringName:
@@ -189,7 +196,7 @@ func _on_hud_refresh() -> void:
 	for index in range(_lives_row.get_child_count()):
 		var star := _lives_row.get_child(index) as TextureRect
 		star.texture = STAR if index < rules.lives else STAR_EMPTY
-		star.modulate = ACCENT if index < rules.lives else Color(1, 1, 1, 0.45)
+		star.modulate = Color.WHITE if index < rules.lives else get_theme_color(&"text_soft", &"GameColors")
 
 
 func _on_frame(delta: float) -> void:
@@ -219,15 +226,16 @@ func _on_round_started() -> void:
 	for trail in _hand_trails.values():
 		trail.clear()
 	_difficulty = clampi(SaveManager.get_settings().difficulty, Throws.EASY, Throws.HARD)
+	_read_hand_size()
 	_heat = 0.0
+	_fire_lit = false
 	if _fire != null:
 		_fire.clear()
 	_elapsed = 0.0
 	_spawn_in = Config.FIRST_SPAWN_DELAY
 	_next_kind = &""
 	_prepare_next_target()
-	_message = ""
-	_message_extra = ""
+	_last_peak = -INF
 	_reset_anchors()
 
 
@@ -239,10 +247,9 @@ func _on_round_process(delta: float) -> void:
 	_advance_targets(delta)
 	if not _fossil_in_view():
 		rules.hold_combo(delta)
-	_handle_cut()
+	_handle_cut(delta)
 	_advance_fragments(delta)
 	_advance_bursts(delta)
-	_message_time = maxf(0.0, _message_time - delta)
 	_update_hud()
 	_redraw_stage()
 
@@ -257,6 +264,7 @@ func _on_game_over(_score: int) -> void:
 
 
 func _game_over() -> void:
+	AudioManager.play_sfx(&"round_over")
 	_finish_round(rules.score)
 
 
@@ -277,12 +285,15 @@ func _update_fire(delta: float) -> void:
 	var target := 0.0
 	if _running and _phase == Phase.PLAY:
 		target = ComboFire.heat_for(rules.combo, _elapsed - rules.last_cut_time)
+	if target > 0.0 and not _fire_lit:
+		AudioManager.play_sfx(&"on_fire")
+	_fire_lit = target > 0.0
 	var rate := HEAT_RISE if target > _heat else HEAT_FALL
 	_heat = lerpf(_heat, target, 1.0 - exp(-rate * delta))
 	if target == 0.0 and _heat < 0.003:
 		_heat = 0.0
 	var heads: Dictionary = _hands if _overlay == null else NO_HANDS
-	_fire.tick(delta, _heat, heads, _trail_width())
+	_fire.tick(delta, _heat, heads, _flame_size(), size)
 
 
 func _build_3d_stage() -> void:
@@ -298,6 +309,16 @@ func _build_3d_stage() -> void:
 	_shadow_view.material = shadow_material
 	_shadow_view.hide()
 	add_child(_shadow_view)
+	_item_glow_layer = Control.new()
+	_item_glow_layer.name = "ItemGlows"
+	_item_glow_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_item_glow_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_item_glow_layer.draw.connect(_draw_item_glows)
+	# Additive shows the same on every background; a plain blend fades on the light ones.
+	var additive := CanvasItemMaterial.new()
+	additive.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	_item_glow_layer.material = additive
+	add_child(_item_glow_layer)
 	# Orbs sit behind the 3D props, so they are a layer under the stage.
 	_orb_layer = Control.new()
 	_orb_layer.name = "Orbs"
@@ -331,10 +352,11 @@ func _build_3d_stage() -> void:
 func _read_hands(_delta: float) -> void:
 	var next: Dictionary = {}
 	var single_body := UTFKctInputManager.get_player_state().body_id
-	# Every TRACKED hand cuts. The mouse drives the right hand only, so its
-	# synthetic resting arm can never cut a target.
+	# Every pointing hand cuts. A hand resting at the side or in a no-touch area
+	# never does, so items thrown up past a lap pass it untouched. The mouse
+	# drives the right hand only, so its synthetic resting arm never cuts.
 	for key: StringName in _game_hand_ids():
-		if not UTFKctInputManager.is_hand_tracked(key):
+		if not UTFKctInputManager.is_hand_pointing(key):
 			continue
 		var slot_index := UTFKctInputManager.get_pointer_slot(key)
 		var body_id := single_body
@@ -363,6 +385,7 @@ func _read_hands(_delta: float) -> void:
 
 func _reset_anchors() -> void:
 	_anchors = _hands.duplicate()
+	_anchor_age.clear()
 
 
 func _screen_to_world(point: Vector2, depth: float = 0.0) -> Vector3:
@@ -375,6 +398,8 @@ func _redraw_stage() -> void:
 	queue_redraw()
 	if _fx != null:
 		_fx.queue_redraw()
+	if _item_glow_layer != null:
+		_item_glow_layer.queue_redraw()
 
 
 ## The bridge's composed shadow image, filtered to the seats playing now. The
@@ -393,22 +418,30 @@ func _apply_shadow_frame(frame: Dictionary) -> void:
 	var fresh := image != null and image.get_size() == SHADOW_SIZE and labels != 0 \
 			and Time.get_ticks_msec() - int(frame.get("timestamp_ms", -1)) <= SHADOW_MAX_AGE_MS
 	_shadow_view.visible = fresh
+	var material := _shadow_view.material as ShaderMaterial
 	if not fresh:
+		# Old frames must not ghost into the next shadow.
+		_shadow_history = 0
+		material.set_shader_parameter("history_weight", 0.0)
 		return
 	var key := "%s:%s" % [frame.get("session", 0), frame.get("sensor_timestamp_ms", -1)]
 	if key != _shadow_key or _shadow_view.texture == null:
-		var texture := _shadow_view.texture as ImageTexture
-		if texture == null:
+		var texture: ImageTexture
+		if _shadow_textures.size() < 3:
 			texture = ImageTexture.create_from_image(image)
-			_shadow_view.texture = texture
 		else:
+			texture = _shadow_textures.pop_back()
 			texture.update(image)
+		_shadow_textures.push_front(texture)
+		_shadow_history = mini(_shadow_history + 1, 3)
+		_shadow_view.texture = texture
+		material.set_shader_parameter("current_labels", texture)
+		var previous := _shadow_textures[1] if _shadow_history > 1 else texture
+		material.set_shader_parameter("previous_labels", previous)
+		material.set_shader_parameter("older_labels", _shadow_textures[2] if _shadow_history > 2 else previous)
+		material.set_shader_parameter("history_weight", SHADOW_HISTORY_WEIGHT if _shadow_history > 1 else 0.0)
 		_shadow_key = key
-	(_shadow_view.material as ShaderMaterial).set_shader_parameter("visible_labels", labels)
-
-
-func _board_top() -> float:
-	return minf(140.0, size.y * 0.20)
+	material.set_shader_parameter("visible_labels", labels)
 
 
 func _board_bottom() -> float:
@@ -424,8 +457,10 @@ func _spawn_interval() -> float:
 
 
 func _prepare_next_target() -> void:
-	var fossil := _elapsed < 0.01 or _rng.randf() < Config.FOSSIL_CHANCE
-	_next_kind = _pick(Rules.FOSSILS if fossil else Rules.RENEWABLES)
+	# A kind with no safe lane waits for one. Rolling again would favour renewables, which then block every fossil lane.
+	if _next_kind == &"":
+		var fossil := _elapsed < 0.01 or _rng.randf() < Config.FOSSIL_CHANCE
+		_next_kind = _pick(Rules.FOSSILS if fossil else Rules.RENEWABLES)
 	_next_lane = -1
 	_next_plan = {}
 	var first_lane := _rng.randi_range(0, LANES - 1)
@@ -501,7 +536,23 @@ func _lane_safe(lane: int, kind: StringName) -> bool:
 	for target in _targets:
 		if Rules.is_fossil(target.kind) != Rules.is_fossil(kind) and abs(lane - int(target.lane)) < 2:
 			return false
-	return true
+		# Easy gives each item its lane until it has gone, so nothing rises through something floating.
+		if _difficulty == Throws.EASY and lane == int(target.lane):
+			return false
+	return _difficulty != Throws.EASY or not is_nan(_float_peak_at(_lane_x(lane)))
+
+
+## A height where an Easy item at [param x] floats clear of every other floating item, or NAN.
+func _float_peak_at(x: float) -> float:
+	var others: Array = []
+	for target in _targets:
+		if target.has("peak_y") and Throws.easy_holds_peak(target, _gravity(float(target.pace))):
+			others.append({"x": Vector2(target.position).x, "y": float(target.get("peak_y", 0.0)),
+				"reach": float(target.radius) * ORB_REACH})
+	return Throws.pick_float_peak(x, _target_radius() * ORB_REACH, others,
+		size.y * Config.EASY_PEAK_TOP_SHARE, size.y * Config.EASY_PEAK_BOTTOM_SHARE, _last_peak,
+		size.y * Config.EASY_PEAK_MIN_STEP_SHARE,
+		Config.EASY_FLOAT_GAP * size.y / 1080.0 + Throws.easy_window_rise(_gravity(1.0)), _rng)
 
 
 ## [param plan] is a throw from _plan_hard_throw; empty means straight up the lane.
@@ -532,9 +583,16 @@ func _create_target(kind: StringName, lane: int, pace: float, stagger: float,
 		"style": _model_style,
 		"rotor": Visuals.rotor_of(visual),
 	}
-	target.merge(Throws.new_state(_difficulty, throw_type, size.y))
+	target.merge(Throws.new_state(_difficulty, throw_type))
 	var gravity := _gravity(pace)
 	var velocity: Vector2 = target.velocity
+	if _difficulty == Throws.EASY:
+		var peak := _float_peak_at(x)
+		if is_nan(peak):
+			peak = size.y * lerpf(Config.EASY_PEAK_TOP_SHARE, Config.EASY_PEAK_BOTTOM_SHARE, _rng.randf())
+		_last_peak = peak
+		target["peak_y"] = peak
+		velocity = Vector2(0.0, Throws.easy_vy_for_peak(point.y, peak, gravity))
 	if throw_type == Throws.Throw.HIGH:
 		velocity.y = Throws.high_vy(point.y, size.y, float(plan.get("over", Throws.HARD_HIGH_OVER_MIN)), gravity)
 	elif throw_type == Throws.Throw.ANGLED:
@@ -592,17 +650,18 @@ func _free_target(target: Dictionary) -> void:
 func _advance_targets(delta: float) -> void:
 	for index in range(_targets.size() - 1, -1, -1):
 		var target: Dictionary = _targets[index]
-		Throws.advance(target, delta, _gravity(float(target.pace)), _look_reduced)
+		Throws.advance(target, delta, _gravity(float(target.pace)))
+		var slowed := delta * float(target.get("time_scale", 1.0))
 		var velocity: Vector2 = target.velocity
 		var at: Vector2 = target.position
 		var visual := target.get("visual") as Node3D
 		if visual != null:
 			visual.position = _screen_to_world(at)
-			visual.rotation.y += float(target.get("spin", 0.0)) * delta
-			visual.rotation.z += float(target.get("spin", 0.0)) * delta * 0.4
+			visual.rotation.y += float(target.get("spin", 0.0)) * slowed
+			visual.rotation.z += float(target.get("spin", 0.0)) * slowed * 0.4
 		var rotor := target.get("rotor") as Node3D
 		if rotor != null:
-			Visuals.turn_rotor(rotor, delta, _look_reduced)
+			Visuals.turn_rotor(rotor, slowed, _look_reduced)
 		var orb := target.get("orb") as Control
 		if orb != null:
 			orb.position = at - orb.size * 0.5
@@ -615,8 +674,9 @@ func _advance_targets(delta: float) -> void:
 		if off_side or (velocity.y > 0.0 and at.y > _board_bottom() + float(target.radius) * 2.0):
 			if Rules.is_fossil(target.kind):
 				rules.miss_fossil()
-				_flash(_t("missed") % _item(target.kind))
-				AudioManager.play_sfx(&"lights_off")
+				_feedback.drop_counter()
+				AudioManager.play_sfx(&"item_lost")
+				_cheer("-1", Vector2(at.x, _board_bottom() - _feedback.font_px()), Stickers.Kind.BAD, NUMBER_SCALE, NUMBER_HOLD, LIFE_EMOTE)
 			_free_target(target)
 			_targets.remove_at(index)
 			if rules.lives <= 0:
@@ -632,7 +692,7 @@ func _fossil_in_view() -> bool:
 	return false
 
 
-func _handle_cut() -> void:
+func _handle_cut(delta: float = 0.0) -> void:
 	if UTFKctInputManager.get_active_source() == UTFKctInputAdapter.SOURCE_MOUSE and not _mouse_dragging:
 		_reset_anchors()
 		return
@@ -640,12 +700,21 @@ func _handle_cut() -> void:
 		var end: Vector2 = _hands[key]
 		if not _anchors.has(key):
 			_anchors[key] = end
+			_anchor_age[key] = 0.0
 			continue
 		var start: Vector2 = _anchors[key]
-		_anchors[key] = end
 		if start.distance_to(end) < maxf(Config.SLICE_MIN_MOVE, size.x * Config.SLICE_MIN_MOVE_SHARE):
+			_anchor_age[key] = float(_anchor_age.get(key, 0.0)) + delta
+			if float(_anchor_age[key]) >= Config.SLICE_ANCHOR_SECONDS:
+				_anchors[key] = end
+				_anchor_age[key] = 0.0
 			continue
+		var elapsed := float(_anchor_age.get(key, 0.0)) + delta
+		_anchors[key] = end
+		_anchor_age[key] = 0.0
 		if start.distance_to(end) > size.x * Config.SLICE_MAX_JUMP_SHARE:
+			continue
+		if elapsed > 0.0 and start.distance_to(end) / elapsed < size.x * Config.SLICE_MIN_SPEED_SHARE:
 			continue
 		_slice_between(start, end)
 		if not _running:
@@ -656,33 +725,57 @@ func _slice_between(start: Vector2, end: Vector2) -> void:
 	var hit_fossil := false
 	var gained_life := false
 	var earned_points := 0
-	var mistake_text := ""
+	var lives_lost := 0
+	var last_cut := Vector2.ZERO
+	var hit_radius_extra := Config.HIT_SLACK + _hand_reach()
 	for index in range(_targets.size() - 1, -1, -1):
 		var target: Dictionary = _targets[index]
-		if Rules.segment_hits_circle(start, end, target.position, float(target.radius) + Config.HIT_SLACK):
+		if Rules.segment_hits_circle(start, end, target.position, float(target.radius) + hit_radius_extra):
 			var result: Dictionary = rules.cut(target.kind, _elapsed)
+			last_cut = target.position
 			if result.mistake:
-				mistake_text = _t("protect") % _item(target.kind)
-				AudioManager.play_sfx(&"lights_off")
+				lives_lost += 1
+				AudioManager.play_sfx(&"mistake")
 			else:
 				hit_fossil = true
 				earned_points += int(result.points)
 				gained_life = gained_life or bool(result.life_gained)
-				AudioManager.play_sfx(&"confirm")
+				AudioManager.play_sfx(&"slice_cut", true)
 			_split_target(target)
 			_emit_burst(target.position, AMBER if Rules.is_fossil(target.kind) else TEAL)
-			if _fire != null and not result.mistake and _heat >= HEAT_BURST:
-				_fire.burst(target.position, BURST_EMBERS)
+			if _fire != null and not result.mistake:
+				_fire.flare(target.position, _heat, _flame_size())
+				if _heat >= HEAT_BURST:
+					_fire.burst(target.position, BURST_EMBERS)
 			_targets.remove_at(index)
 			if rules.lives <= 0:
 				_game_over()
 				return
-	if not mistake_text.is_empty():
-		_flash(mistake_text)
+	if lives_lost > 0:
+		_feedback.drop_counter()
+		_cheer("-%d" % lives_lost, last_cut, Stickers.Kind.BAD, NUMBER_SCALE, NUMBER_HOLD, LIFE_EMOTE)
 	elif hit_fossil:
-		_flash(_t("combo") % [earned_points, rules.combo], _t("life_gained") % 1 if gained_life else "")
+		_cheer("+%d" % earned_points, last_cut, Stickers.Kind.GOOD, NUMBER_SCALE, NUMBER_HOLD)
+		_show_combo()
 		if gained_life:
-			AudioManager.play_sfx(&"minigame_success")
+			_banner(_t("life_gained") % 1, Stickers.Kind.BONUS, "hearts")
+			AudioManager.play_sfx(&"life_gained")
+
+
+## The running combo, in the gap between the score and the pause button, or under the score when that gap is too small.
+func _show_combo() -> void:
+	if rules.combo < Config.COMBO_COUNTER_FROM:
+		return
+	_feedback.reduced_motion = _reduced_motion()
+	var gap := _hud_margin()
+	var hud := _hud_row.get_rect()
+	var pause := _pause_button.get_rect()
+	var right := pause.position.x - gap
+	var left := hud.end.x + gap
+	var room := Rect2(left, pause.position.y, right - left, pause.size.y)
+	var spare := Rect2(gap, hud.end.y + gap, right - gap, 0.0)
+	_feedback.pop_counter(_t("combo") % rules.combo, room, spare, Stickers.Kind.BONUS,
+		Config.COMBO_COUNTER_SCALE, Config.COMBO_COUNTER_HOLD)
 
 
 func _split_target(target: Dictionary) -> void:
@@ -760,12 +853,6 @@ func _advance_bursts(delta: float) -> void:
 			_bursts.remove_at(index)
 
 
-func _flash(text: String, extra: String = "") -> void:
-	_message = text
-	_message_extra = extra
-	_message_time = 1.15
-
-
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color("101827"))
 	_draw_background()
@@ -791,6 +878,7 @@ func _draw_background() -> void:
 	var veil := 1.0 - clampf(Config.BACKGROUND_PATTERN_STRENGTH, 0.0, 1.0)
 	if veil > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(_ground_color(tile) * tint, veil))
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.0, 0.0, 0.0, Config.BACKGROUND_DIM + Config.BACKGROUND_FIRE_DIM * _heat))
 
 
 static func _ground_color(tile: Texture2D) -> Color:
@@ -808,12 +896,13 @@ static func _ground_color(tile: Texture2D) -> Color:
 	return ground
 
 
-## Reads trail, background and reduced motion. Called at start and whenever either source changes.
+## Reads trail, background, hand size and reduced motion. Called at start and whenever either source changes.
 func _apply_look() -> void:
 	var settings := SaveManager.get_settings()
 	var background := settings.background_style
 	_background_style = background if background >= 0 and background < GameSettings.BACKGROUNDS.size() else 0
 	_trail_style = clampi(settings.trail_style, 0, GameSettings.TRAILS.size() - 1)
+	_read_hand_size()
 	_look_reduced = _reduced_motion()
 	var style := clampi(settings.model_style, Visuals.STYLE_KENNEY, Visuals.STYLE_STYLIZED)
 	if style != _model_style or not _prewarmed:
@@ -885,10 +974,36 @@ func _trail_width() -> float:
 	return clampf(Config.TRAIL_WIDTH * size.y / 1080.0, Config.TRAIL_WIDTH_MIN, Config.TRAIL_WIDTH_MAX)
 
 
+func _read_hand_size() -> void:
+	_hand_size = clampi(SaveManager.get_settings().slice_hand_size, Config.HAND_SIZE_MIN, Config.HAND_SIZE_MAX)
+
+
+## The hand sphere's diameter on screen: the hand cursor's size in every other game, scaled with the window as the trail width is.
+func _hand_diameter() -> float:
+	return GlobalSettings.hand_pixels_for(_hand_size) * _trail_width() / Config.TRAIL_WIDTH
+
+
+## How much further than the smallest sphere this one cuts.
+func _hand_reach() -> float:
+	var smallest := GlobalSettings.hand_pixels_for(Config.HAND_SIZE_MIN) * _trail_width() / Config.TRAIL_WIDTH
+	return maxf(0.0, _hand_diameter() - smallest) * 0.5
+
+
+## 0 for the smallest sphere, 1 for the biggest. The solid core grows with it, so every step shows.
+func _hand_fill() -> float:
+	return inverse_lerp(float(Config.HAND_SIZE_MIN), float(Config.HAND_SIZE_MAX), float(_hand_size))
+
+
+## Flames grow with the hand sphere.
+func _flame_size() -> float:
+	return _trail_width() * _hand_diameter() / GlobalSettings.hand_pixels_for(Config.HAND_SIZE_MIN)
+
+
 ## One comet trail per tracked hand, hidden under an overlay, which has its own hand marker.
 func _update_trails(delta: float) -> void:
 	var show := not _hands.is_empty() and _overlay == null
 	var width := _trail_width()
+	var diameter := _hand_diameter()
 	for key in _hand_trails.keys():
 		if not show or not _hands.has(key):
 			_hand_trails[key].clear()
@@ -904,16 +1019,40 @@ func _update_trails(delta: float) -> void:
 			_hand_trails[key] = trail
 		if not is_equal_approx(trail.width, width):
 			trail.width = width
+		if not is_equal_approx(trail.sphere_diameter, diameter):
+			trail.sphere_diameter = diameter
+		trail.sphere_fill = _hand_fill()
 		trail.feed(_hands[key], delta)
 
 
+## A soft light on the background behind each item, in its category colour.
+func _draw_item_glows() -> void:
+	if _item_glow == null:
+		_item_glow = _make_item_glow()
+	for target in _targets:
+		var reach := float(target.radius) * Config.ITEM_GLOW_REACH
+		var ink: Color = AMBER if Rules.is_fossil(target.kind) else TEAL
+		ink.a = Config.ITEM_GLOW_STRENGTH
+		_item_glow_layer.draw_texture_rect(_item_glow,
+			Rect2(Vector2(target.position) - Vector2.ONE * reach, Vector2.ONE * reach * 2.0), false, ink)
+
+
+static func _make_item_glow() -> Texture2D:
+	var gradient := Gradient.new()
+	gradient.set_color(0, Color.WHITE)
+	gradient.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
+	gradient.add_point(0.55, Color(1.0, 1.0, 1.0, 0.55))
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.5)
+	texture.fill_to = Vector2(0.5, 0.0)
+	texture.width = 128
+	texture.height = 128
+	return texture
+
+
 func _draw_fx() -> void:
-	var top := _board_top()
-	var bottom := _board_bottom()
-	if _running and not _paused and _phase == Phase.PLAY and _spawn_in <= 0.55 and _next_lane >= 0:
-		var cue_x := size.x * float(_next_plan["x_share"]) if _next_plan.has("x_share") else _lane_x(_next_lane)
-		var cue_ink := AMBER if Rules.is_fossil(_next_kind) else TEAL
-		_fx.draw_arc(Vector2(cue_x, bottom - 18.0), 32.0, PI, TAU, 18, cue_ink, 4.0, true)
 	for spark in _bursts:
 		var left := clampf(float(spark.time) / maxf(float(spark.get("life", 0.42)), 0.01), 0.0, 1.0)
 		var ink: Color = spark.color
@@ -927,14 +1066,5 @@ func _draw_fx() -> void:
 		var radius := float(spark.radius) * lerpf(0.4, 1.0, left)
 		_fx.draw_circle(spark.position, radius * 1.8, Color(ink, left * 0.25))
 		_fx.draw_circle(spark.position, radius, ink.lightened(0.35))
-	if _message_time > 0.0:
-		_draw_centered(_message, Vector2(size.x * 0.5, top + 50.0), 28, Color.WHITE, -1.0, _fx)
-		if not _message_extra.is_empty():
-			_draw_centered(_message_extra, Vector2(size.x * 0.5, top + 82.0), 24, Color("b5ffff"), -1.0, _fx)
 	if not _running and _overlay == null:
 		_draw_centered(_t("ready"), size * 0.5, 32, Color.WHITE, -1.0, _fx)
-
-
-func _item(kind: StringName) -> String:
-	return _t(String(kind))
-

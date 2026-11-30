@@ -78,12 +78,16 @@ Três partes mantêm o conjunto de pé:
   de jogos depois que o arquivo da cena dele existe.
 - A `scenes/hub.tscn`, com o `ui/hub.gd`, é a tela de jogos. Ela desenha um
   bloco grande de dwell para cada jogo disponível, depois Jogar juntos e
-  Ajustes, e chama `SceneManager.open_minigame(id)`.
+  Ajustes, e chama `SceneManager.open_minigame(id)`. Com mais de quatro jogos, ela
+  usa duas fileiras iguais.
 - O `minigames/common/minigame_base.gd` é a base comum. Ele cuida dos painéis
   de título, de pausa e de fim, do canto de pausa, da checagem antes de
   começar, da contagem regressiva, dos cursores dos jogadores e da faixa do
   placar. Um jogo herda dele, preenche ganchos como `_build_game()` e
-  `_on_round_process(delta)` e termina a rodada com `_finish_round(score)`.
+  `_on_round_process(delta)` e termina a rodada com `_finish_round(score)`. EcoBot
+  e Salvar e Descartar não usam essa base. Eles têm telas próprias de início, de
+  pausa e de resultado, e se integram pelo `SceneManager` e pelo
+  `GameManager.finish_round(score, id)`.
 
 O `minigames/common/stage_viewport.gd` monta a camada 3D de um jogo, e o
 `load_model(path)` dele nunca devolve null. Assim o jogo roda mesmo antes de
@@ -95,13 +99,17 @@ os modelos serem importados.
 | Separe o lixo | `minigames/sort_it/` | `sort_it_rules.gd` | `tests/test_sort_it.gd` |
 | Cidade Verde | `minigames/plant_city/` | `plant_city_rules.gd` | `tests/test_plant_city.gd` |
 | Guarda de Trânsito | `minigames/traffic/` | `traffic_rules.gd` | `tests/test_traffic.gd` |
+| EcoBot | `minigames/ecobot/` | `ecobot_catalog.gd`, `ecobot_session.gd` | `tests/test_ecobot.gd` |
+| Salvar e Descartar | `minigames/salvar_e_descartar/` | dentro de `salvar_e_descartar.gd` | `tests/test_salvar_e_descartar.gd` |
 
-Todo script de regras é só conta, sem cena, então a suíte roda ele direto.
+Todo script de regras não tem cena, então a suíte roda ele direto. O Salvar e
+Descartar mantém as regras no script da própria cena.
 
 ## Como adicionar um minijogo
 
 1. Acrescente uma entrada com `id`, `scene`, `icon` e `accent` (a cor do
-   selo na tela de jogos) ao `ALL` do `data/minigames.gd`.
+   selo na tela de jogos) ao `ALL` do `data/minigames.gd`. Acrescente `music` se o
+   jogo usar a faixa de outro jogo.
 2. Crie `scenes/minigames/<id>.tscn` com um `Control` de tela cheia na raiz.
    O script dele herda de `res://minigames/common/minigame_base.gd`.
 3. Implemente `_minigame_id()` e `_text_keys()`. As chaves incluem
@@ -120,8 +128,8 @@ têm a lista completa de ganchos e as regras, em inglês.
 
 ## Por dentro do Energy Slice
 
-Só o `energy_slice.gd` mexe na cena. Ele herda da base comum, como todo
-minijogo. Os outros scripts em
+Só o `energy_slice.gd` mexe na cena. Ele herda da base comum, como o Separe o lixo,
+o Cidade Verde e o Guarda de Trânsito. Os outros scripts em
 `minigames/energy_slice/` têm uma tarefa cada. Os de regras e de lançamentos
 são só contas, então os testes rodam eles sem cena.
 

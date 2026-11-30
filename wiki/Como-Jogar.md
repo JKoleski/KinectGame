@@ -5,7 +5,8 @@
 A tela "Escolha um jogo" é a primeira depois da calibração. Ela tem um bloco
 grande para cada minijogo, com o nome e uma frase curta, e depois Jogar juntos
 e Ajustes. Segure a mão parada sobre um bloco pelo seu tempo para selecionar,
-ou clique nele, para abrir. São quatro minijogos:
+ou clique nele, para abrir. Com mais de quatro minijogos, a tela os organiza em
+duas fileiras iguais. São seis minijogos:
 
 | Minijogo | Página |
 | --- | --- |
@@ -13,15 +14,25 @@ ou clique nele, para abrir. São quatro minijogos:
 | Separe o lixo | [Separe o lixo](Separe-o-Lixo) |
 | Cidade Verde | [Cidade Verde](Cidade-Verde) |
 | Guarda de Trânsito | [Guarda de Trânsito](Guarda-de-Transito) |
+| EcoBot | [abaixo](#ecobot) |
+| Salvar e Descartar | [abaixo](#salvar-e-descartar) |
 
-Todo minijogo abre num painel com as instruções e os botões Começar, Jogar
-juntos, Ajustes e Jogos. Jogos volta para a tela de jogos. Os painéis de pausa
-e de fim têm os mesmos botões Ajustes e Jogos, e o de fim tem Jogar de novo.
+Energy Slice, Separe o lixo, Cidade Verde e Guarda de Trânsito abrem num painel
+com as instruções e os botões Começar, Jogar juntos, Ajustes e Jogos. Jogos volta
+para a tela de jogos. Os painéis de pausa e de fim deles têm os mesmos botões
+Ajustes e Jogos, e o de fim tem Jogar de novo. EcoBot e Salvar e Descartar têm
+telas próprias de início, de pausa e de resultado, e nenhum dos dois tem Jogar
+juntos.
 
-O ajuste Dificuldade tem Fácil, Normal e Difícil e vale para todos os
-minijogos a partir da próxima rodada. A página de cada jogo diz o que muda.
+O ajuste Dificuldade tem Fácil, Normal e Difícil e vale a partir da próxima
+rodada para todos os minijogos, menos EcoBot e Salvar e Descartar. A página de
+cada jogo diz o que muda.
 
 ## Começar, pausar e perder o rastreamento
+
+A checagem e o congelamento abaixo valem para Energy Slice, Separe o lixo, Cidade
+Verde e Guarda de Trânsito. EcoBot e Salvar e Descartar não têm checagem, contagem
+regressiva, relógio nem vidas.
 
 - Cada rodada, e cada volta da pausa, começa com uma checagem. O jogo espera
   ver pelo menos uma mão, ou o mouse, por um segundo e depois faz uma contagem
@@ -96,12 +107,12 @@ rodada.
 
 | Dificuldade | Como os alvos voam |
 | --- | --- |
-| Fácil | Cada alvo sobe como no Normal e flutua no alto por 1,5 segundo. Depois cai, começando com 3/9,8 da gravidade do Normal e voltando aos poucos à gravidade completa em 1,2 segundo. |
+| Fácil | Cada alvo tem o seu próprio lançamento, então os alvos sobem a alturas diferentes. Perto do topo, o tempo fica mais lento para aquele alvo até ele quase parar, mas ele continua caindo. Depois de uns 2 segundos, ele volta a acelerar. |
 | Normal | Cada alvo sobe a partir de baixo e depois cai. |
 | Difícil | 45 por cento dos lançamentos voam como no Normal, 30 por cento vêm em diagonal e 25 por cento são altos. |
 
-Enquanto flutua, um alvo do Fácil balança para cima e para baixo 1 por cento
-da altura da tela. A Tela mais calma deixa ele parado.
+No Fácil, cada alvo fica com a sua faixa até sair, e o jogo escolhe uma altura livre
+dos outros, então dois alvos nunca se sobrepõem enquanto flutuam.
 
 No Difícil:
 
@@ -126,3 +137,76 @@ As duas mãos cortam ao mesmo tempo quando as duas estão rastreadas. Com o
 mouse, só corta quem arrasta com o botão esquerdo apertado.
 
 Detalhes completos, em inglês: [ARCHITECTURE.md](https://github.com/lucthesloth/KinectGame/blob/main/docs/ARCHITECTURE.md), seções "Minigames", "Energy Slice interaction" e "Energy Slice rules".
+
+## EcoBot
+
+### O objetivo
+
+Leve cada item reciclável para a lixeira certa, um item por vez, em três setores
+da cidade. Segure a mão um instante sobre o scanner para pegar o item, leve até
+uma lixeira e segure ali para soltar. Com o mouse, clique no scanner e depois na
+lixeira. A lixeira não faz nada com a mão vazia. Se o sensor perder a mão que
+carrega o item por meio segundo, o item volta para o scanner.
+
+| Fase | Lixeiras | Itens para separar |
+| --- | --- | --- |
+| 1, Vila Residencial | Plástico, Papel | 5 |
+| 2, Distrito Comercial | Plástico, Papel, Metal | 8 |
+| 3, Central da Cidade Inteligente | Plástico, Papel, Metal, Vidro | 12 |
+
+O plástico é vermelho, o papel é azul, o metal é amarelo e o vidro é verde. Toda
+lixeira e todo item também têm o nome escrito. São 12 itens diferentes, três por
+lixeira, e o jogo fala em voz alta o nome de cada item.
+
+### Erros e ajuda
+
+Não há cronômetro nem vidas, então você pode tentar quantas vezes precisar.
+
+- No primeiro erro em um item, o EcoBot dá um aviso curto.
+- A partir do segundo erro, o EcoBot diz qual é a lixeira certa, por escrito e
+  por voz, e a lixeira acende.
+
+### Fim de cada fase
+
+Próxima Fase abre o setor seguinte. Depois do terceiro setor, a tela tem Jogar
+Novamente e Jogos. `Esc` ou o botão Pausar pausa, e a tela de pausa tem Ajustes e
+Jogos. A Dificuldade não muda o EcoBot.
+
+Regras no código: `minigames/ecobot/ecobot_catalog.gd` e
+`minigames/ecobot/ecobot_session.gd`, testados por `tests/test_ecobot.gd`.
+
+## Salvar e Descartar
+
+### O objetivo
+
+Leve a energia limpa até a estrutura dela e descarte a energia ruim, em três
+fases.
+
+| Fase | Leve para a zona Energia boa | Estrutura | Leve para a zona Energia ruim |
+| --- | --- | --- | --- |
+| 1 | Vento | Estruturas eólicas | Carvão |
+| 2 | Sol | Painéis solares | Petróleo |
+| 3 | Água | Usinas hidrelétricas | Lixo nuclear |
+
+### Como jogar uma fase
+
+Cada fase tem seis esferas de energia, três limpas e três ruins.
+
+1. Segure a mão parada sobre uma esfera por 1,25 segundo. A esfera segue a sua
+   mão.
+2. Leve a esfera até a zona Energia boa, à direita, ou a zona Energia ruim, à
+   esquerda. Ela fica ali assim que a sua mão entra na zona.
+
+Um sinal de certo ou um X mostra se você acertou. Colocar no lugar errado conta
+como erro e não interrompe a fase. Não há cronômetro nem vidas.
+
+### Resultado
+
+Depois de cada fase, um painel mostra os acertos e os erros. Depois da terceira
+fase, ele também mostra os totais, e a tela de jogos guarda os acertos como a sua
+pontuação, no máximo 18. `Esc` ou o botão Pausar pausa. A Dificuldade não muda o
+Salvar e Descartar, e o ajuste Fundo só muda a tela de início dele, porque cada
+fase tem o próprio fundo.
+
+Regras no código: `minigames/salvar_e_descartar/salvar_e_descartar.gd`, testado
+por `tests/test_salvar_e_descartar.gd`.

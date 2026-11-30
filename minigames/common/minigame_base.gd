@@ -17,7 +17,10 @@ extends Control
 enum Phase { READY_CHECK, COUNTDOWN, PLAY }
 const READY_HOLD_SECONDS := 1.0
 const COUNTDOWN_SECONDS := 3.0
-const GO_SECONDS := 0.6
+const STAR_POP_GAP := 0.22
+## The title card keeps this much of the window free. Its words stop shrinking at this size.
+const CARD_WINDOW_GAP := 16.0
+const TITLE_TEXT_MIN := 14
 ## Seconds every button ignores the hand after a screen opens.
 const ARM_DELAY := 0.35
 ## A hand faster than this is moving through the corner, not aiming at it, so
@@ -25,15 +28,24 @@ const ARM_DELAY := 0.35
 const PAUSE_MAX_SPEED := 420.0
 const PAUSE_SIZE := 168.0
 const ICONS := "res://assets/ui/theme/icons/"
-const ICON_SEEN := preload("res://assets/ui/theme/icons/gi_checkmark.png")
-const ICON_SEARCHING := preload("res://assets/ui/theme/icons/bgi_hourglass.png")
-const HAND_ART := preload("res://addons/utfpr_kinect/assets/kenney/hand_open.svg")
+const UiIcons = preload("res://data/ui_icons.gd")
+const ICON_SEEN := preload("res://addons/utfpr_kinect/ui/theme/icons/gi_checkmark.png")
+const STAR := preload("res://assets/ui/kenney/star.svg")
+const STAR_EMPTY := preload("res://assets/ui/kenney/star_outline.svg")
+const HAND_ART := preload("res://assets/ui/theme/icons/touch_hand_open.svg")
+const ICON_SEARCHING := HAND_ART
 const PLAYER_CURSORS := preload("res://addons/utfpr_kinect/ui/cursor.tscn")
 ## Outline behind text drawn straight on the play area.
 const TEXT_OUTLINE := Color(0.05, 0.08, 0.14, 0.85)
 const TEAL := Color("57dfd2")
 const AMBER := Color("f5ad57")
 const ACCENT := Color("ffd447")
+## Text on a cream HUD panel, where the bright play-area colours above wash out.
+const HUD_WARNING := Color("9a5a00")
+const HUD_DANGER := Color("c0321a")
+const STAGE_TEXT := Color("fff4dc")
+const Stickers = preload("res://minigames/common/feedback_layer.gd")
+const SHADE := Color(0.07, 0.13, 0.11, 0.6)
 ## Shell words every minigame gets. A key in _text_keys() with the same name
 ## replaces the entry here.
 const SHARED_TEXT_KEYS := {
@@ -48,7 +60,6 @@ const SHARED_TEXT_KEYS := {
 	"game_over_hint": "ui.minigame.game_over_hint",
 	"retry": "ui.minigame.retry",
 	"ready": "ui.minigame.ready",
-	"go": "ui.minigame.go",
 	"hand_searching": "ui.minigame.hand_searching",
 	"hand_found": "ui.minigame.hand_found",
 	"mouse_ready": "ui.minigame.mouse_ready",
@@ -57,9 +68,16 @@ const SHARED_TEXT_KEYS := {
 
 var _running := false
 var _paused := false
+## True from the end of a round until the card has played its star reveal, so a resize does not replay it.
+var _reveal_stars := false
+var _feedback: Stickers
+var _reveal_stars_again := false
+## How many sizes below the window's own the result card has stepped down to fit its text.
+var _result_squeeze := 0
 var _phase: Phase = Phase.PLAY
 var _seen_for := 0.0
-var _go_time := 0.0
+## The number the countdown last sounded, so each one ticks once.
+var _counted := 0
 var _ready_in := 0.0
 ## True from _finish_round until the next round starts.
 var _round_over := false
@@ -195,6 +213,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	SceneManager.use_readable_canvas(false)
+	UTFKctInputManager.set_game_in_progress(false)
 	_release_holds()
 	_release_holds_with_prefix(_game_hold_prefix())
 
@@ -216,9 +235,6 @@ func _process(delta: float) -> void:
 	if not _has_active_player():
 		_update_prep()
 		return
-	if _go_time > 0.0:
-		_go_time = maxf(0.0, _go_time - delta)
-		_update_prep()
 	_on_round_process(delta)
 
 
@@ -231,13 +247,14 @@ func _input(event: InputEvent) -> void:
 #region Round flow
 
 func _start_game() -> void:
+	_feedback.clear()
 	_ready_in = COUNTDOWN_SECONDS
 	_phase = Phase.READY_CHECK
 	_seen_for = 0.0
-	_go_time = 0.0
 	_running = true
 	_paused = false
 	_round_over = false
+	UTFKctInputManager.set_game_in_progress(true)
 	_on_round_started()
 	_close_overlay()
 	_update_hud()
@@ -251,10 +268,13 @@ func _finish_round(score: int) -> void:
 	_running = false
 	_paused = false
 	_round_over = true
+	UTFKctInputManager.set_game_in_progress(false)
 	_last_score = score
 	GameManager.finish_round(score, _minigame_id())
 	_pause_button.visible = false
 	_on_game_over(score)
+	_reveal_stars = true
+	_result_squeeze = 0
 	_show_game_over()
 
 
@@ -288,6 +308,8 @@ func _advance_readiness(delta: float, tracked: bool) -> void:
 			if _seen_for >= READY_HOLD_SECONDS:
 				_phase = Phase.COUNTDOWN
 				_ready_in = COUNTDOWN_SECONDS
+				_counted = 0
+				_sound_countdown()
 		Phase.COUNTDOWN:
 			if not tracked:
 				# Counting down to a player who is not there would start the
@@ -299,7 +321,16 @@ func _advance_readiness(delta: float, tracked: bool) -> void:
 				_ready_in = maxf(0.0, _ready_in - delta)
 				if _ready_in <= 0.0:
 					_phase = Phase.PLAY
-					_go_time = GO_SECONDS
+					AudioManager.play_sfx(&"round_start")
+				else:
+					_sound_countdown()
+
+
+func _sound_countdown() -> void:
+	var second := ceili(_ready_in)
+	if second != _counted:
+		_counted = second
+		AudioManager.play_sfx(&"countdown_tick")
 
 #endregion
 
@@ -426,11 +457,32 @@ func _build_hud() -> void:
 	_pause_button.mouse_filter = Control.MOUSE_FILTER_STOP
 	_pause_button.pressed.connect(_toggle_pause)
 	_hud.add_child(_pause_button)
-	var dwell_bar := _dwell_bar()
-	dwell_bar.visible = false
-	_pause_button.add_child(dwell_bar)
+	_pause_button.add_child(_dwell_bar())
+	ExtendedTime.tag(_pause_button, _target_id(_pause_button))
+
+	_feedback = Stickers.new()
+	_feedback.name = "Stickers"
+	add_child(_feedback)
 
 	_build_prep()
+
+
+## A big sticker at [param at] that lifts away: points, a mistake, a streak.
+func _cheer(text: String, at: Vector2, kind: int = Stickers.Kind.GOOD, sticker_scale: float = 1.0,
+		hold: float = -1.0, emote: String = "") -> void:
+	_feedback.reduced_motion = _reduced_motion()
+	_feedback.pop(text, at, kind, sticker_scale, hold, emote)
+
+
+## A big message under the HUD.
+func _banner(text: String, kind: int = Stickers.Kind.INFO, emote: String = "") -> void:
+	_feedback.reduced_motion = _reduced_motion()
+	_feedback.banner(text, kind, Stickers.BANNER_SECONDS, emote)
+
+
+## Words that stay up while a state lasts, in the sticker style, on [param canvas].
+func _draw_notice(text: String, at: Vector2, kind: int, canvas: CanvasItem) -> void:
+	Stickers.draw_sticker(canvas, text, at, kind, _feedback.font_px() * 0.8)
 
 
 ## A themed HUD panel for the top-left row.
@@ -451,8 +503,9 @@ func _update_hud() -> void:
 	_pause_button.visible = _running
 
 
-## A dark outline so light text over the play area still reads on a light background.
+## Light text with a dark outline, so it reads over any play area.
 func _outline_label(label: Label, outline: int) -> void:
+	label.add_theme_color_override("font_color", STAGE_TEXT)
 	label.add_theme_color_override("font_outline_color", TEXT_OUTLINE)
 	label.add_theme_constant_override("outline_size", outline)
 
@@ -489,6 +542,7 @@ func _on_resized() -> void:
 	if _ready_gesture != null:
 		_ready_gesture.custom_minimum_size.x = minf(980.0, size.x - 140.0)
 		_ready_hint.custom_minimum_size.x = _ready_gesture.custom_minimum_size.x
+	_result_squeeze = 0
 	if _overlay != null:
 		_refresh_overlay()
 	queue_redraw()
@@ -496,6 +550,7 @@ func _on_resized() -> void:
 
 func _on_locale_changed(_code: String) -> void:
 	_ready_key = ""
+	_result_squeeze = 0
 	_update_hud()
 	_update_prep()
 	_refresh_overlay()
@@ -574,6 +629,7 @@ func _build_prep() -> void:
 	_countdown_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_countdown_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_outline_label(_countdown_caption, 10)
+	_countdown_caption.add_theme_color_override("font_color", ACCENT)
 	_countdown.add_child(_countdown_caption)
 	_countdown_number = Label.new()
 	_countdown_number.name = "Number"
@@ -596,7 +652,7 @@ func _update_prep() -> void:
 		return
 	var live := _running and not _paused
 	var checking := live and _phase == Phase.READY_CHECK
-	var counting := live and (_phase == Phase.COUNTDOWN or (_phase == Phase.PLAY and _go_time > 0.0))
+	var counting := live and _phase == Phase.COUNTDOWN
 	_prep.visible = checking or counting
 	_ready_card.visible = checking
 	_countdown.visible = counting
@@ -610,7 +666,7 @@ func _update_prep() -> void:
 			_ready_status.text = _t(key)
 			_ready_status.theme_type_variation = &"OkLabel" if seen else &"CaptionLabel"
 			_ready_icon.texture = ICON_SEEN if seen else ICON_SEARCHING
-			_ready_icon.modulate = TEAL if seen else Color("b8c7d9")
+			_ready_icon.modulate = get_theme_color(&"ok" if seen else &"text_soft", &"GameColors")
 			_ready_gesture.text = _t("gesture")
 			_ready_hint.text = _t("starts_when_seen")
 		_ready_bar.value = clampf(_seen_for / READY_HOLD_SECONDS, 0.0, 1.0) * 100.0
@@ -619,22 +675,13 @@ func _update_prep() -> void:
 		# Scale around the ink's centre, which sits _ink_shift left of the
 		# label's own centre.
 		_countdown_number.pivot_offset = _countdown_number.size * 0.5 - Vector2(_ink_shift, 0.0)
-		if _phase == Phase.COUNTDOWN:
-			_countdown_caption.visible = true
-			_countdown_caption.text = _t("ready")
-			_countdown_number.text = str(ceili(_ready_in))
-			_countdown_number.modulate = Color.WHITE
-			# Each number lands slightly large and settles within a quarter
-			# second: enough to mark the beat, too short to distract.
-			var into := 1.0 - fposmod(_ready_in, 1.0)
-			var pop := 1.0 if calm else lerpf(1.3, 1.0, clampf(into / 0.25, 0.0, 1.0))
-			_countdown_number.scale = Vector2.ONE * pop
-		else:
-			_countdown_caption.visible = false
-			_countdown_number.text = _t("go")
-			_countdown_number.scale = Vector2.ONE
-			var fade := 1.0 if calm else clampf(_go_time / GO_SECONDS, 0.0, 1.0)
-			_countdown_number.modulate = Color(ACCENT, fade)
+		_countdown_caption.text = _t("ready")
+		_countdown_number.text = str(ceili(_ready_in))
+		# Each number lands slightly large and settles within a quarter
+		# second: enough to mark the beat, too short to distract.
+		var into := 1.0 - fposmod(_ready_in, 1.0)
+		var pop := 1.0 if calm else lerpf(1.3, 1.0, clampf(into / 0.25, 0.0, 1.0))
+		_countdown_number.scale = Vector2.ONE * pop
 		_centre_ink(_countdown_number)
 
 
@@ -691,8 +738,8 @@ class OverlayOrb extends Control:
 	func _draw() -> void:
 		var centre := size * 0.5
 		var radius := size.x * 0.5 - 6.0
-		draw_circle(centre, radius, Color(0.05, 0.09, 0.15, 0.55))
-		var art := Rect2(centre - size * 0.3, size * 0.6)
+		draw_circle(centre, radius, Color(0.17, 0.13, 0.09, 0.6))
+		var art := Rect2(centre - size * GlobalSettings.MARKER_ART_SHARE * 0.5, size * GlobalSettings.MARKER_ART_SHARE)
 		draw_texture_rect(HAND_ART, art, false)
 		draw_arc(centre, radius, 0.0, TAU, 48, Color(1, 1, 1, 0.35), 4.0, true)
 		if progress > 0.0:
@@ -729,7 +776,179 @@ func _show_pause() -> void:
 
 
 func _show_game_over() -> void:
-	_show_overlay(_t("game_over"), _t("game_over_hint") % _last_score, _t("retry"), _start_game)
+	_show_result(_t("game_over"))
+
+
+## The end-of-round card: why the round ended, what was earned, and Play again.
+## [param art] is any picture that explains the ending. [param stars] of -1 means
+## this game has no stars. The score is the first line of "game_over_hint"; any
+## other line in it joins [param reason].
+func _show_result(title: String, reason: String = "", stars: int = -1,
+		stats: PackedStringArray = PackedStringArray(), art: Control = null) -> void:
+	var tier := _result_tier()
+	var large := tier == 0
+	var stacked := tier < 2
+	var wide := size.x >= 760.0 and size.y >= 540.0
+	var compact := size.y < 600.0
+	var column := _open_card(title, large, wide, compact, 1100.0 if large else (900.0 if stacked else -1.0))
+	var score_lines := (_t("game_over_hint") % _last_score).split("\n")
+	var why := PackedStringArray([reason] if not reason.is_empty() else [])
+	why.append_array(score_lines.slice(1))
+
+	var body: BoxContainer = VBoxContainer.new() if stacked else HBoxContainer.new()
+	body.add_theme_constant_override("separation", 30 if large else (12 if compact else 18))
+	column.add_child(body)
+	var story := VBoxContainer.new()
+	story.name = "Result"
+	story.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	story.alignment = BoxContainer.ALIGNMENT_CENTER
+	story.add_theme_constant_override("separation", 22 if large else 10)
+	body.add_child(story)
+	if not why.is_empty():
+		story.add_child(_result_line("\n".join(why), &"BodyLabel", 32 if large else (18 if compact else 23)))
+	# What went wrong on one side, what was earned on the other.
+	var outcome := HBoxContainer.new()
+	outcome.alignment = BoxContainer.ALIGNMENT_CENTER
+	outcome.add_theme_constant_override("separation", 72 if large else 28)
+	story.add_child(outcome)
+	if art != null:
+		outcome.add_child(art)
+	var rewards := VBoxContainer.new()
+	rewards.name = "Rewards"
+	if art == null:
+		rewards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rewards.alignment = BoxContainer.ALIGNMENT_CENTER
+	rewards.add_theme_constant_override("separation", 12 if large else 6)
+	outcome.add_child(rewards)
+	if stars >= 0:
+		rewards.add_child(_star_row(stars, 104.0 if large else (46.0 if compact else 68.0)))
+	rewards.add_child(_result_line(score_lines[0], &"ScoreLabel", 64 if large else (28 if compact else 40)))
+	if not stats.is_empty():
+		var row := HFlowContainer.new()
+		row.name = "Stats"
+		row.alignment = FlowContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("h_separation", 36 if large else 20)
+		for stat: String in stats:
+			row.add_child(_result_line(stat, &"CaptionLabel", 28 if large else (18 if compact else 21)))
+		rewards.add_child(row)
+
+	var main_button := _button(_t("retry"), &"PrimaryButton", "gi_right.png", large, compact)
+	main_button.pressed.connect(_start_game)
+	var settings_button := _button(_t("settings"), &"NavButton", "gi_gear.png", large, compact)
+	settings_button.name = "SettingsButton"
+	settings_button.pressed.connect(func() -> void: SceneManager.open_settings())
+	var games_button := _button(_t("games"), &"NavButton", "tiles.svg", large, compact)
+	games_button.name = "GamesButton"
+	games_button.pressed.connect(func() -> void: SceneManager.open_hub())
+	var actions := VBoxContainer.new()
+	actions.add_theme_constant_override("separation", 22 if large else (10 if compact else 14))
+	body.add_child(actions)
+	actions.add_child(main_button)
+	if stacked:
+		var others := HBoxContainer.new()
+		others.add_theme_constant_override("separation", 22 if large else 14)
+		actions.add_child(others)
+		_centre_content(main_button, &"PrimaryLabel")
+		for button: Button in [settings_button, games_button]:
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			_centre_content(button, &"NavLabel")
+			others.add_child(button)
+	else:
+		actions.custom_minimum_size.x = 260.0 if wide else 220.0
+		actions.add_child(settings_button)
+		actions.add_child(games_button)
+	_finish_card(large)
+	_step_down_if_too_tall()
+
+
+## The result card's size: 0 large, 1 medium, 2 with the buttons beside the
+## result. The window picks it, and _step_down_if_too_tall can go smaller.
+func _result_tier() -> int:
+	var fits := 0 if size.x >= 1200.0 and size.y >= 800.0 else (1 if size.y >= 720.0 else 2)
+	return mini(2, fits + _result_squeeze)
+
+
+## Wrapped text sets its height only after a layout pass, so a long language or
+## the dyslexia font is caught here and the card rebuilt one size smaller.
+func _step_down_if_too_tall() -> void:
+	var opened := _overlay
+	var reveal := _reveal_stars_again
+	_reveal_stars_again = false
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if opened != _overlay or _overlay == null or not _round_over or _running or _result_tier() >= 2:
+		return
+	var card := _overlay.find_child("Card", true, false) as Control
+	if card != null and card.get_combined_minimum_size().y > size.y - 16.0:
+		_result_squeeze += 1
+		_reveal_stars = reveal
+		_show_game_over()
+
+
+## Puts a wide button's icon right beside its words. Button alone pins the icon to the far edge.
+func _centre_content(button: Button, variation: StringName) -> void:
+	var row := HBoxContainer.new()
+	row.name = "Content"
+	row.set_anchors_preset(Control.PRESET_FULL_RECT)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 20)
+	var side := float(button.get_theme_constant(&"icon_max_width"))
+	var art := TextureRect.new()
+	art.texture = button.icon
+	art.custom_minimum_size = Vector2(side, side)
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	art.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	art.modulate = get_theme_color(&"text_dark", &"GameColors")
+	row.add_child(art)
+	var word := Label.new()
+	word.text = button.text
+	word.theme_type_variation = variation
+	word.add_theme_font_size_override("font_size", button.get_theme_font_size(&"font_size"))
+	word.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(word)
+	button.icon = null
+	button.text = ""
+	button.add_child(row)
+	button.move_child(row, 0)
+
+
+func _result_line(value: String, variation: StringName, font_size: int) -> Label:
+	var label := Label.new()
+	label.text = value
+	label.theme_type_variation = variation
+	label.add_theme_font_size_override("font_size", font_size)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if variation == &"BodyLabel" else TextServer.AUTOWRAP_OFF
+	return label
+
+
+## Three stars. The earned ones pop in one after another when the card first opens.
+func _star_row(earned: int, side: float) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.name = "Stars"
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", int(side * 0.16))
+	_reveal_stars_again = _reveal_stars
+	for index in 3:
+		var star := TextureRect.new()
+		star.texture = STAR if index < earned else STAR_EMPTY
+		star.custom_minimum_size = Vector2(side, side)
+		star.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		star.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		star.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		star.pivot_offset = Vector2(side, side) * 0.5
+		if index >= earned:
+			star.modulate = get_theme_color(&"text_soft", &"GameColors")
+		elif _reveal_stars and not _reduced_motion():
+			star.scale = Vector2.ZERO
+			var tween := star.create_tween()
+			tween.tween_interval(0.25 + STAR_POP_GAP * index)
+			tween.tween_property(star, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		row.add_child(star)
+	_reveal_stars = false
+	return row
 
 
 ## Rebuilds the overlay the current state calls for, in the current language and size.
@@ -814,17 +1033,46 @@ func _show_overlay(title: String, explanation: String, primary_text: String, act
 					button.add_theme_font_size_override("font_size", 18)
 		bottom.add_child(settings_button)
 	_finish_card(large)
+	_fit_title_card(body)
+
+
+## Wrapped text sets its height only after a layout pass. Instructions too long for the window widen
+## the card, then shrink their words, and the card stays hidden until it fits.
+func _fit_title_card(body: Label) -> void:
+	var opened := _overlay
+	var card := _overlay.find_child("Card", true, false) as Control
+	card.modulate.a = 0.0
+	var widened := false
+	var font_size := body.get_theme_font_size(&"font_size")
+	while true:
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
+		await get_tree().process_frame
+		if not is_inside_tree() or opened != _overlay or _overlay == null:
+			return
+		if card.get_combined_minimum_size().y <= size.y - CARD_WINDOW_GAP:
+			break
+		if not widened:
+			widened = true
+			card.custom_minimum_size.x = size.x - CARD_WINDOW_GAP
+		elif font_size > TITLE_TEXT_MIN:
+			font_size -= 2
+			body.add_theme_font_size_override("font_size", font_size)
+		else:
+			break
+	card.modulate.a = 1.0
 
 
 ## The shaded overlay and its card, with [param title] as the heading. Returns the card's column.
-func _open_card(title: String, large: bool, wide: bool, compact: bool) -> VBoxContainer:
+func _open_card(title: String, large: bool, wide: bool, compact: bool, width: float = -1.0) -> VBoxContainer:
 	_close_overlay()
 	_overlay = Control.new()
 	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_overlay)
 	var shade := ColorRect.new()
-	shade.color = Color(0.03, 0.06, 0.11, 0.84)
+	shade.color = SHADE
 	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay.add_child(shade)
@@ -834,8 +1082,11 @@ func _open_card(title: String, large: bool, wide: bool, compact: bool) -> VBoxCo
 	_overlay.add_child(centre)
 
 	var panel := PanelContainer.new()
+	panel.name = "Card"
 	panel.theme_type_variation = &"Card"
-	panel.custom_minimum_size = Vector2(minf(1240.0 if large else (1000.0 if wide else 700.0), size.x - 32.0), 0.0)
+	if width < 0.0:
+		width = 1240.0 if large else (1000.0 if wide else 700.0)
+	panel.custom_minimum_size = Vector2(minf(width, size.x - 32.0), 0.0)
 	centre.add_child(panel)
 	if not large:
 		# The card's 44 px padding is right at 1080p and wasteful on a small
@@ -862,11 +1113,11 @@ func _open_card(title: String, large: bool, wide: bool, compact: bool) -> VBoxCo
 	return column
 
 
-func _finish_card(large: bool) -> void:
+func _finish_card(_large: bool) -> void:
 	_sync_player_cursors()
 	var orb := OverlayOrb.new()
 	orb.name = "OverlayOrb"
-	orb.size = Vector2(110.0, 110.0) if large else Vector2(72.0, 72.0)
+	orb.size = Vector2.ONE * GlobalSettings.hand_marker_side()
 	orb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay_orb = orb
 	_overlay.add_child(_overlay_orb)
@@ -890,14 +1141,20 @@ func _button(value: String, variation: StringName, icon_file: String, large: boo
 	var button := Button.new()
 	button.text = value
 	button.theme_type_variation = variation
-	button.icon = load(ICONS + icon_file)
+	button.icon = load(UiIcons.path(icon_file))
 	button.expand_icon = true
 	button.focus_mode = Control.FOCUS_ALL
-	button.custom_minimum_size = Vector2(0, 150 if large else (68 if compact else 88))
-	if not large:
-		button.add_theme_font_size_override("font_size", 22 if compact else 26)
+	# The primary action stands out by size as well as colour.
+	var primary := variation == &"PrimaryButton"
+	button.custom_minimum_size = Vector2(0, (150 if primary else 112) if large else (68 if compact else (92 if primary else 76)))
+	if large:
+		button.add_theme_font_size_override("font_size", 50 if primary else 38)
+		button.add_theme_constant_override("icon_max_width", 64 if primary else 48)
+	else:
+		button.add_theme_font_size_override("font_size", 22 if compact else (30 if primary else 26))
 		button.add_theme_constant_override("icon_max_width", 30 if compact else 40)
 	button.add_child(_dwell_bar())
+	ExtendedTime.tag(button, _target_id(button))
 	return button
 
 
@@ -926,6 +1183,7 @@ func _dwell_bar() -> ProgressBar:
 	progress.show_percentage = false
 	progress.max_value = 100.0
 	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	progress.visible = false
 	return progress
 
 #endregion
@@ -1103,8 +1361,7 @@ func _set_bar(button: Button, value: float) -> void:
 	if bar == null:
 		return
 	bar.value = value * 100.0
-	if button == _pause_button:
-		bar.visible = value > 0.0
+	bar.visible = value > 0.0
 
 
 func _collect_buttons(parent: Node, buttons: Array[Button]) -> void:

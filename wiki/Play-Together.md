@@ -15,7 +15,7 @@ and the multiplayer API, see the
 ## Joining in the lobby
 
 1. In the hub or on a minigame's start panel, hold your hand on Play
-   together.
+   together. EcoBot and Salvar e Descartar do not have this button.
 2. The lobby asks for one seat at a time, always the lowest free one:
    "Player 1, raise your hand!", then Player 2, and so on.
 3. Hold a raised hand for 600 ms to take the seat. The game says "Hello,
@@ -55,7 +55,9 @@ only while the lobby is open.
 - Kinect body shadows show the players who are taking part.
 - The round keeps going if one player loses tracking while another is still
   seen. A lost player cannot act until they come back.
-- The player with the lowest number controls pause.
+- The lead controls pause: the player with the lowest number, until someone
+  touches their head with their right hand between rounds. A seated player who
+  does that becomes the lead, and anyone else takes the lead's seat.
 
 ## Pointers in a group
 

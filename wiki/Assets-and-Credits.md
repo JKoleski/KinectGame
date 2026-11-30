@@ -15,8 +15,8 @@ in the repository.
 | [City Kit Industrial](https://kenney.nl/assets/city-kit-industrial) | 2.0 | the Classic (A) oil, gas, water, wind and solar targets |
 | [Nature Kit](https://kenney.nl/assets/nature-kit) | 2.1 | the Classic (A) coal target |
 | [Cursor Pack](https://kenney.nl/assets/cursor-pack) | 1.1 | the hand cursor |
-| [UI Pack](https://kenney.nl/assets/ui-pack) | 2.0 | panels, life stars, the Kenney Future fonts, two click sounds |
-| [Game Icons](https://kenney.nl/assets/game-icons) | 1.0 | settings icons |
+| [UI Pack](https://kenney.nl/assets/ui-pack) | 2.0 | panels, life stars |
+| [Game Icons](https://kenney.nl/assets/game-icons) | 1.0 | settings icons, the cross mark in Salvar e Descartar |
 | [Board Game Icons](https://kenney.nl/assets/board-game-icons) | | settings icons |
 
 ## Targets
@@ -33,7 +33,7 @@ The Item style setting picks one of two model sets. Paths are under
 | Wind | `industrial/windmill-low.glb` | `stylized/wind.glb`, a white three-blade turbine with a spinning rotor |
 | Solar | `industrial/solar-panel-landscape.glb` | `stylized/solar.glb`, a tilted blue panel on a short post |
 
-Only these six Kenney models are in `assets/models/`. To use another one,
+Energy Slice loads only these six Kenney models. To use another one,
 download the pack from its page and copy the model together with the pack's
 `Textures/` folder.
 
@@ -41,12 +41,15 @@ download the pack from its page and copy the model together with the pack's
 
 - The three leaf backgrounds in `assets/ui/backgrounds/` were supplied for
   this project.
-- Six icons in `assets/ui/theme/icons/` are project-made: `globe.svg`,
-  `seat.svg`, `wave.svg`, `comet.svg`, `tiles.svg` and `leaf.svg`.
+- Project-made icons in `assets/ui/theme/icons/` include `globe.svg`,
+  `comet.svg`, `tiles.svg`, `leaf.svg`, `robot.svg` and `wind_turbine.svg`.
+  `data/ui_icons.gd` finds an icon by file name, and an icon the module ships,
+  such as `seat.svg` or `wave.svg`, lives only in
+  `addons/utfpr_kinect/ui/theme/icons/`.
 - `tools/build_ui_vectors.py` generates the aim mark and the 21 frames of the
   dwell ring.
-- `tools/build_audio.py` generates `minigame_success.wav`, the extra-life
-  sound, with the Python standard library only.
+- `tools/build_sfx.py` builds the sound effects from their OpenGameArt.org
+  sources.
 - `tools/build_ui_theme.gd` generates the game theme,
   `assets/ui/theme/game_theme.tres`.
 - `tools/build_models.py` generates the six Stylized (B) models in
@@ -58,7 +61,7 @@ Rebuild them with:
 
 ```bash
 python tools/build_ui_vectors.py
-python tools/build_audio.py
+python tools/build_sfx.py
 python tools/build_models.py
 godot --headless --path . -s tools/build_ui_theme.gd
 ```
@@ -66,21 +69,24 @@ godot --headless --path . -s tools/build_ui_theme.gd
 `python tools/build_models.py --check` verifies the model files without
 writing them.
 
+## EcoBot and Salvar e Descartar art
+
+The owner's two groupmates supplied the art in `assets/ecobot/` and
+`assets/salvar_e_descartar/`. The zips carry no source or license information.
+The owner must confirm its origin and license before distribution.
+
 ## Sound
 
-The game has no music. Three sound effects play:
+The game plays a looping track on each screen: Eye of the Storm by Joth and Summer Park by Scribe (CC0), and Drum Dirty Loop by Gega, Mysterious Calm by bart and Happy Land by Retimer of WrathGames Studio (CC BY 3.0). EcoBot reuses Plant the city's track, and Salvar e Descartar reuses Sort it's. It also plays 21 sound effects, all CC0 files from
+[OpenGameArt.org](https://opengameart.org) by qubodup, artisticdude, Robin Lamb, rubberduck, themightyglider, looneybits, PWL and Kenney. docs/ASSETS.md
+lists which file plays when and where each one came from.
 
-| File | Plays when | Source |
-| --- | --- | --- |
-| `confirm.ogg` | a hold completes, a calibration step records, or a fossil target is cut | Kenney UI Pack 2.0 |
-| `lights_off.ogg` | a renewable is cut or a fossil target is missed | Kenney UI Pack 2.0 |
-| `minigame_success.wav` | a cut restores a life | `tools/build_audio.py` |
+`tools/build_sfx.py` gives every file a short fade in and a fade out and keeps
+peaks at or below -6 dB, because a click or pop is worse than no sound for players
+who startle easily.
 
-The generated sound has a soft attack and release, because a click or pop is
-worse than no sound for players who startle easily.
-
-There are no narration recordings yet. The four calibration prompts use the
-system's text-to-speech voice. See
+There are no narration recordings yet. The calibration prompts and the spoken
+lines of EcoBot and Salvar e Descartar use the system's text-to-speech voice. See
 [Accessibility and Settings](Accessibility-and-Settings) to add recordings.
 
 ## Rules for working with the models
@@ -93,7 +99,7 @@ system's text-to-speech voice. See
 - Every model in a pack shares one `colormap` material. Tinting it in place
   changes every model in the pack. Tint a duplicate or use a per-surface
   override instead.
-- `assets/kenney/` holds the pack licenses and the source UI sounds. It has a
+- `assets/kenney/` holds the pack licenses. It has a
   `.gdignore`, so Godot never imports it.
 - The game fits every prop from either set so its longest side is 1, and
   centers it on its real bounding box, so it spins about its middle. That

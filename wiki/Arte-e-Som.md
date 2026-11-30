@@ -15,8 +15,8 @@ fica ao lado das cópias no repositório.
 | [City Kit Industrial](https://kenney.nl/assets/city-kit-industrial) | 2.0 | os alvos Clássico (A) de petróleo, gás, água, vento e sol |
 | [Nature Kit](https://kenney.nl/assets/nature-kit) | 2.1 | o alvo Clássico (A) de carvão |
 | [Cursor Pack](https://kenney.nl/assets/cursor-pack) | 1.1 | o cursor da mão |
-| [UI Pack](https://kenney.nl/assets/ui-pack) | 2.0 | painéis, estrelas de vida, as fontes Kenney Future, dois sons de clique |
-| [Game Icons](https://kenney.nl/assets/game-icons) | 1.0 | ícones dos ajustes |
+| [UI Pack](https://kenney.nl/assets/ui-pack) | 2.0 | painéis, estrelas de vida |
+| [Game Icons](https://kenney.nl/assets/game-icons) | 1.0 | ícones dos ajustes, o X do Salvar e Descartar |
 | [Board Game Icons](https://kenney.nl/assets/board-game-icons) | | ícones dos ajustes |
 
 ## Alvos
@@ -33,7 +33,7 @@ ficam dentro de `assets/models/`.
 | Vento | `industrial/windmill-low.glb` | `stylized/wind.glb`, uma turbina branca de três pás com rotor que gira |
 | Sol | `industrial/solar-panel-landscape.glb` | `stylized/solar.glb`, um painel azul inclinado sobre um poste curto |
 
-Só esses seis modelos da Kenney estão em `assets/models/`. Para usar outro,
+O Energy Slice carrega só esses seis modelos da Kenney. Para usar outro,
 baixe o pacote na página dele e copie o modelo junto com a pasta `Textures/`
 do pacote.
 
@@ -41,11 +41,14 @@ do pacote.
 
 - Os três fundos de folhas em `assets/ui/backgrounds/` foram cedidos para este
   projeto.
-- Seis ícones em `assets/ui/theme/icons/` foram feitos para o jogo:
-  `globe.svg`, `seat.svg`, `wave.svg`, `comet.svg`, `tiles.svg` e `leaf.svg`.
+- Entre os ícones de `assets/ui/theme/icons/` feitos para o jogo estão
+  `globe.svg`, `comet.svg`, `tiles.svg`, `leaf.svg`, `robot.svg` e
+  `wind_turbine.svg`. O `data/ui_icons.gd` encontra um ícone pelo nome do arquivo,
+  e um ícone que o módulo já traz, como `seat.svg` ou `wave.svg`, fica só em
+  `addons/utfpr_kinect/ui/theme/icons/`.
 - `tools/build_ui_vectors.py` gera a mira e os 21 quadros do anel de seleção.
-- `tools/build_audio.py` gera o `minigame_success.wav`, o som de vida extra,
-  usando só a biblioteca padrão do Python.
+- `tools/build_sfx.py` monta os efeitos sonoros a partir dos originais do
+  OpenGameArt.org.
 - `tools/build_ui_theme.gd` gera o tema do jogo,
   `assets/ui/theme/game_theme.tres`.
 - `tools/build_models.py` gera os seis modelos do Estilizado (B) em
@@ -57,7 +60,7 @@ Para gerar de novo:
 
 ```bash
 python tools/build_ui_vectors.py
-python tools/build_audio.py
+python tools/build_sfx.py
 python tools/build_models.py
 godot --headless --path . -s tools/build_ui_theme.gd
 ```
@@ -65,21 +68,24 @@ godot --headless --path . -s tools/build_ui_theme.gd
 `python tools/build_models.py --check` confere os arquivos dos modelos sem
 gravar nada.
 
+## Arte do EcoBot e do Salvar e Descartar
+
+Os dois colegas de grupo do dono do projeto forneceram a arte de `assets/ecobot/` e
+`assets/salvar_e_descartar/`. Os zips não trazem informação de origem nem de
+licença. O dono precisa confirmar a origem e a licença antes de distribuir o jogo.
+
 ## Som
 
-O jogo não tem música. Três efeitos sonoros tocam:
+O jogo toca uma faixa em loop em cada tela: Eye of the Storm, de Joth, e Summer Park, de Scribe (CC0), e Drum Dirty Loop, de Gega, Mysterious Calm, de bart, e Happy Land, de Retimer, da WrathGames Studio (CC BY 3.0). O EcoBot usa a faixa do Cidade Verde, e o Salvar e Descartar usa a do Separe o lixo. Ele também toca 21 efeitos sonoros, todos arquivos CC0 do
+[OpenGameArt.org](https://opengameart.org), de qubodup, artisticdude, Robin Lamb, rubberduck, themightyglider, looneybits, PWL e Kenney. O docs/ASSETS.md
+diz qual arquivo toca quando e de onde cada um veio.
 
-| Arquivo | Toca quando | Origem |
-| --- | --- | --- |
-| `confirm.ogg` | uma seleção termina, uma etapa da calibração é registrada ou uma fonte fóssil é cortada | Kenney UI Pack 2.0 |
-| `lights_off.ogg` | uma renovável é cortada ou uma fonte fóssil escapa | Kenney UI Pack 2.0 |
-| `minigame_success.wav` | um corte devolve uma vida | `tools/build_audio.py` |
+O `tools/build_sfx.py` dá a cada arquivo um início e um fim suaves e mantém os
+picos em -6 dB ou menos, porque um estalo é pior do que nenhum som para quem se
+assusta fácil.
 
-O som gerado começa e termina suave, porque um estalo é pior do que nenhum som
-para quem se assusta fácil.
-
-Ainda não existem gravações de narração. As quatro instruções da calibração
-usam a voz de texto para fala do sistema. Para adicionar gravações, veja
+Ainda não existem gravações de narração. As instruções da calibração e as falas
+do EcoBot e do Salvar e Descartar usam a voz de texto para fala do sistema. Para adicionar gravações, veja
 [Acessibilidade e Ajustes](Acessibilidade-e-Ajustes).
 
 ## Regras para mexer nos modelos
@@ -92,8 +98,7 @@ usam a voz de texto para fala do sistema. Para adicionar gravações, veja
 - Todos os modelos de um pacote dividem um único material `colormap`. Mudar a
   cor dele muda todos os modelos do pacote. Mude a cor de uma cópia ou use uma
   substituição por superfície.
-- `assets/kenney/` guarda as licenças dos pacotes e os sons de origem da
-  interface. A pasta tem um `.gdignore`, então o Godot nunca importa ela.
+- `assets/kenney/` guarda as licenças dos pacotes. A pasta tem um `.gdignore`, então o Godot nunca importa ela.
 - O jogo ajusta todo objeto, dos dois conjuntos, para o lado maior medir 1, e
   centraliza o objeto na caixa que envolve o modelo de verdade. Assim ele gira
   em torno do próprio meio. Foi isso que corrigiu o painel solar da Kenney,

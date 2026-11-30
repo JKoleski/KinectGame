@@ -3,10 +3,12 @@
 ## O objetivo
 
 Cada rodada constrói uma cidade nova, com contorno, ruas, linhas de trem e bairros
-próprios: centro, indústria e subúrbio. Cada bairro tem duas metas, escritas no cartão dele no alto da tela. A
-contagem da folha diz quantos quadrados precisam ficar frescos. A contagem do raio diz
-quanta energia solar o bairro precisa gerar. Leve todos os bairros às duas metas para
-terminar.
+próprios: centro, indústria e subúrbio. Cada bairro tem duas metas: quadrados frescos suficientes e energia solar suficiente. O
+medidor de felicidade no alto da tela mostra a cidade inteira. Ele enche conforme os bairros
+chegam às metas e fica cheio quando todos chegam às duas, o que termina a rodada.
+
+No mapa, um quadrado quente demais mostra um emote de suor ou de raiva, e uma lâmpada
+fica sobre o bairro que ainda precisa de energia. Uma carinha feliz fica sobre o bairro pronto.
 
 O estoque de árvores e painéis é limitado, então gastar demais num bairro deixa outro
 sem nada. Passar da meta não rende nada.

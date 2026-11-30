@@ -12,7 +12,9 @@ const ROADS := "city-kit-roads/"
 const CARS := "car-kit/"
 const TRAINS := "train-kit/"
 const PEOPLE := "mini-characters/"
-const NATURE := "nature/"
+const Land = preload("res://minigames/traffic/traffic_land.gd")
+const Forest = preload("res://minigames/plant_city/plant_city_forest.gd")
+const Props = preload("res://minigames/traffic/traffic_props.gd")
 ## The kits have no bus, so the bus is the tram without its pantograph.
 const BUS_MODEL := "train-kit/train-tram-modern"
 const BUS_HIDDEN_NODE := "collector"
@@ -27,8 +29,6 @@ const TRAIN_CARRIAGES: Array[String] = ["train-carriage-container-red", "train-c
 const CHARACTERS: Array[String] = ["character-female-a", "character-male-a", "character-female-b", "character-male-b",
 	"character-female-c", "character-male-c", "character-female-d", "character-male-d", "character-female-e",
 	"character-male-e", "character-female-f", "character-male-f"]
-const PROP_MODELS: Array[String] = ["tree_default", "tree_oak", "tree_cone", "tree_fat", "plant_bush", "plant_bushLarge",
-	"rock_smallA", "rock_smallC", "flower_redA", "flower_yellowA", "flower_purpleA", "grass", "grass_large"]
 
 const TILE := Rules.TILE
 ## Road tiles past the outer crossroads, enough to run off every screen shape.
@@ -42,24 +42,28 @@ const POST_H := Vector3(-TILE * 2.2, ROAD_Y, -TILE * 1.0)
 const POST_V := Vector3(TILE * 1.0, ROAD_Y, TILE * 2.6)
 const LIGHT_SCALE := 13.0
 const HEAD_HEIGHT := LIGHT_SCALE * 0.42
-const STOP_BAR := Vector3(3.4, 0.12, 1.8)
+## A green road's first car starts at full speed, so this gap and the fast sink keep its nose clear.
+const STOP_BARRIER_AHEAD := 1.2
+## How close to a stop barrier's spot a vehicle's body keeps the barrier from rising.
+const STOP_BARRIER_ROOM := 0.6
+const STOP_BARRIER_RISE_SECONDS := 0.35
+const STOP_BARRIER_SINK_SECONDS := 0.14
 ## The strip of moving arrows ahead of a stop line on a green road.
 const ARROW_STRIP := Vector2(2.6, 14.0)
 const ARROW_SPEED := 1.4
 const ARROW_REPEATS := 4.0
 const ARROW_SHADER := preload("res://minigames/traffic/road_arrows.gdshader")
 const CONE_SCALE := 16.0
-## A red and white arm that swings across the lane. No kit has a level-crossing
-## barrier, and the Roads kit's roadworks one is edge-on to this camera.
-const BARRIER_SEGMENTS := 5
-const BARRIER_REACH := 3.5
-const BARRIER_THICKNESS := 0.9
-const BARRIER_HEIGHT := 1.1
-## How far past the stop line an arm stands, so a waiting nose never touches it.
-const BARRIER_OFFSET := 1.45
+## How far past the stop line a crossing gate's boom falls, so a waiting nose never touches it.
+const GATE_OFFSET := 1.45
+## North of the road, where the north-facing camera sees them whole and a raised boom clears the lanes.
+const GATE_NORTH := 4.7
+const GATE_OPEN_DEGREES := 88.0
+const GATE_FALL_SECONDS := 1.3
+const GATE_RISE_SECONDS := 1.0
+const GATE_FLASH_SECONDS := 0.45
+const GATE_LAMP_OFF := Color("4a1512")
 const PERSON_SCALE := 3.4
-const PROP_COUNT := 170
-const PROP_SEED := 4242
 ## Widest a vehicle may be scaled to fit its lane.
 const VEHICLE_MAX_WIDTH := 2.9
 const VEHICLE_MIN_SCALE := 1.6
@@ -69,6 +73,8 @@ const TRAIN_CARRIAGE_COUNT := 6
 const TRAIN_RUN_MARGIN := 70.0
 
 const PITCH_DEGREES := 55.0
+## cot(PITCH_DEGREES): what stands h tall covers the ground h times this behind it.
+const VIEW_COT := 0.7002075
 const CAMERA_DISTANCE := 160.0
 ## View margins around the outer crossroads.
 const VIEW_MARGIN_X := Rules.SPACING * 0.76
@@ -80,9 +86,7 @@ const CAMERA_EASE := 2.2
 const GROW_SECONDS := 0.55
 ## Seconds between one road tile and the next as a road grows outward.
 const GROW_TILE_DELAY := 0.07
-const PROP_DELAY_MAX := 2.6
 const POST_GROW_DELAY := 0.1
-const BARRIER_EASE := 7.0
 
 const LAMP_COLOURS := {
 	Rules.LIGHT_RED: Color("ff3a2a"), Rules.LIGHT_AMBER: Color("ffb21e"), Rules.LIGHT_GREEN: Color("2ee070"),
@@ -106,13 +110,22 @@ var _cells: Array[Vector2i] = []
 var _light_state: Dictionary = {}
 var _vehicles: Dictionary = {}
 var _peds: Dictionary = {}
-var _props: Array[Dictionary] = []
 var _bounds_cache: Dictionary = {}
 var _lit: Dictionary = {}
 var _arrow_material: ShaderMaterial
-var _barrier_inks: Array[StandardMaterial3D] = []
+var _stop_barrier_mesh: ArrayMesh
+var _boom_mesh: ArrayMesh
+var _lamp_mesh: SphereMesh
+var _lamp_off: StandardMaterial3D
+## Post side (-1 or 1) -> gate mesh.
+var _gate_meshes: Dictionary = {}
+## Stop barriers still on their way up or down.
+var _moving_barriers: Array[Dictionary] = []
+var _flash_clock := 0.0
 var _rail_count := 0
-## Rail index -> {node, row, dir} per barrier arm.
+var _forest: Node3D
+var _forest_has_tracks := false
+## Rail index -> {node, boom, lamps, row, down, lit} per crossing gate.
 var _barriers: Dictionary = {}
 ## Rail index -> {node, age, seconds, from, to}.
 var _trains: Dictionary = {}
@@ -131,17 +144,6 @@ func _ready() -> void:
 	var sun := StageViewport.add_light(self, Vector3(-58.0, -34.0, 0.0), 0.72)
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = CAMERA_DISTANCE * 2.5
-	var ground := MeshInstance3D.new()
-	ground.name = "Ground"
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(900.0, 900.0)
-	var grass := StandardMaterial3D.new()
-	grass.albedo_color = Color("5e9440")
-	grass.roughness = 1.0
-	plane.material = grass
-	ground.mesh = plane
-	ground.position = Vector3(48.0, -0.05, 24.0)
-	add_child(ground)
 	for root_name: String in ["Tiles", "Props", "Posts", "Rail", "Traffic", "People"]:
 		var node := Node3D.new()
 		node.name = root_name
@@ -162,12 +164,12 @@ func _ready() -> void:
 	_arrow_material.shader = ARROW_SHADER
 	_arrow_material.set_shader_parameter(&"tint", Color(LAMP_COLOURS[Rules.LIGHT_GREEN], 0.85))
 	_arrow_material.set_shader_parameter(&"repeats", ARROW_REPEATS)
-	for ink: Color in [Color("e8262a"), Color("f7f7f2")]:
-		var paint := StandardMaterial3D.new()
-		paint.albedo_color = ink
-		paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_barrier_inks.append(paint)
-	_scatter_props()
+	_stop_barrier_mesh = Props.stop_barrier_mesh()
+	_boom_mesh = Props.boom_mesh()
+	_lamp_mesh = Props.lamp_mesh()
+	_lamp_off = Props.unlit(GATE_LAMP_OFF)
+	for side: float in [-1.0, 1.0]:
+		_gate_meshes[side] = Props.gate_mesh(side)
 
 
 func _process(delta: float) -> void:
@@ -182,8 +184,6 @@ func _process(delta: float) -> void:
 	camera.position = camera.position.lerp(_camera_position, ease_share)
 
 
-# Layout ----------------------------------------------------------------------
-
 ## A fresh round: every crossroad [param rules] starts with appears at once.
 func start_round(rules: Rules) -> void:
 	for root_node: Node3D in [_tiles_root, _posts_root, _traffic, _people, _rail_root]:
@@ -196,12 +196,12 @@ func start_round(rules: Rules) -> void:
 	_vehicles.clear()
 	_peds.clear()
 	_barriers.clear()
+	_moving_barriers.clear()
 	_trains.clear()
 	_rail_count = 0
+	if _forest == null or _forest_has_tracks != rules.has_trains:
+		_plant_forest(rules.has_trains)
 	_arrow_material.set_shader_parameter(&"speed", 0.0 if reduced_motion else ARROW_SPEED)
-	for prop in _props:
-		prop["shown"] = false
-		(prop["node"] as Node3D).visible = false
 	apply_layout(rules, false)
 	for c in range(rules.crossroad_count()):
 		finish_crossroad(c, false)
@@ -219,7 +219,6 @@ func apply_layout(rules: Rules, animated: bool) -> void:
 	var wanted := _wanted_tiles()
 	for tile: Vector2i in wanted:
 		_place_tile(tile, wanted[tile], fresh, animated)
-	_reveal_props(fresh, animated)
 	_lay_rails(rules, animated)
 	if animated and not fresh.is_empty():
 		for c in range(_cells.size() - fresh.size(), _cells.size()):
@@ -342,7 +341,7 @@ func finish_crossroad(c: int, animated: bool) -> void:
 			posts.append(post)
 			if animated:
 				_grow(post, POST_GROW_DELAY)
-	var bars: Array = [_stop_bars(c, Rules.ROAD_H), _stop_bars(c, Rules.ROAD_V)]
+	var bars: Array = [_stop_barriers(c, Rules.ROAD_H, animated), _stop_barriers(c, Rules.ROAD_V, animated)]
 	var arrows: Array = [_arrow_strips(c, Rules.ROAD_H), _arrow_strips(c, Rules.ROAD_V)]
 	_built[c] = {"posts": posts, "bars": bars, "arrows": arrows}
 	if animated and not reduced_motion:
@@ -356,20 +355,57 @@ func _post_offset(road: int) -> Vector3:
 	return POST_H if road == Rules.ROAD_H else POST_V
 
 
-## The bars across a road's two approaches, one per direction, shown while it is not green.
-func _stop_bars(c: int, road: int) -> Array[MeshInstance3D]:
-	var bars: Array[MeshInstance3D] = []
+## The barriers across a road's two approaches, one per direction, standing while it is not green.
+func _stop_barriers(c: int, road: int, animated: bool) -> Array[Dictionary]:
+	var barriers: Array[Dictionary] = []
 	var cell := get_cell(c)
+	var index := _road_index(cell, road)
 	for dir: int in [1, -1]:
-		var bar := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		box.size = STOP_BAR if road == Rules.ROAD_V else Vector3(STOP_BAR.z, STOP_BAR.y, STOP_BAR.x)
-		bar.mesh = box
-		bar.position = lane_world(road, _road_index(cell, road), dir, _stop_u(cell, road, dir) + STOP_BAR.z * 0.5) \
-			+ Vector3(0.0, ROAD_Y, 0.0)
-		_posts_root.add_child(bar)
-		bars.append(bar)
-	return bars
+		var node := MeshInstance3D.new()
+		node.mesh = _stop_barrier_mesh
+		var u := _stop_u(cell, road, dir) + STOP_BARRIER_AHEAD
+		node.position = lane_world(road, index, dir, u)
+		if road == Rules.ROAD_H:
+			node.rotation_degrees.y = 90.0
+		_posts_root.add_child(node)
+		var barrier := {"node": node, "road": road, "index": index, "dir": dir, "u": u, "up": true, "rise": 1.0}
+		if animated and not reduced_motion:
+			_place_barrier(barrier, 0.0)
+		barriers.append(barrier)
+	return barriers
+
+
+func _place_barrier(barrier: Dictionary, rise: float) -> void:
+	barrier["rise"] = rise
+	var node: MeshInstance3D = barrier["node"]
+	node.position.y = ROAD_Y - Props.STOP_BARRIER_TOP * (1.0 - smoothstep(0.0, 1.0, rise))
+	node.visible = rise > 0.0
+
+
+func _step_barriers(rules: Rules, delta: float) -> void:
+	for i in range(_moving_barriers.size() - 1, -1, -1):
+		var barrier := _moving_barriers[i]
+		var up: bool = barrier["up"]
+		var rise: float = barrier["rise"]
+		if up and rise <= 0.0 and _vehicle_at_barrier(rules, barrier):
+			continue
+		var seconds := STOP_BARRIER_RISE_SECONDS if up else STOP_BARRIER_SINK_SECONDS
+		var target := 1.0 if up else 0.0
+		_place_barrier(barrier, move_toward(rise, target, delta / seconds))
+		if float(barrier["rise"]) == target:
+			_moving_barriers.remove_at(i)
+
+
+## A car that crossed the line before the light changed is still driving through the spot.
+func _vehicle_at_barrier(rules: Rules, barrier: Dictionary) -> bool:
+	var lane := rules.lane_at(barrier["road"], barrier["index"], barrier["dir"])
+	if lane == null:
+		return false
+	var u: float = barrier["u"]
+	for v in lane.vehicles:
+		if float(v["u"]) > u - STOP_BARRIER_ROOM and float(v["u"]) - float(v["length"]) < u + STOP_BARRIER_ROOM:
+			return true
+	return false
 
 
 ## The moving arrows on a road's two approaches, one per direction, shown while it is green.
@@ -442,72 +478,22 @@ func _puff(at: Vector3) -> void:
 	dust.finished.connect(dust.queue_free)
 
 
-# Nature ----------------------------------------------------------------------
+## Hills, rock and forest around the largest map, from the same builder as Plant the city.
+func _plant_forest(with_tracks: bool) -> void:
+	if _forest != null:
+		remove_child(_forest)
+		_forest.free()
+	var land := Land.new(randi(), with_tracks)
+	var forest := Forest.new()
+	forest.name = "Forest"
+	forest.scale = Vector3.ONE * Rules.TILE
+	forest.position = land.forest_origin()
+	forest.view_cot = VIEW_COT
+	add_child(forest)
+	forest.build(land)
+	_forest = forest
+	_forest_has_tracks = with_tracks
 
-## Trees and plants for the largest map, none on a road, a pavement or a track.
-## Each stays hidden until the map reaches it.
-func _scatter_props() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = PROP_SEED
-	var last := Config.LAYOUTS[Config.LAYOUTS.size() - 1]
-	var tries := 0
-	while _props.size() < PROP_COUNT and tries < PROP_COUNT * 12:
-		tries += 1
-		var x := rng.randf_range(-100.0, float(last.x - 1) * Rules.SPACING + 100.0)
-		var z := rng.randf_range(-75.0, float(last.y - 1) * Rules.SPACING + 75.0)
-		if _prop_blocked(x, z, last):
-			continue
-		var model := PROP_MODELS[rng.randi_range(0, PROP_MODELS.size() - 1)]
-		var node := _model(NATURE + model)
-		var base := rng.randf_range(4.2, 6.2) if model.begins_with("tree") else rng.randf_range(5.0, 8.0)
-		node.scale = Vector3.ONE * base
-		node.rotation_degrees.y = rng.randf_range(0.0, 360.0)
-		node.position = Vector3(x, 0.0, z)
-		node.visible = false
-		_props_root.add_child(node)
-		_props.append({"node": node, "shown": false, "base": base})
-
-
-func _prop_blocked(x: float, z: float, last: Vector2i) -> bool:
-	var clear_road := TILE * 0.75
-	for col in range(last.x):
-		if absf(x - float(col) * Rules.SPACING) < clear_road:
-			return true
-		if absf(x - (float(col) + 0.5) * Rules.SPACING) < TRACK_SCALE * 1.2:
-			return true
-	for row in range(last.y):
-		if absf(z - float(row) * Rules.SPACING) < clear_road:
-			return true
-	for col in range(last.x):
-		for row in range(last.y):
-			if absf(x - float(col) * Rules.SPACING) < TILE * 2.7 and absf(z - float(row) * Rules.SPACING) < TILE * 2.7:
-				return true
-	return false
-
-
-func _reveal_props(fresh: Array[Vector2i], animated: bool) -> void:
-	var reach_x := float(_columns - 1) * Rules.SPACING + 100.0
-	var reach_z := float(_rows - 1) * Rules.SPACING + 75.0
-	for prop in _props:
-		if prop["shown"]:
-			continue
-		var node: Node3D = prop["node"]
-		var inside_x := node.position.x >= -100.0 and node.position.x <= reach_x
-		var inside_z := node.position.z >= -75.0 and node.position.z <= reach_z
-		if not inside_x or not inside_z:
-			continue
-		prop["shown"] = true
-		node.visible = true
-		node.scale = Vector3.ONE * float(prop["base"])
-		if animated:
-			var nearest := INF
-			for cell in fresh:
-				var centre := Rules.cell_position(cell)
-				nearest = minf(nearest, Vector2(node.position.x, node.position.z).distance_to(centre))
-			_grow(node, minf(PROP_DELAY_MAX, 0.4 + nearest * 0.025), 0.7)
-
-
-# Trains ----------------------------------------------------------------------
 
 func _lay_rails(rules: Rules, animated: bool) -> void:
 	var rails := rules.get_rails()
@@ -525,33 +511,58 @@ func _lay_rails(rules: Rules, animated: bool) -> void:
 				_grow(piece, absf(float(i)) * 0.02, 0.35)
 		_barriers[r] = []
 	_rail_count = rails.size()
-	# Every row needs barriers on every rail, including rows added after the rail.
+	# Every row needs gates on every rail, including rows added after the rail.
 	for r in range(_rail_count):
 		var list: Array = _barriers[r]
 		for row in range(list.size() / 2, _rows):
 			for dir: int in [1, -1]:
-				var u := rails[r].x * float(dir) - Rules.RAIL_HALF + BARRIER_OFFSET
-				var arm := _barrier_arm(dir)
-				arm.position = Vector3(u * float(dir), BARRIER_HEIGHT, float(row) * Rules.SPACING + float(dir) * BARRIER_REACH)
-				_rail_root.add_child(arm)
-				list.append({"node": arm, "row": row, "dir": dir})
+				var gate := _crossing_gate(rails[r].x, row, dir)
+				list.append(gate)
+				if animated:
+					_grow(gate["node"], POST_GROW_DELAY)
 
 
-## An arm pivoting at the road edge of a [param dir] lane, reaching to the centre line.
-func _barrier_arm(dir: int) -> Node3D:
-	var arm := Node3D.new()
-	var step := BARRIER_REACH / float(BARRIER_SEGMENTS)
-	for i in range(BARRIER_SEGMENTS):
-		var segment := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		box.size = Vector3(BARRIER_THICKNESS, 0.5, step)
-		segment.mesh = box
-		segment.material_override = _barrier_inks[i % _barrier_inks.size()]
-		segment.position.z = -float(dir) * (float(i) + 0.5) * step
-		arm.add_child(segment)
-	arm.scale.z = 0.001
-	arm.visible = false
-	return arm
+## A gate before the track for [param dir] traffic, its long boom reaching across both lanes.
+func _crossing_gate(rail_x: float, row: int, dir: int) -> Dictionary:
+	var node := Node3D.new()
+	var side := -float(dir)
+	node.position = Vector3(rail_x + side * (Rules.RAIL_HALF - GATE_OFFSET), ROAD_Y, float(row) * Rules.SPACING - GATE_NORTH)
+	var body := MeshInstance3D.new()
+	body.mesh = _gate_meshes[side]
+	node.add_child(body)
+	var boom := MeshInstance3D.new()
+	boom.mesh = _boom_mesh
+	boom.position.y = Props.BOOM_PIVOT_HEIGHT
+	node.add_child(boom)
+	var lamps: Array[MeshInstance3D] = []
+	for point: Vector3 in Props.lamp_points(side):
+		var lamp := MeshInstance3D.new()
+		lamp.mesh = _lamp_mesh
+		lamp.material_override = _lamp_off
+		lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		lamp.position = point
+		node.add_child(lamp)
+		lamps.append(lamp)
+	_rail_root.add_child(node)
+	var gate := {"node": node, "boom": boom, "lamps": lamps, "row": row, "down": 0.0, "lit": -1}
+	_swing_boom(gate, 0.0)
+	return gate
+
+
+func _swing_boom(gate: Dictionary, down: float) -> void:
+	gate["down"] = down
+	(gate["boom"] as Node3D).rotation.x = -deg_to_rad(GATE_OPEN_DEGREES) * (1.0 - smoothstep(0.0, 1.0, down))
+
+
+## Lights one lamp, the other, or both with [param lit] 0, 1 or 2; -1 turns both off.
+func _light_lamps(gate: Dictionary, lit: int) -> void:
+	if int(gate["lit"]) == lit:
+		return
+	gate["lit"] = lit
+	var lamps: Array[MeshInstance3D] = gate["lamps"]
+	var on: StandardMaterial3D = _lit[Rules.LIGHT_RED]
+	lamps[0].material_override = on if lit == 0 or lit == 2 else _lamp_off
+	lamps[1].material_override = on if lit == 1 or lit == 2 else _lamp_off
 
 
 ## Sends a train down rail [param r]; it takes [param seconds] to cross the whole map.
@@ -578,23 +589,22 @@ func start_train(r: int, seconds: float, number: int, x: float) -> void:
 	train.rotation_degrees.y = 0.0 if southbound else 180.0
 	train.position = from
 	_rail_root.add_child(train)
-	_trains[r] = {"node": train, "age": 0.0, "seconds": seconds, "from": from, "to": to}
+	_trains[r] = {"node": train, "age": 0.0, "seconds": seconds, "from": from, "to": to, "middle": cursor * 0.5}
 
 
 func _step_trains(rules: Rules, delta: float) -> void:
-	var rails := rules.get_rails()
-	var share := 1.0 - exp(-BARRIER_EASE * delta)
-	for r in range(rails.size()):
-		if not _barriers.has(r):
-			continue
-		for entry: Dictionary in _barriers[r]:
-			var barrier: Node3D = entry["node"]
-			var lane := rules.lane_at(Rules.ROAD_H, entry["row"], entry["dir"])
-			# A barrier waits for the last vehicle to get off the stretch it closes.
-			var closed: bool = rails[r].state != Rules.RAIL_IDLE and lane != null and rules.rail_zone_clear(r, lane)
-			var target := 1.0 if closed else 0.001
-			barrier.scale.z = target if reduced_motion else lerpf(barrier.scale.z, target, share)
-			barrier.visible = barrier.scale.z > 0.03
+	_flash_clock += delta
+	var flash := 2 if reduced_motion else int(_flash_clock / GATE_FLASH_SECONDS) % 2
+	for r: int in _barriers:
+		var warning := rules.rail_warning_active(r)
+		for gate: Dictionary in _barriers[r]:
+			var closed := rules.rail_gate_closed(r, gate["row"])
+			var target := 1.0 if closed else 0.0
+			var down: float = gate["down"]
+			if down != target:
+				var seconds := GATE_FALL_SECONDS if closed else GATE_RISE_SECONDS
+				_swing_boom(gate, target if reduced_motion else move_toward(down, target, delta / seconds))
+			_light_lamps(gate, flash if warning else -1)
 	for r in _trains.keys():
 		var entry: Dictionary = _trains[r]
 		entry["age"] = float(entry["age"]) + delta
@@ -609,7 +619,34 @@ func has_train(r: int) -> bool:
 	return _trains.has(r)
 
 
-# Camera ----------------------------------------------------------------------
+## The middle of a running train on screen, or the origin when the rail has none.
+func train_screen_point(r: int) -> Vector2:
+	if not _trains.has(r):
+		return Vector2.ZERO
+	var train: Node3D = _trains[r]["node"]
+	return screen_point(train.to_global(Vector3(0.0, 0.0, float(_trains[r]["middle"]))))
+
+
+func gate_count(r: int) -> int:
+	return (_barriers.get(r, []) as Array).size()
+
+
+## How far gate [param i] of rail [param r] has fallen, 0 raised to 1 across the road.
+func gate_down(r: int, i: int) -> float:
+	return _barriers[r][i]["down"]
+
+
+func gate_point(r: int, i: int) -> Vector3:
+	return (_barriers[r][i]["node"] as Node3D).position
+
+
+## Which of a gate's two lamps are lit, as [first, second].
+func gate_lamps_lit(r: int, i: int) -> Array[bool]:
+	var lit: Array[bool] = []
+	for lamp: MeshInstance3D in _barriers[r][i]["lamps"]:
+		lit.append(lamp.material_override == _lit[Rules.LIGHT_RED])
+	return lit
+
 
 ## Fits the whole map in a view of [param view_size] pixels. The camera eases there.
 func frame(view_size: Vector2, instant: bool = false) -> void:
@@ -642,8 +679,6 @@ func screen_point(world: Vector3) -> Vector2:
 	return camera.unproject_position(world)
 
 
-# Lights ----------------------------------------------------------------------
-
 func set_light(c: int, road: int, state: int) -> void:
 	var entry: Dictionary = _built.get(c, {})
 	if not entry.has("bars"):
@@ -654,15 +689,31 @@ func set_light(c: int, road: int, state: int) -> void:
 	_light_state[key] = state
 	var ink: StandardMaterial3D = _lit[state]
 	var green := state == Rules.LIGHT_GREEN
-	for bar: MeshInstance3D in entry["bars"][road]:
-		bar.material_override = ink
-		bar.visible = not green
+	for barrier: Dictionary in entry["bars"][road]:
+		(barrier["node"] as MeshInstance3D).set_surface_override_material(Props.STOP_CAP_SURFACE, ink)
+		barrier["up"] = not green
+		if reduced_motion:
+			_place_barrier(barrier, 0.0 if green else 1.0)
+		elif not _moving_barriers.has(barrier):
+			_moving_barriers.append(barrier)
 	for strip: MeshInstance3D in entry["arrows"][road]:
 		strip.visible = green
 
 
 func get_light(c: int, road: int) -> int:
 	return int(_light_state.get(Vector2i(c, road), -1))
+
+
+## Whether a road's stop barriers are standing or on their way up.
+func stop_barriers_up(c: int, road: int) -> bool:
+	var entry: Dictionary = _built.get(c, {})
+	return entry.has("bars") and bool(entry["bars"][road][0]["up"])
+
+
+## How far a road's stop barriers have risen, 0 sunk to 1 standing.
+func stop_barriers_rise(c: int, road: int) -> float:
+	var entry: Dictionary = _built.get(c, {})
+	return float(entry["bars"][road][0]["rise"]) if entry.has("bars") else 0.0
 
 
 func arrows_showing(c: int, road: int) -> bool:
@@ -687,8 +738,6 @@ func get_cell(c: int) -> Vector2i:
 	return _cells[c] if c >= 0 and c < _cells.size() else Vector2i.ZERO
 
 
-# Traffic ---------------------------------------------------------------------
-
 ## Moves everything to its rules position, adding and freeing nodes as they come and go.
 func sync(rules: Rules, delta: float) -> void:
 	var seen := {}
@@ -706,6 +755,7 @@ func sync(rules: Rules, delta: float) -> void:
 			(_vehicles[id] as Node3D).queue_free()
 			_vehicles.erase(id)
 	_sync_people(rules)
+	_step_barriers(rules, delta)
 	_step_trains(rules, delta)
 
 
@@ -720,10 +770,6 @@ func lane_world(road: int, index: int, dir: int, u: float) -> Vector3:
 
 func vehicle_count() -> int:
 	return _vehicles.size()
-
-
-func has_vehicle(id: int) -> bool:
-	return _vehicles.has(id)
 
 
 func vehicle_position(id: int) -> Vector3:
@@ -750,8 +796,6 @@ func _spawn_vehicle(v: Dictionary, lane: Rules.Lane) -> Node3D:
 	_vehicles[int(v["id"])] = node
 	return node
 
-
-# People ----------------------------------------------------------------------
 
 func _sync_people(rules: Rules) -> void:
 	if not rules.has_pedestrians:
@@ -844,8 +888,6 @@ func has_person(id: int) -> bool:
 func person_count() -> int:
 	return _peds.size()
 
-
-# Models ----------------------------------------------------------------------
 
 func _model(path: String) -> Node3D:
 	return StageViewport.load_model(MODELS + path + ".glb")

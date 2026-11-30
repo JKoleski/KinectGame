@@ -1,6 +1,6 @@
 [Português](Inicio)
 
-Energy Slice is a set of four Kinect minigames about a cleaner city. You pick
+Energy Slice is a set of six Kinect minigames about a cleaner city. You pick
 one from the hub:
 
 - [Energy Slice](How-to-Play#energy-slice): sweep your hands through flying
@@ -10,6 +10,10 @@ one from the hub:
   generated city.
 - [Traffic conductor](Traffic-Conductor): switch the lights of a growing city
   and keep the traffic jam small.
+- [EcoBot](How-to-Play#ecobot): sort recyclable items into the right bin across
+  three city sectors.
+- [Salvar e Descartar](How-to-Play#salvar-e-descartar): carry clean energy to its
+  structure and discard the bad energy.
 
 Every minigame plays on Kinect v1, Kinect v2 and the mouse. A closed hand,
 which Kinect v2 and the mouse can report, is a shortcut and never a
@@ -27,8 +31,8 @@ repository's [docs folder](https://github.com/lucthesloth/KinectGame/tree/main/d
 
 - [Getting Started](Getting-Started): clone with the submodule, open the
   project, play with a Kinect, the mouse or SimBridge.
-- [How to Play](How-to-Play): the hub, the panels every minigame shares, and
-  Energy Slice's rules.
+- [How to Play](How-to-Play): the hub, the shared panels, and the rules of
+  Energy Slice, EcoBot and Salvar e Descartar.
 - [Sort it](Sort-It), [Plant the city](Plant-the-City) and
   [Traffic conductor](Traffic-Conductor): the rules and difficulty levels of
   each game.

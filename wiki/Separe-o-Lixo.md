@@ -10,10 +10,10 @@ As cores das lixeiras seguem a Resolução CONAMA 275/2001:
 
 | Lixeira | Cor | Itens |
 | --- | --- | --- |
-| Papel | azul | Jornal, Caixa de papelão, Papel amassado, Caderno velho, Saco de papel, Saco de papel grande, Rolo de papel higiênico, Caixa de batata frita, Caixa de ovo, Caixa de leite, Caixinha de suco, Caixa de pizza limpa |
-| Plástico | vermelha | Garrafa PET, Pote de iogurte, Frasco de detergente, Copo de plástico, Frasco de ketchup, Frasco de mostarda, Frasco de xampu, Pote de margarina, Copo de milk-shake, Sacolinha plástica, Caixa de isopor, Tampinha de plástico |
-| Vidro | verde | Garrafa de vidro, Pote de vidro, Garrafa de cerveja, Pote de geleia, Garrafa de vinho, Garrafa de refri, Garrafa de azeite, Pote de conserva, Vidro de perfume |
-| Metal | amarela | Latinha, Lata de conserva, Lata de tomate, Latinha amassada, Lata de atum, Marmita de alumínio, Garfo velho, Colher velha, Faca velha, Tampa de metal, Bola de papel-alumínio, Tampinha de metal, Frigideira velha, Panela velha |
+| Papel | azul | Jornal, Caixa de entrega, Folha amassada, Caderno velho, Saco de pão, Saco de compras, Rolo higiênico, Caixa de batata frita, Caixa de ovo, Caixa de leite, Caixinha de suco, Caixa de pizza limpa |
+| Plástico | vermelha | Garrafa de água, Pote de iogurte, Frasco de detergente, Copo descartável, Frasco de ketchup, Frasco de mostarda, Frasco de xampu, Pote de margarina, Copo de milk-shake, Sacola, Caixa de isopor, Tampinha de refrigerante |
+| Vidro | verde | Garrafa de suco, Pote de azeitona, Garrafa de cerveja, Pote de geleia, Garrafa de vinho, Garrafa de refri, Garrafa de azeite, Pote de conserva, Frasco de perfume |
+| Metal | amarela | Latinha, Lata de conserva, Lata de tomate, Latinha amassada, Lata de atum, Marmita, Garfo velho, Colher velha, Faca velha, Tampa de pote, Bolinha prateada, Tampinha de cerveja, Frigideira velha, Panela velha |
 | Lixo orgânico | marrom | Banana velha, Casca de banana, Resto de maçã, Miolo de maçã, Pão velho, Cenoura velha, Limão espremido, Resto de pizza, Sanduíche velho, Hambúrguer velho, Morango velho, Casca de ovo, Espinha de peixe, Resto de pera, Rodela de tomate, Espiga de milho, Brócolis velho, Queijo mofado, Croissant velho, Casca de coco, Saquinho de chá, Abacate velho, Resto de cebola, Concha de mexilhão, Ossos de costela |
 | Reciclável | branca, só no Fácil | tudo o que não é lixo orgânico |
 
@@ -58,6 +58,7 @@ O painel de fim mostra a sua pontuação, quantos itens você separou e quantos 
 | | Fácil | Normal | Difícil |
 | --- | --- | --- | --- |
 | Lixeiras | Reciclável, Lixo orgânico | Papel, Plástico, Vidro, Metal | Papel, Plástico, Vidro, Metal, Lixo orgânico |
+| Espaço entre as lixeiras | um quinto da largura da tela | 1,5% da largura da tela | 1,5% da largura da tela |
 | Pontos | x0,8 | x1 | x1,5 |
 | Item na frente da esteira | espera até você separar | sai depois de 5 s | sai depois de 3 s |
 | Item que sai da esteira | nunca acontece | tira o dobro dos pontos | termina a rodada |
@@ -75,8 +76,8 @@ Todos os números estão em `minigames/sort_it/sort_it_config.gd`.
 
 O quadro Remover itens difíceis, em Configurações, tira estes itens do Separe o
 lixo: Caixa de leite, Caixinha de suco, Caixa de isopor, Caixa de ovo, Caixa de
-pizza limpa, Caixa de batata frita, Copo de milk-shake, Vidro de perfume, Bola
-de papel-alumínio, Garrafa de refri, Tampinha de plástico, Tampinha de metal,
+pizza limpa, Caixa de batata frita, Copo de milk-shake, Frasco de perfume, Bola
+de papel-alumínio, Garrafa de refri, Tampinha de refrigerante, Tampinha de cerveja,
 Frigideira velha, Panela velha e Faca velha. O material deles é escondido ou
 discutível, a lixeira depende de estarem limpos, eles parecem outro material ou
 as pessoas não pensam neles como lixo. A lista é `HARD_ITEMS` no arquivo de configuração.

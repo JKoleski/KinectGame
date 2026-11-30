@@ -10,10 +10,10 @@ The bin colours follow the Brazilian CONAMA Resolution 275/2001:
 
 | Bin | Colour | Items |
 | --- | --- | --- |
-| Paper | blue | Newspaper, Cardboard box, Crumpled paper, Old notebook, Paper bag, Paper sack, Toilet roll tube, Fries box, Egg box, Milk carton, Juice carton, Clean pizza box |
-| Plastic | red | Plastic bottle, Yogurt pot, Detergent bottle, Plastic cup, Ketchup bottle, Mustard bottle, Shampoo bottle, Margarine tub, Milkshake cup, Plastic bag, Foam box, Plastic bottle cap |
-| Glass | green | Glass bottle, Glass jar, Beer bottle, Jam jar, Wine bottle, Soda bottle, Olive oil bottle, Pickle jar, Perfume bottle |
-| Metal | yellow | Drink can, Food tin, Tomato tin, Crushed can, Tuna tin, Foil tray, Old fork, Old spoon, Old knife, Metal lid, Foil ball, Metal bottle cap, Old frying pan, Old pot |
+| Paper | blue | Newspaper, Cardboard box, Crumpled sheet, Old notebook, Bread bag, Shopping sack, Toilet roll tube, Fries box, Egg box, Milk carton, Juice carton, Clean pizza box |
+| Plastic | red | Water bottle, Yogurt pot, Detergent bottle, Party cup, Ketchup bottle, Mustard bottle, Shampoo bottle, Margarine tub, Milkshake cup, Bag, Foam box, Soda bottle cap |
+| Glass | green | Juice bottle, Olive jar, Beer bottle, Jam jar, Wine bottle, Soda bottle, Olive oil bottle, Pickle jar, Perfume bottle |
+| Metal | yellow | Drink can, Soup tin, Tomato tin, Crushed can, Tuna tin, Takeout tray, Old fork, Old spoon, Old knife, Jar lid, Shiny ball, Beer bottle cap, Old frying pan, Old pot |
 | Food waste | brown | Old banana, Banana peel, Leftover apple, Apple core, Stale bread, Old carrot, Squeezed lemon, Leftover pizza, Old sandwich, Old burger, Old strawberry, Eggshell, Fish bones, Leftover pear, Tomato slice, Corn cob, Old broccoli, Moldy cheese, Stale croissant, Coconut shell, Tea bag, Old avocado, Onion scraps, Mussel shell, Rib bones |
 | Recycling | white, Easy only | everything that is not food waste |
 
@@ -54,6 +54,7 @@ The end panel shows your score, how many you sorted and how many were right the 
 | | Easy | Normal | Hard |
 | --- | --- | --- | --- |
 | Bins | Recycling, Food waste | Paper, Plastic, Glass, Metal | Paper, Plastic, Glass, Metal, Food waste |
+| Space between bins | a fifth of the screen width | 1.5% of the screen width | 1.5% of the screen width |
 | Points | x0.8 | x1 | x1.5 |
 | Item at the front of the belt | waits until you sort it | leaves after 5 s | leaves after 3 s |
 | Item that leaves the belt | never happens | costs twice its points | ends the round |
@@ -71,7 +72,7 @@ Every number here is in `minigames/sort_it/sort_it_config.gd`.
 
 The Remove hard items tile in Settings takes these items out of Sort it: Milk
 carton, Juice carton, Foam box, Egg box, Clean pizza box, Fries box, Milkshake
-cup, Perfume bottle, Foil ball, Soda bottle, Plastic bottle cap, Metal bottle
+cup, Perfume bottle, Shiny ball, Soda bottle, Soda bottle cap, Metal bottle
 cap, Old frying pan, Old pot and Old knife. Their material is hidden or
 disputed, their bin depends on how clean they are, they look like another
 material, or people do not think of them as trash. The list is `HARD_ITEMS` in

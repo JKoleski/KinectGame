@@ -45,9 +45,9 @@ cor. Um ajuste com mais de dois valores abre uma lista com todas as opções na
 tela. Um ajuste de dois valores troca com uma única segurada.
 
 Abra os ajustes pelo bloco Ajustes na tela de jogos, ou pelo botão Ajustes
-nos painéis de início, de pausa ou de fim de qualquer minijogo. A Dificuldade
-vale para todos os minijogos. Rastro da mão, Fundo, Estilo dos itens e
-Gráficos extras só mudam o Energy Slice. Um semáforo grande só muda o Guarda de Trânsito.
+nos painéis de início ou de pausa de qualquer minijogo. Energy Slice, Separe o
+lixo, Cidade Verde e Guarda de Trânsito também têm esse botão no painel de fim. A
+Dificuldade vale para todos os minijogos, menos EcoBot e Salvar e Descartar.
 
 ## Movimento e seleção
 
@@ -65,22 +65,24 @@ Gráficos extras só mudam o Energy Slice. Um semáforo grande só muda o Guarda
 | Opção | O que muda |
 | --- | --- |
 | Idioma | O idioma dos textos e das instruções por voz. A lista mostra cada idioma escrito nele mesmo. |
-| Dificuldade | Como os alvos voam: Fácil, Normal ou Difícil. Os detalhes estão em [Como Jogar](Como-Jogar). |
-| Instruções por voz | Lê em voz alta os passos da calibração |
-| Tela mais calma | Sem rastros nem faíscas. Os alvos do Fácil flutuam sem balançar, o rotor da turbina gira mais devagar e o fogo do combo vira um brilho parado. |
+| Dificuldade | Fácil, Normal ou Difícil. Não muda EcoBot nem Salvar e Descartar. Os detalhes do Energy Slice estão em [Como Jogar](Como-Jogar), e a página de cada jogo traz os dele. |
+| Som | Volume e música de 0 a 100%, cada um com um controle deslizante e botões de -10% e +10%. A música começa em 40%. As instruções por voz leem em voz alta os passos da calibração |
+| Fonte para dislexia | Desligado ou Ligado. Os detalhes estão em [Opções por jogo](#opções-por-jogo). |
+| Tela mais calma | Sem rastros nem faíscas. O rotor da turbina gira mais devagar e o fogo do combo vira um brilho parado. |
 | Restaurar padrões | Volta os ajustes para o padrão, inclusive Dificuldade, Estilo dos itens e Gráficos extras. Idioma, Fonte para dislexia e Ponteiros em grupo mantêm o valor. |
-| Visual do jogo | Abre a página abaixo |
+| Opções por jogo | Abre a página abaixo |
 
-## Visual do jogo
+## Opções por jogo
 
-| Opção | Valores |
-| --- | --- |
-| Rastro da mão | Azul, Laranja, Verde, Roxo |
-| Fundo | Verde-escuro, Verde, Verde-claro |
-| Estilo dos itens | Clássico (A), Estilizado (B) |
-| Gráficos extras | Desligado, Ligado |
-| Um semáforo grande | Desligado, Ligado |
-| Fonte para dislexia | Desligado, Ligado |
+| Opção | Valores | Jogos |
+| --- | --- | --- |
+| Rastro da mão | Azul, Laranja, Verde, Roxo | Energy Slice |
+| Estilo dos itens | Clássico (A), Estilizado (B) | Energy Slice |
+| Gráficos extras | Desligado, Ligado | Energy Slice |
+| Tamanho da mão | -20, -5, +5, +20 | Energy Slice |
+| Fundo | Verde-escuro, Verde, Verde-claro | Energy Slice, Separe o lixo, a tela de início do Salvar e Descartar |
+| Remover itens difíceis | Desligado, Ligado | Separe o lixo |
+| Um semáforo grande | Desligado, Ligado | Guarda de Trânsito |
 
 Fonte para dislexia troca todas as fontes do jogo, nos menus e nos minijogos,
 pela OpenDyslexic Bold, com o texto um pouco menor para caber no bloco. O

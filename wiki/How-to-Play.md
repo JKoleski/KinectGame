@@ -5,7 +5,8 @@
 The hub is the first screen after calibration. It has one large tile per
 minigame, each with its name and a short line, then Play together and
 Settings. Hold a still hand on a tile for your selection time, or click it,
-to open it. There are four minigames:
+to open it. With more than four minigames, the hub lays them out in two even
+rows. There are six minigames:
 
 | Minigame | Page |
 | --- | --- |
@@ -13,16 +14,24 @@ to open it. There are four minigames:
 | Sort it | [Sort it](Sort-It) |
 | Plant the city | [Plant the city](Plant-the-City) |
 | Traffic conductor | [Traffic conductor](Traffic-Conductor) |
+| EcoBot | [below](#ecobot) |
+| Salvar e Descartar | [below](#salvar-e-descartar) |
 
-Every minigame opens on a title panel with its instructions, Start, Play
-together, Settings and Games. Games goes back to the hub. The pause and end
-panels have the same Settings and Games buttons, and the end panel has Play
-again.
+Energy Slice, Sort it, Plant the city and Traffic conductor open on a title
+panel with their instructions, Start, Play together, Settings and Games. Games
+goes back to the hub. Their pause and end panels have the same Settings and
+Games buttons, and the end panel has Play again. EcoBot and Salvar e Descartar
+keep their own start, pause and result screens, and neither has Play together.
 
-The Difficulty setting offers Easy, Normal and Hard and applies to every
-minigame from its next round. Each game page lists what changes.
+The Difficulty setting offers Easy, Normal and Hard and applies from the next
+round to every minigame except EcoBot and Salvar e Descartar. Each game page
+lists what changes.
 
 ## Starting, pausing and losing track
+
+The readiness check and the freeze below apply to Energy Slice, Sort it, Plant
+the city and Traffic conductor. EcoBot and Salvar e Descartar have no readiness
+check, countdown, clock or lives.
 
 - Each round, and each return from pause, starts with a readiness check. The
   game waits until it has seen at least one hand, or the mouse, for one
@@ -95,12 +104,12 @@ of the next round.
 
 | Difficulty | How targets fly |
 | --- | --- |
-| Easy | Each target rises as on Normal and hovers at the top for 1.5 seconds. Then it falls, starting at 3/9.8 of Normal gravity and easing back to full gravity over 1.2 seconds. |
+| Easy | Each target gets its own throw, so targets rise to different heights. Near the top, the target slows down and drifts through its peak for about a second, then speeds back up as it falls. |
 | Normal | Each target flies up from the bottom and falls back down. |
 | Hard | 45 percent of throws fly as on Normal, 30 percent are angled, and 25 percent are high. |
 
-While an Easy target hovers, it bobs up and down by 1 percent of the screen
-height. Calmer screen holds it still.
+Easy gives each target its own lane until it has gone, and picks a height clear
+of the others, so two targets never overlap while they float.
 
 On Hard:
 
@@ -124,3 +133,75 @@ Both hands cut at once when both are tracked. With the mouse, only a drag with
 the left button held cuts.
 
 Full details: [ARCHITECTURE.md](https://github.com/lucthesloth/KinectGame/blob/main/docs/ARCHITECTURE.md), "Minigames", "Energy Slice interaction" and "Energy Slice rules".
+
+## EcoBot
+
+### The goal
+
+Sort each recyclable item into the right bin, one item at a time, across three
+city sectors. Hold a hand on the scanner for a moment to pick the item up, carry
+it to a bin, and hold it there to drop it. With the mouse, click the scanner and
+then the bin. A bin does nothing while your hand is empty. If the sensor loses
+the carrying hand for half a second, the item goes back to the scanner.
+
+| Phase | Bins | Items to sort |
+| --- | --- | --- |
+| 1, Residential Village | Plastic, Paper | 5 |
+| 2, Commercial District | Plastic, Paper, Metal | 8 |
+| 3, Smart City Hub | Plastic, Paper, Metal, Glass | 12 |
+
+Plastic is red, paper is blue, metal is yellow and glass is green. Every bin
+and item also has its name in writing. There are 12 different items, three per
+bin, and the game says each item's name aloud.
+
+### Mistakes and help
+
+There are no timers and no lives, so you can try as many times as you need.
+
+- After the first mistake on an item, EcoBot gives a short message.
+- From the second mistake, EcoBot says which bin is right, in text and by
+  voice, and the bin lights up.
+
+### Ending a phase
+
+Next Phase opens the next sector. After the third sector the screen has Play
+Again and Games. `Esc` or the Pause button pauses, and the pause screen has
+Settings and Games. Difficulty does not change EcoBot.
+
+Rules source: `minigames/ecobot/ecobot_catalog.gd` and
+`minigames/ecobot/ecobot_session.gd`, tested by `tests/test_ecobot.gd`.
+
+## Salvar e Descartar
+
+### The goal
+
+Take clean energy to its structure and discard the bad energy, over three
+phases.
+
+| Phase | Take to the Good energy zone | Its structure | Take to the Bad energy zone |
+| --- | --- | --- | --- |
+| 1 | Wind | Wind turbines | Coal |
+| 2 | Sun | Solar panels | Oil |
+| 3 | Water | Hydroelectric plants | Nuclear waste |
+
+### How to play a phase
+
+Each phase has six energy orbs, three clean and three bad.
+
+1. Hold a still hand on an orb for 1.25 seconds. The orb follows your hand.
+2. Move it into the Good energy zone on the right or the Bad energy zone on the
+   left. It lands as soon as your hand enters the zone.
+
+A check mark or a cross shows whether it was right. A wrong placement counts as
+an error and does not stop the phase. There are no timers and no lives.
+
+### Results
+
+After each phase, a panel shows your correct placements and errors. After the
+third phase it also shows the totals, and the hub keeps correct placements as
+your score, 18 at most. `Esc` or the Pause button pauses. Difficulty does not
+change Salvar e Descartar, and the Background setting changes only its start
+screen, because each phase has its own background.
+
+Rules source: `minigames/salvar_e_descartar/salvar_e_descartar.gd`, tested by
+`tests/test_salvar_e_descartar.gd`.

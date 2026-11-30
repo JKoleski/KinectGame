@@ -55,6 +55,7 @@ func _process(_delta: float) -> bool:
 	_test_dwell_ring_tracks_decay()
 	_test_targets_clear_the_size_floor()
 	_test_accessibility_ui_writes_through_the_manager()
+	_test_hand_size_picker()
 	_test_there_is_no_hand_setting()
 	_test_fresh_tiles_wait_for_the_hand_to_arrive()
 	_test_one_hold_fires_once()
@@ -201,7 +202,16 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 	var panel := host.get_node(^"Panel")
 
 	var ids: Array = panel.call("get_visible_target_ids")
-	_expect_int(ids.size(), 8, "the first page holds eight targets, the group cursor tile included")
+	_expect_int(ids.size(), 10, "the first page holds ten targets, the hand use, group cursor and no-touch tiles included")
+	_expect(ids.has(&"acc_no_touch"), "the game wires the no-touch areas editor")
+	_activate(panel, &"acc_hand_use")
+	_expect_int((panel.call("get_visible_target_ids") as Array).size(), 4, "the hand use picker offers both, right and left, and back")
+	_activate(panel, &"acc_hand_use_choice_1")
+	_expect_int(int(root.get_node(^"UTFKctAccessibilityManager").call("get_hand_use")), int(UTFKctAccessibilityProfile.HandUse.RIGHT),
+		"choosing right only sets the profile")
+	_activate(panel, &"acc_hand_use")
+	_activate(panel, &"acc_hand_use_choice_0")
+	_expect_int(int(root.get_node(^"UTFKctAccessibilityManager").call("get_hand_use")), int(UTFKctAccessibilityProfile.HandUse.BOTH), "and both hands again")
 	_expect(
 		ids.has(&"acc_calibrate") and ids.has(&"acc_more") and ids.has(&"acc_done"),
 		"the first page keeps calibration, the way to more settings, and the way out apart"
@@ -249,12 +259,12 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 	var actions: Array = panel.call("get_visible_target_ids")
 	_expect(
 		actions.has(&"acc_lang") and not actions.has(&"acc_timers") and actions.has(&"acc_motion")
-		and actions.has(&"acc_narration") and actions.has(&"acc_reset") and actions.has(&"acc_difficulty")
+		and actions.has(&"acc_sound") and actions.has(&"acc_reset") and actions.has(&"acc_difficulty")
 		and actions.has(&"acc_back") and actions.has(&"acc_done"),
 		"the second page offers difficulty, sound, screen and language, a way back and a way out"
 	)
-	_expect(actions == [&"acc_lang", &"acc_difficulty", &"acc_sort_hard_items", &"acc_narration", &"acc_motion", &"acc_reset", &"acc_look",
-		&"acc_back", &"acc_done"], "the second page keeps its order with the game's tiles added (%s)" % [actions])
+	_expect(actions == [&"acc_lang", &"acc_difficulty", &"acc_sound", &"acc_slice_hand", &"acc_dyslexic_font",
+		&"acc_motion", &"acc_reset", &"acc_back", &"acc_look", &"acc_done"], "the second page keeps its order with the game's tiles added (%s)" % [actions])
 	var look_link := panel.find_child("Tile_acc_look", true, false)
 	var nav_kind: int = (load("res://addons/utfpr_kinect/ui/dwell_tile.gd") as GDScript).get_script_constant_map()["Kind"]["NAV"]
 	_expect(look_link != null and int(look_link.get("kind")) == nav_kind
@@ -280,28 +290,99 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 	_expect(normal != null and bool(normal.get("selected")), "normal is the current difficulty")
 	_activate(panel, &"acc_difficulty_choice_2")
 	_expect_int(settings.difficulty, GameSettings.DIFFICULTY_HARD, "picking hard sets the difficulty")
+	_activate(panel, &"acc_sound")
 	var narration_before := settings.voice_instructions
-	_activate(panel, &"acc_narration")
-	_expect(settings.voice_instructions != narration_before, "the spoken-words tile toggles narration")
+	_activate(panel, &"acc_sound_choice_4")
+	_expect(settings.voice_instructions != narration_before, "the sound picker toggles narration")
 	_expect(bool(audio.call("is_narration_enabled")) == settings.voice_instructions,
 		"and the audio layer follows it")
-	_activate(panel, &"acc_narration")
+	_activate(panel, &"acc_sound_choice_4")
+	settings.volume = 100
+	_activate(panel, &"acc_sound_choice_1")
+	_expect_int(settings.volume, 100, "volume stops at 100")
+	_activate(panel, &"acc_sound_choice_0")
+	_expect_int(settings.volume, 90, "the minus button lowers the volume by 10")
+	_expect(panel.find_child("Tile_acc_sound_choice_0", true, false) != null, "and the picker stays open")
+	_expect_int(int((panel.get("_grid") as Control).get("columns")), 4, "the sound picker has four columns")
+	settings.music_volume = 40
+	_activate(panel, &"acc_sound_choice_3")
+	_expect_int(settings.music_volume, 50, "the music plus button raises the music by 10")
+	_activate(panel, &"acc_sound_choice_2")
+	_expect_int(settings.music_volume, 40, "and the minus button lowers it")
+	settings.voice_speed = 0
+	_activate(panel, &"acc_sound_choice_6")
+	_expect_int(settings.voice_speed, 5, "the faster button speeds the voice up by 5")
+	for i in 10:
+		_activate(panel, &"acc_sound_choice_6")
+	_expect_int(settings.voice_speed, 30, "the voice speed stops at +30")
+	for i in 20:
+		_activate(panel, &"acc_sound_choice_5")
+	_expect_int(settings.voice_speed, -30, "and at -30")
+	var speed_caption := panel.find_child("VoiceSpeed", true, false) as Label
+	_expect(speed_caption != null and speed_caption.text.ends_with("-30%"), "the sound picker shows the voice speed")
+	settings.voice_speed = 0
+	_expect_int(int(audio.call("process_rate", 0.9)), -1, "normal speed keeps the Windows voice at its old rate")
+	_expect(int(audio.call("process_rate", 0.9 * 0.7)) < -1 and int(audio.call("process_rate", 0.9 * 1.3)) > -1,
+		"and the slowest and fastest settings move it")
+	_expect_int(settings.volume, 90, "without touching the main volume")
+	var music_bar := panel.find_child("MusicBar", true, false) as Control
+	_expect(music_bar != null, "the sound picker has a music slider")
+	if music_bar != null:
+		music_bar.size = Vector2(320.0, 72.0)
+		music_bar.call("set_from_x", 0.0)
+		_expect_int(settings.music_volume, 0, "the music slider's left end is silent")
+		_expect(AudioServer.is_bus_mute(AudioServer.get_bus_index(&"Music")), "and mutes only the music")
+		_expect(not AudioServer.is_bus_mute(AudioServer.get_bus_index(&"Game")), "not the game")
+		music_bar.call("set_from_x", 320.0)
+		_expect_int(settings.music_volume, 100, "its right end is full")
+		settings.music_volume = 40
+	var voice_bar := panel.find_child("VoiceBar", true, false) as Control
+	_expect(voice_bar != null, "the sound picker has a voice slider")
+	if voice_bar != null:
+		voice_bar.size = Vector2(320.0, 72.0)
+		voice_bar.call("set_from_x", 160.0)
+		_expect_int(settings.voice_volume, 50, "the voice slider's middle is half")
+		_expect_int(settings.music_volume, 40, "without touching the music")
+		var narration := root.get_node(^"AudioManager/Narration") as AudioStreamPlayer
+		var voice_bus := AudioServer.get_bus_index(&"Voice")
+		_expect(narration.bus == &"Voice" and is_equal_approx(AudioServer.get_bus_volume_db(voice_bus), linear_to_db(0.25)),
+			"and recorded narration follows it")
+		voice_bar.call("set_from_x", 320.0)
+		_expect_int(settings.voice_volume, 100, "its right end is full")
+	var bar := panel.find_child("VolumeBar", true, false) as Control
+	_expect(bar != null, "the sound picker has a slider")
+	if bar != null:
+		bar.size = Vector2(320.0, 84.0)
+		bar.call("set_from_x", 0.0)
+		_expect_int(settings.volume, 0, "the slider's left end is silence")
+		_expect(AudioServer.is_bus_mute(AudioServer.get_bus_index(&"Game")), "and mutes the game")
+		_expect(not AudioServer.is_bus_mute(AudioServer.get_bus_index(&"Voice")), "but not the voice")
+		_expect(AudioServer.get_bus_send(AudioServer.get_bus_index(&"Voice")) == &"Master", "which skips the main volume")
+		bar.call("set_from_x", 160.0)
+		_expect_int(settings.volume, 50, "the slider's middle is half")
+		bar.call("set_from_x", 320.0)
+		_expect_int(settings.volume, 100, "its right end is full")
+		_expect(not AudioServer.is_bus_mute(AudioServer.get_bus_index(&"Game")), "and unmutes the game")
+	_activate(panel, &"acc_picker_back")
+
+	# The third page holds the settings that only reach some of the games.
+	_activate(panel, &"acc_look")
+	var look: Array = panel.call("get_visible_target_ids")
+	_expect_int(int(panel.call("get_page")), 2, "the options by game tile opens the third page")
+	_expect(
+		look.has(&"acc_trail") and look.has(&"acc_background") and look.has(&"acc_back") and look.has(&"acc_done"),
+		"the options page offers the trail, the background, a way back and a way out"
+	)
+	_expect(look == [&"acc_trail", &"acc_models", &"acc_extra_graphics", &"acc_background", &"acc_sort_hard_items",
+		&"acc_traffic_one_signal", &"acc_back", &"acc_done"],
+		"the options page groups each game's settings (%s)" % [look])
+	var trail_detail := panel.find_child("Tile_acc_trail", true, false).get_node_or_null(^"Column/Detail") as Label
+	_expect(trail_detail != null and trail_detail.visible and not trail_detail.text.is_empty(),
+		"a setting that reaches one game says which")
 	var hard_items_before: bool = settings.sort_it_remove_hard_items
 	_activate(panel, &"acc_sort_hard_items")
 	_expect(settings.sort_it_remove_hard_items != hard_items_before, "the remove hard items tile toggles the setting")
 	_activate(panel, &"acc_sort_hard_items")
-
-	# The third page holds how Energy Slice looks: trail colour and background.
-	_activate(panel, &"acc_look")
-	var look: Array = panel.call("get_visible_target_ids")
-	_expect_int(int(panel.call("get_page")), 2, "the game look tile opens the third page")
-	_expect(
-		look.has(&"acc_trail") and look.has(&"acc_background") and look.has(&"acc_back") and look.has(&"acc_done"),
-		"the look page offers the trail, the background, a way back and a way out"
-	)
-	_expect(look == [&"acc_trail", &"acc_background", &"acc_models", &"acc_extra_graphics", &"acc_traffic_one_signal",
-		&"acc_dyslexic_font", &"acc_back", &"acc_done"],
-		"the look page adds the model style, extra graphics, the traffic signal and the font (%s)" % [look])
 	var one_signal_before: bool = settings.traffic_one_signal
 	_activate(panel, &"acc_traffic_one_signal")
 	_expect(settings.traffic_one_signal != one_signal_before, "the one big signal tile toggles the setting")
@@ -324,6 +405,8 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 	_expect_int(settings.model_style, 1, "picking stylized sets the model style")
 	_activate(panel, &"acc_extra_graphics")
 	_expect(settings.extra_graphics, "the extra graphics tile turns them on")
+	_activate(panel, &"acc_back")
+	_expect_int(int(panel.call("get_page")), 1, "back from the options page returns to the second page")
 
 	var project_theme := ThemeDB.get_project_theme()
 	var display_before := project_theme.get_font(&"font", &"ScreenTitleLabel")
@@ -351,8 +434,6 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 		"turning it off puts every font and size back")
 	_activate(panel, &"acc_dyslexic_font")
 	profile = _call(_access, "get_profile", [])
-	_activate(panel, &"acc_back")
-	_expect_int(int(panel.call("get_page")), 1, "back from the look page returns to the second page")
 
 	# Every change is written to disk as it is made, so a player who walks away
 	# does not lose the settings they just worked to reach.
@@ -402,6 +483,73 @@ func _test_accessibility_ui_writes_through_the_manager() -> void:
 	var cue := bare.get_node_or_null(^"Layout/Header/PageCue/Page") as Label
 	_expect(cue != null and cue.text.contains("2"), "its page cue counts two pages (%s)" % (cue.text if cue else ""))
 	bare.queue_free()
+
+
+## Every press applies and saves at once, stops at the limits, and leaves the picker open for the next press.
+func _test_hand_size_picker() -> void:
+	_begin("the hand size picker steps, clamps, saves and stays open")
+	var host := _instantiate("res://scenes/settings.tscn")
+	if host == null:
+		return
+	var panel := host.get_node(^"Panel")
+	var settings: GameSettings = _call(root.get_node(^"SaveManager"), "get_settings", [])
+	_activate(panel, &"acc_more")
+	var actions: Array = panel.call("get_visible_target_ids")
+	_expect(actions.has(&"acc_slice_hand"), "the whole-game page has the hand size tile")
+	var hand_tile := panel.find_child("Tile_acc_slice_hand", true, false)
+	var hand_detail := hand_tile.get_node_or_null(^"Column/Detail") as Label if hand_tile != null else null
+	_expect(hand_detail == null or not hand_detail.visible or hand_detail.text.is_empty(),
+		"and it no longer says it reaches one game")
+
+	settings.slice_hand_size = 140
+	_activate(panel, &"acc_slice_hand")
+	var picker_view: int = panel.call("get_view")
+	var value := panel.find_child("Value", true, false) as Label
+	_expect(value != null and value.text == "%d px" % roundi(GlobalSettings.hand_pixels_for(140)), "the picker shows the current size (%s)" % (value.text if value else ""))
+	_activate(panel, &"acc_slice_hand_choice_3")
+	_expect_int(settings.slice_hand_size, 150, "+20 from 140 clamps at 150")
+	_activate(panel, &"acc_slice_hand_choice_3")
+	_expect_int(settings.slice_hand_size, 150, "+20 at the top stays at 150")
+	_expect_int(int(panel.call("get_view")), picker_view, "the picker stays open")
+	_expect(value.text == "%d px" % roundi(GlobalSettings.hand_pixels_for(150)), "the shown size follows the press (%s)" % value.text)
+	_expect_int(int(_saved_hand_size()), 150, "the press is on disk already")
+	var hand_scale := float(ProjectSettings.get_setting(UTFKctSettings.PREFIX + UTFKctSettings.UI_HAND_SCALE))
+	_expect(is_equal_approx(hand_scale, GlobalSettings.HAND_SIZE * 3.0),
+		"the top size makes the module hand cursor three times its default (%s)" % hand_scale)
+	_expect(is_equal_approx(GlobalSettings.hand_marker_side() * GlobalSettings.MARKER_ART_SHARE,
+		GlobalSettings.MODULE_HAND_ART * hand_scale), "and the games' own hand markers draw the same hand")
+	_expect(is_equal_approx(GlobalSettings.hand_pixels_for(150), GlobalSettings.MODULE_HAND_ART * hand_scale * GlobalSettings.HAND_ART_FILL),
+		"the shown size is that hand's height")
+	_activate(panel, &"acc_slice_hand_choice_2")
+	_expect_int(settings.slice_hand_size, 150, "+5 at the top stays at 150")
+	_activate(panel, &"acc_slice_hand_choice_1")
+	_expect_int(settings.slice_hand_size, 145, "-5 steps down")
+
+	settings.slice_hand_size = 60
+	_activate(panel, &"acc_slice_hand_choice_0")
+	_expect_int(settings.slice_hand_size, 50, "-20 from 60 clamps at 50")
+	_activate(panel, &"acc_slice_hand_choice_0")
+	_expect_int(settings.slice_hand_size, 50, "-20 at the bottom stays at 50")
+	_expect_int(int(panel.call("get_view")), picker_view, "the picker is still open")
+	_expect_int(int(_saved_hand_size()), 50, "the bottom value is on disk")
+	_activate(panel, &"acc_slice_hand_choice_2")
+	_expect_int(settings.slice_hand_size, 55, "+5 steps up")
+
+	_activate(panel, &"acc_picker_back")
+	var tile_value := panel.find_child("Tile_acc_slice_hand", true, false).find_child("Value", true, false) as Label
+	_expect(tile_value.text == "%d px" % roundi(GlobalSettings.hand_pixels_for(55)), "back on the page the tile shows the new size (%s)" % tile_value.text)
+
+	_activate(panel, &"acc_reset")
+	_expect_int(settings.slice_hand_size, GameSettings.new().slice_hand_size, "reset puts the hand size back")
+	_expect(is_equal_approx(float(ProjectSettings.get_setting(UTFKctSettings.PREFIX + UTFKctSettings.UI_HAND_SCALE)),
+		GlobalSettings.HAND_SIZE), "and the cursor back to its default size")
+	host.queue_free()
+
+
+func _saved_hand_size() -> int:
+	var config := ConfigFile.new()
+	config.load(SETTINGS_PATH)
+	return int(config.get_value("game", "slice_hand_size", -1))
 
 
 ## Both hands always drive their own cursor. An old save that names a preferred hand still loads and changes nothing.

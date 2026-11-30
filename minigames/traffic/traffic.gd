@@ -28,7 +28,6 @@ const TEXT_KEYS := {
 	"vehicles": "ui.traffic.vehicles",
 	"crossed": "ui.traffic.crossed",
 	"hud_score": "ui.traffic.hud_score",
-	"hud_multiplier": "ui.traffic.hud_multiplier",
 	"hud_jam": "ui.traffic.hud_jam",
 	"hud_people": "ui.traffic.hud_people",
 	"jam_warning": "ui.traffic.jam_warning",
@@ -38,8 +37,6 @@ const TEXT_KEYS := {
 	"points": "ui.traffic.points",
 }
 const SIGNAL_PREFIX := "traffic_signal_"
-const POP_SECONDS := 1.1
-const MESSAGE_SECONDS := 2.4
 ## Well under the 3 Hz flash limit.
 const WARNING_PULSE_HZ := 1.2
 const INK_SAFE := Color("8ff0b0")
@@ -61,14 +58,17 @@ const BIG_SIGNAL_LAMPS: Array[Dictionary] = [
 	{"road": Rules.ROAD_V, "at": Vector2(0.0, 1.0), "travel": Vector2(0.0, -1.0)},
 ]
 const PATIENCE_BAR_WIDTH := 28.0
-const MAX_POPS := 24
+
+var _jam_warned := false
+## Rail index -> the sound of its running train.
+var _train_sounds: Dictionary = {}
+const TrainSound = preload("res://minigames/traffic/train_sound.gd")
 
 var rules: Rules = Rules.new()
 var _stage: Stage
 var _stage_view: SubViewport
 var _fx: Control
 var _score_label: Label
-var _multiplier_label: Label
 var _jam_label: Label
 var _people_panel: Control
 var _people_label: Label
@@ -76,9 +76,6 @@ var _people_label: Label
 var _closed: Dictionary = {}
 ## Pointer id -> the signal target it must leave before it can charge again.
 var _signal_blocked: Dictionary = {}
-var _pops: Array[Dictionary] = []
-var _message := ""
-var _message_time := 0.0
 var _clock := 0.0
 ## Fixed for the round from the saved setting.
 var _one_signal := false
@@ -121,7 +118,6 @@ func _exit_tree() -> void:
 
 func _build_hud_items(row: HBoxContainer) -> void:
 	_score_label = _hud_label(row, "ScorePanel", "Score")
-	_multiplier_label = _hud_label(row, "MultiplierPanel", "Multiplier")
 	_jam_label = _hud_label(row, "JamPanel", "Jam")
 	_people_label = _hud_label(row, "PeoplePanel", "People")
 	_people_panel = _people_label.get_parent() as Control
@@ -145,8 +141,8 @@ func _on_layout_changed() -> void:
 		_stage.frame(size, true)
 	if _score_label == null:
 		return
-	# Four panels have to clear the pause corner in every language.
-	for label: Label in [_score_label, _multiplier_label, _jam_label, _people_label]:
+	# The panels have to clear the pause corner in every language.
+	for label: Label in [_score_label, _jam_label, _people_label]:
 		label.add_theme_font_size_override("font_size", 20 if _is_small() else 32)
 	if _fx != null:
 		_fx.queue_redraw()
@@ -156,7 +152,6 @@ func _on_hud_refresh() -> void:
 	if _score_label == null:
 		return
 	_score_label.text = _t("hud_score") % rules.score
-	_multiplier_label.text = _t("hud_multiplier") % rules.multiplier()
 	var jam := rules.worst_jam()
 	_jam_label.text = _t("hud_jam") % [jam, rules.jam_limit]
 	_jam_label.add_theme_color_override("font_color", _level_ink(jam, rules.jam_limit))
@@ -174,8 +169,8 @@ func _read_signal_setting() -> void:
 
 func _level_ink(value: int, limit: int) -> Color:
 	if value >= limit:
-		return INK_OVER
-	return INK_CLOSE if float(value) >= float(limit) * 0.6 else INK_SAFE
+		return HUD_DANGER
+	return HUD_WARNING if float(value) >= float(limit) * 0.6 else get_theme_color(&"ok", &"GameColors")
 
 
 func _on_frame(delta: float) -> void:
@@ -184,16 +179,12 @@ func _on_frame(delta: float) -> void:
 	_feed_closed_hands(live)
 	if not _paused:
 		_clock += delta
-		_message_time = maxf(0.0, _message_time - delta)
-		for i in range(_pops.size() - 1, -1, -1):
-			_pops[i]["age"] = float(_pops[i]["age"]) + delta
-			if float(_pops[i]["age"]) >= POP_SECONDS:
-				_pops.remove_at(i)
 	_fx.queue_redraw()
 
 
 func _on_round_started() -> void:
 	var level := clampi(SaveManager.get_settings().difficulty, Rules.EASY, Rules.HARD)
+	_silence_trains()
 	rules = Rules.new(level, randi(), _seat_count())
 	_stage.reduced_motion = _reduced_motion()
 	_read_signal_setting()
@@ -201,9 +192,6 @@ func _on_round_started() -> void:
 	_stage.frame(size, true)
 	_closed.clear()
 	_signal_blocked.clear()
-	_pops.clear()
-	_message = ""
-	_message_time = 0.0
 	_release_holds_with_prefix(SIGNAL_PREFIX)
 	_refresh_lights()
 
@@ -216,9 +204,30 @@ func _on_round_process(delta: float) -> void:
 		else:
 			_handle_event(event)
 	_stage.sync(rules, delta)
+	_follow_trains()
 	_update_hud()
+	var jam := rules.jam_warning_active()
+	if jam and not _jam_warned:
+		AudioManager.play_sfx(&"jam_warning")
+	_jam_warned = jam
 	if over:
+		AudioManager.play_sfx(&"round_over")
 		_finish_round(rules.score)
+
+
+func _follow_trains() -> void:
+	for r: int in _train_sounds.keys():
+		if _stage.has_train(r):
+			_train_sounds[r].follow(_stage.train_screen_point(r))
+		else:
+			_train_sounds[r].leave()
+			_train_sounds.erase(r)
+
+
+func _silence_trains() -> void:
+	for sound: Node in _train_sounds.values():
+		sound.queue_free()
+	_train_sounds.clear()
 
 
 func _on_round_paused(_now_paused: bool) -> void:
@@ -227,6 +236,7 @@ func _on_round_paused(_now_paused: bool) -> void:
 
 func _on_game_over(_score: int) -> void:
 	_release_holds_with_prefix(SIGNAL_PREFIX)
+	_silence_trains()
 
 
 func _show_title() -> void:
@@ -241,17 +251,15 @@ func _show_title() -> void:
 
 func _show_game_over() -> void:
 	var seconds := floori(rules.elapsed)
-	var lines: Array[String] = []
+	var reason := ""
 	if rules.lost_reason == Rules.REASON_JAM:
-		lines.append(_t("reason_jam"))
+		reason = _t("reason_jam")
 	elif rules.lost_reason == Rules.REASON_PEOPLE:
-		lines.append(_t("reason_people"))
-	lines.append(_t("game_over_hint") % _last_score)
-	lines.append(_t("survived") % [seconds / 60, seconds % 60])
-	lines.append(_t("vehicles") % rules.vehicles_moved)
+		reason = _t("reason_people")
+	var stats := PackedStringArray([_t("survived") % [seconds / 60, seconds % 60], _t("vehicles") % rules.vehicles_moved])
 	if rules.has_pedestrians:
-		lines.append(_t("crossed") % rules.people_crossed)
-	_show_overlay(_t("game_over"), "\n".join(lines), _t("retry"), _start_game)
+		stats.append(_t("crossed") % rules.people_crossed)
+	_show_result(_t("game_over"), reason, -1, stats)
 
 
 func _input(event: InputEvent) -> void:
@@ -286,7 +294,7 @@ func _nearest_crossroad() -> int:
 func _request(c: int, road: int) -> bool:
 	if not rules.request_road(c, road):
 		return false
-	AudioManager.play_sfx(&"confirm")
+	AudioManager.play_sfx(&"signal_switch")
 	return true
 
 
@@ -392,16 +400,15 @@ func _handle_event(event: Dictionary) -> void:
 		&"signal":
 			_refresh_lights()
 			if int(event["phase"]) == Rules.PHASE_AMBER:
-				AudioManager.play_sfx(&"lights_off")
+				AudioManager.play_sfx(&"signal_amber")
 		&"scored":
 			var kind: StringName = event["kind"]
 			_pop(_t("points") % int(event["points"]), _stage.vehicle_position(int(event["id"])), kind != &"car")
+		&"furious":
+			AudioManager.play_sfx(&"mistake")
 		&"crossed":
 			if _stage.has_person(int(event["id"])):
 				_pop(_t("points") % int(event["points"]), _stage.person_position(int(event["id"])), false)
-		&"multiplier":
-			_flash(_t("hud_multiplier") % float(event["value"]))
-			AudioManager.play_sfx(&"minigame_success")
 		&"grow_started":
 			_stage.apply_layout(rules, true)
 			_stage.frame(size)
@@ -410,23 +417,25 @@ func _handle_event(event: Dictionary) -> void:
 			for c: int in event["crossroads"]:
 				_stage.finish_crossroad(c, true)
 			_refresh_lights()
-			AudioManager.play_sfx(&"minigame_success")
+			AudioManager.play_sfx(&"crossroad_new")
 		&"train_warning":
 			_flash(_t("train_warning"))
-			AudioManager.play_sfx(&"lights_off")
+			AudioManager.play_sfx(&"train_bell")
 		&"train":
 			var r := int(event["rail"])
 			_stage.start_train(r, float(event["seconds"]), int(event["number"]), rules.get_rails()[r].x)
+			var sound: Node2D = TrainSound.new()
+			add_child(sound)
+			sound.follow(_stage.train_screen_point(r))
+			_train_sounds[r] = sound
 
 
 func _pop(text: String, world: Vector3, big: bool) -> void:
-	if _pops.size() < MAX_POPS:
-		_pops.append({"text": text, "world": world, "age": 0.0, "big": big})
+	_cheer(text, _stage.screen_point(world), Stickers.Kind.BONUS if big else Stickers.Kind.GOOD, 1.0 if big else 0.8)
 
 
 func _flash(text: String) -> void:
-	_message = text
-	_message_time = MESSAGE_SECONDS
+	_banner(text)
 
 
 func _refresh_lights() -> void:
@@ -452,13 +461,6 @@ func _draw_fx() -> void:
 			else:
 				_draw_building(c)
 		_draw_warnings()
-	for pop in _pops:
-		var share := float(pop["age"]) / POP_SECONDS
-		var point := _stage.screen_point(pop["world"]) - Vector2(0.0, 0.0 if _reduced_motion() else 46.0 * share)
-		var ink := Color(ACCENT if bool(pop["big"]) else Color.WHITE, 1.0 - share * share)
-		_draw_centered(String(pop["text"]), point, 40 if bool(pop["big"]) else 30, ink, 200.0, _fx)
-	if _message_time > 0.0:
-		_draw_centered(_message, Vector2(size.x * 0.5, size.y * 0.24), 44, Color.WHITE, -1.0, _fx)
 
 
 func _draw_signal(c: int, road: int) -> void:
@@ -577,12 +579,10 @@ func _draw_building(c: int) -> void:
 
 func _draw_warnings() -> void:
 	var line := size.y * 0.16
-	var jam_left := rules.jam_seconds_left()
-	if jam_left >= 0.0:
-		_draw_centered(_t("jam_warning") % ceili(jam_left), Vector2(size.x * 0.5, line), 46, INK_OVER, -1.0, _fx)
-		line += 52.0
-	var people_left := rules.people_seconds_left()
-	if rules.has_pedestrians and people_left >= 0.0:
-		_draw_centered(_t("people_warning") % ceili(people_left), Vector2(size.x * 0.5, line), 46, INK_OVER, -1.0, _fx)
+	if rules.jam_warning_active():
+		_draw_notice(_t("jam_warning") % ceili(rules.jam_seconds_left()), Vector2(size.x * 0.5, line), Stickers.Kind.BAD, _fx)
+		line += _feedback.font_px() * 1.3
+	if rules.people_warning_active():
+		_draw_notice(_t("people_warning") % ceili(rules.people_seconds_left()), Vector2(size.x * 0.5, line), Stickers.Kind.BAD, _fx)
 
 #endregion

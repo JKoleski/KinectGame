@@ -3,10 +3,12 @@
 ## The goal
 
 Every round builds a new city with its own outline, streets, rail lines and
-districts: downtown, industry and suburbs. Each district has two goals, written on its card at the top
-of the screen. The leaf count is how many of its tiles must be cool. The bolt
-count is how much solar power it must make. Bring every district to both goals to
-finish.
+districts: downtown, industry and suburbs. Each district has two goals: enough cool tiles, and enough solar power. The
+happiness meter at the top of the screen shows the whole city. It fills as districts
+reach their goals, and it is full when every district has reached both, which finishes the round.
+
+On the map, a tile that is too hot shows a sweat or anger emote, and a light bulb
+stands on a district that still needs power. A happy face stands on a district that is done.
 
 You have a limited stock of trees and panels, so spending too much on one district
 leaves another short. Going past a goal earns nothing.

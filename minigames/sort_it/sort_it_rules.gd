@@ -40,6 +40,7 @@ const MODEL_DIR := "res://assets/models/sort_it/"
 const KIT_MODEL_DIR := "res://assets/models/food_kit/"
 
 var difficulty: int = NORMAL
+var bin_gap_share: float = BIN_GAP_SHARE
 var players: int = 1
 var bins: Array[StringName] = []
 var remove_hard_items: bool = false
@@ -56,6 +57,9 @@ var guided: int = 0
 var missed: int = 0
 var best_streak: int = 0
 var end_reason: StringName = &""
+## The item that ended the round and the bin it belongs in, when one item did.
+var ending_item: StringName = &""
+var ending_bin: StringName = &""
 ## Seconds the belt has stayed at queue_limit or more.
 var queue_over: float = 0.0
 ## uid -> {"uid", "id", "bin", "x", "wait", "tries", "holder"}. x is slots behind the front of the line.
@@ -79,6 +83,7 @@ func _init(level: int = NORMAL, seats: int = 1, seed_value: int = 0, remove_hard
 	remove_hard_items = remove_hard
 	_tuning = tuning(difficulty)
 	bins = bins_for(difficulty)
+	bin_gap_share = float(_tuning.get("bin_gap_share", BIN_GAP_SHARE))
 	time_limit = float(_tuning.time_limit)
 	queue_limit = int(_tuning.queue_limit)
 	_rng.seed = seed_value
@@ -153,8 +158,6 @@ static func stars_for(right_first_time: int, total: int) -> int:
 		return 2
 	return 1
 
-
-# Round flow -------------------------------------------------------------------
 
 ## Moves the clock on. Returns the events of this step in order:
 ## {"type": &"spawn", "uid", "id", "bin"} and {"type": &"missed", "uid", "id", "bin", "penalty"}.
@@ -236,8 +239,6 @@ func front_wait_share() -> float:
 	return clampf(float(active[uid].wait) / wait, 0.0, 1.0)
 
 
-# Holding and dropping ---------------------------------------------------------
-
 ## One seat holds an item at a time; another seat cannot take it from them.
 func claim(uid: int, pointer: StringName) -> bool:
 	if not active.has(uid):
@@ -304,6 +305,8 @@ func drop(uid: int, bin: StringName, pointer: StringName) -> Dictionary:
 	var penalty := _take_points(float(_tuning.wrong_penalty))
 	if bool(_tuning.wrong_loses):
 		end_reason = END_WRONG
+		ending_item = entry.id
+		ending_bin = entry.bin
 		_back_on_belt(entry)
 		return {"result": &"lost", "points": 0, "correct_bin": entry.bin, "streak": 0, "penalty": penalty}
 	var guide_after := int(_tuning.guide_after)
@@ -317,8 +320,6 @@ func drop(uid: int, bin: StringName, pointer: StringName) -> Dictionary:
 		"hint_seconds": Config.HINT_SECONDS, "tries": entry.tries}
 
 
-# Pure input helpers -----------------------------------------------------------
-
 ## What a hand-state change does: &"grab" closes on a free hand, &"release" opens a
 ## holding hand, &"" otherwise. UNKNOWN and LASSO never act, so a flicker drops nothing.
 static func hand_action(previous: int, state: int, holding: bool) -> StringName:
@@ -330,12 +331,12 @@ static func hand_action(previous: int, state: int, holding: bool) -> StringName:
 	return &""
 
 
-static func bin_rects(count: int, view: Vector2) -> Array[Rect2]:
+static func bin_rects(count: int, view: Vector2, gap_share: float = BIN_GAP_SHARE) -> Array[Rect2]:
 	var rects: Array[Rect2] = []
 	if count <= 0:
 		return rects
 	var band_h := view.y * BIN_BAND_SHARE
-	var gap := view.x * BIN_GAP_SHARE
+	var gap := view.x * gap_share
 	var usable := view.x * (1.0 - 2.0 * BIN_SIDE_MARGIN_SHARE)
 	var width := minf((usable - gap * float(count - 1)) / float(count), view.y * BIN_MAX_WIDTH_SHARE)
 	var row := width * float(count) + gap * float(count - 1)
@@ -381,8 +382,6 @@ static func item_at(point: Vector2, centres: Array[Vector2], radius: float) -> i
 	return best
 
 
-# Internals --------------------------------------------------------------------
-
 ## Oldest first, without the items a hand is carrying.
 func _belt_order() -> Array:
 	var order: Array = []
@@ -422,6 +421,8 @@ func _pass_item(uid: int, events: Array[Dictionary]) -> void:
 	var penalty := _take_points(float(_tuning.miss_penalty))
 	if bool(_tuning.miss_loses):
 		end_reason = END_MISSED
+		ending_item = entry.id
+		ending_bin = entry.bin
 	events.append({"type": &"missed", "uid": uid, "id": entry.id, "bin": entry.bin, "penalty": penalty})
 
 

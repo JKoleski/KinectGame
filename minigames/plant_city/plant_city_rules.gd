@@ -604,6 +604,15 @@ func district_progress(district: int) -> float:
 	return (minf(cool, 1.0) + minf(power, 1.0)) * 0.5
 
 
+## The whole city's happiness from 0 to 1, each district counting the same. Full only when every
+## district has met both goals, which is what wins the round.
+func happiness() -> float:
+	var total := 0.0
+	for d in zones.size():
+		total += district_progress(d)
+	return total / float(maxi(zones.size(), 1))
+
+
 ## The weakest district's progress: the city is only as balanced as its worst part.
 func balance() -> float:
 	var lowest := 1.0

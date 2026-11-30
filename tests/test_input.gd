@@ -60,6 +60,12 @@ func _process(_delta: float) -> bool:
 	_test_old_combined_profile_migrates()
 	_test_moved_profile_path_reads_the_legacy_file()
 	_test_chosen_smoothing_survives_a_restart()
+	_test_every_game_setting_round_trips()
+	_test_slice_hand_size_is_clamped_on_read()
+	_test_volume_is_kept_and_clamped_on_read()
+	_test_chosen_posture_survives_a_device_announcement()
+	_test_a_scene_run_without_boot_keeps_the_saved_profile()
+	_test_skipping_calibration_keeps_the_player_settings()
 	_test_calibration_capture_and_minimum_span()
 	_test_calibration_reads_the_named_hand()
 	_test_cursor_hand_tracking()
@@ -431,10 +437,10 @@ func _test_bridge_interpolation_and_tracking_confidence() -> void:
 	var middle := UTFKctPlayerInputState.new()
 	var end := UTFKctPlayerInputState.new()
 	receiver.fill_state(start, receiver.body_ms)
-	receiver.fill_state(middle, receiver.body_ms + 16)
+	receiver.fill_state(middle, receiver.body_ms + 8)
 	receiver.fill_state(end, receiver.body_ms + 100)
 	_expect_near(start.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT).position.x, 0.2, "starts at previous sample")
-	_expect(absf(middle.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT).position.x - 0.394) < 0.005, "fills the 30 Hz interval")
+	_expect(absf(middle.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT).position.x - 0.4) < 0.005, "eases a new sample in over one 16 ms display frame")
 	_expect_near(end.get_joint(UTFKctGenericJoint.Id.HAND_RIGHT).position.x, 0.6, "holds newest sample without extrapolating")
 	var early := UTFKctKinectBridgeAdapter.SharedReceiver.new()
 	early.ingest(_hello("kinect_v2").to_utf8_buffer())
@@ -854,6 +860,134 @@ func _test_chosen_smoothing_survives_a_restart() -> void:
 	_set_profile(UTFKctAccessibilityProfile.new())
 	_access.apply_device_defaults({"smoothing_default": 0.2})
 	_expect_near(_access.get_profile().input_smoothing, 0.2, "an unchosen smoothing takes the device default")
+	_set_profile(UTFKctAccessibilityProfile.new())
+
+
+## Walks GameSettings' own property list, so a new setting SaveManager forgets to write or read fails here.
+func _test_every_game_setting_round_trips() -> void:
+	_begin("every GameSettings value survives a save and a fresh read")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SETTINGS_PATH))
+	# Without settings.cfg SaveManager reads the legacy keys an earlier test left in the profile.
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(PROFILE_PATH))
+	var defaults: GameSettings = _save.reload_settings()
+	var chosen := {}
+	for property: Dictionary in defaults.get_script().get_script_property_list():
+		if not (int(property["usage"]) & PROPERTY_USAGE_SCRIPT_VARIABLE):
+			continue
+		var property_name: String = property["name"]
+		var value: Variant = defaults.get(property_name)
+		match typeof(value):
+			TYPE_BOOL:
+				chosen[property_name] = not value
+			TYPE_INT:
+				chosen[property_name] = 50 if property_name in ["volume", "voice_volume"] else int(value) + 1
+			TYPE_STRING:
+				chosen[property_name] = "de"
+			_:
+				_expect(false, "%s has a type this test can change" % property_name)
+	_expect(chosen.size() >= 11, "the walk found the settings (%d)" % chosen.size())
+	for property_name: String in chosen:
+		defaults.set(property_name, chosen[property_name])
+	_save.save_settings(defaults)
+	var loaded: GameSettings = _save.reload_settings()
+	for property_name: String in chosen:
+		_expect(loaded.get(property_name) == chosen[property_name],
+			"%s came back as %s" % [property_name, loaded.get(property_name)])
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SETTINGS_PATH))
+	_save.reload_settings()
+
+
+func _test_volume_is_kept_and_clamped_on_read() -> void:
+	_begin("the saved volume comes back and is clamped on read")
+	for entry: Array in [[35, 35, "a saved value"], [400, 100, "too big"], [-5, 0, "too small"], ["loud", 100, "not a number"]]:
+		var config := ConfigFile.new()
+		config.set_value("game", "volume", entry[0])
+		config.save(SETTINGS_PATH)
+		_expect(_save.reload_settings().volume == entry[1], "%s reads as %d" % [entry[2], entry[1]])
+	var fresh := ConfigFile.new()
+	fresh.save(SETTINGS_PATH)
+	_expect(_save.reload_settings().music_volume == 40, "music starts at 40 percent")
+	fresh.set_value("game", "music_volume", 500)
+	fresh.save(SETTINGS_PATH)
+	_expect(_save.reload_settings().music_volume == 100, "too much music reads as 100")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SETTINGS_PATH))
+	_save.reload_settings()
+
+
+func _test_slice_hand_size_is_clamped_on_read() -> void:
+	_begin("the saved hand size is clamped on read")
+	var config_script: GDScript = load("res://minigames/energy_slice/energy_slice_config.gd")
+	var low: int = config_script.get_script_constant_map()["HAND_SIZE_MIN"]
+	var high: int = config_script.get_script_constant_map()["HAND_SIZE_MAX"]
+	for entry: Array in [[high + 400, high, "too big"], [low - 30, low, "too small"], ["huge", low, "not a number"], [low + 15, low + 15, "in range"]]:
+		var config := ConfigFile.new()
+		config.set_value("game", "slice_hand_size", entry[0])
+		config.save(SETTINGS_PATH)
+		_expect(_save.reload_settings().slice_hand_size == entry[1], "%s reads as %d" % [entry[2], entry[1]])
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SETTINGS_PATH))
+	_save.reload_settings()
+
+
+## A bridge announces seated each time it connects, which used to put the player's standing choice back to seated and save it.
+func _test_chosen_posture_survives_a_device_announcement() -> void:
+	_begin("a chosen posture survives a restart and a device announcement")
+	_set_profile(UTFKctAccessibilityProfile.new())
+	_access.set_player_seated(false)
+	_access.save_profile()
+	_access.load_profile()
+	_access.apply_device_defaults({"seated": true})
+	_expect(not _access.is_seated_mode(), "the device leaves the choice alone")
+	_access.save_profile()
+	_access.load_profile()
+	_expect(not _access.is_seated_mode(), "and a later save keeps it")
+
+	_set_profile(UTFKctAccessibilityProfile.new())
+	_access.get_profile().seated_mode = false
+	_access.apply_device_defaults({"seated": true})
+	_expect(_access.is_seated_mode(), "an unchosen posture takes the device's")
+
+	var old := ConfigFile.new()
+	old.set_value("profile", "left_limit", -0.3)
+	old.set_value("profile", "seated_mode", false)
+	old.save(PROFILE_PATH)
+	_access.load_profile()
+	_access.apply_device_defaults({"seated": true})
+	_expect(not _access.is_seated_mode(), "standing in a save older than the mark counts as chosen")
+	_set_profile(UTFKctAccessibilityProfile.new())
+
+
+## The autoload reads the file itself, so a scene started without boot.gd cannot save defaults over it.
+func _test_a_scene_run_without_boot_keeps_the_saved_profile() -> void:
+	_begin("the manager holds the saved profile before any boot scene runs")
+	var saved := UTFKctAccessibilityProfile.new()
+	saved.dwell_duration = 2.6
+	_access.save_profile(saved)
+	var fresh_start: Node = load("res://addons/utfpr_kinect/core/accessibility_manager.gd").new()
+	root.add_child(fresh_start)
+	_expect_near(fresh_start.get_dwell_duration(), 2.6, "the saved hold time is live at startup")
+	_expect(not fresh_start.last_load_used_defaults(), "and it came from the file")
+	fresh_start.free()
+	_set_profile(UTFKctAccessibilityProfile.new())
+
+
+## Skip means "not now": it used to replace the whole profile with defaults and save them.
+func _test_skipping_calibration_keeps_the_player_settings() -> void:
+	_begin("skipping a recalibration keeps every setting and the calibrated reach")
+	var chosen := UTFKctAccessibilityProfile.new()
+	chosen.left_limit = -0.2
+	chosen.right_limit = 0.2
+	chosen.dwell_duration = 2.6
+	chosen.reduced_motion = true
+	_set_profile(chosen)
+	_access.save_profile()
+	var screen: Node = (load("res://addons/utfpr_kinect/ui/calibration.tscn") as PackedScene).instantiate()
+	root.add_child(screen)
+	screen.call("_skip_calibration")
+	var reread := UTFKctProfileStore.read(UTFKctSettings.profile_path())
+	_expect_near(reread.dwell_duration, 2.6, "the hold time on disk is kept")
+	_expect(reread.reduced_motion, "the calm screen on disk is kept")
+	_expect_near(reread.left_limit, -0.2, "the calibrated reach on disk is kept")
+	screen.free()
 	_set_profile(UTFKctAccessibilityProfile.new())
 
 

@@ -10,6 +10,9 @@
 ##     world.add_child(StageViewport.load_model("res://assets/models/x/y.glb"))
 extends RefCounted
 
+## A model_picture's camera width, so a model of 1 unit keeps a small margin.
+const PICTURE_MARGIN := 1.12
+
 ## Paths already warned about, so a missing model warns once per run.
 static var _warned: Dictionary = {}
 
@@ -107,6 +110,28 @@ static func posed_model(path: String, tilt_degrees: float, turn_degrees: float) 
 	pivot.name = path.get_file().get_basename().validate_node_name()
 	pivot.add_child(model)
 	return pivot
+
+
+## A square picture of [param pivot], a model 1 unit at its largest side such as
+## posed_model returns, in its own world and light. For cards and tiles.
+static func model_picture(pivot: Node3D, side: float) -> SubViewportContainer:
+	var container := SubViewportContainer.new()
+	container.custom_minimum_size = Vector2(side, side)
+	container.stretch = true
+	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var view := SubViewport.new()
+	view.size = Vector2i(ceili(side), ceili(side))
+	view.transparent_bg = true
+	view.own_world_3d = true
+	view.msaa_3d = Viewport.MSAA_4X
+	container.add_child(view)
+	var world := Node3D.new()
+	view.add_child(world)
+	add_camera(world, PICTURE_MARGIN)
+	add_environment(world, Color("c9d6dc"), 0.8)
+	add_light(world, Vector3(-30.0, -24.0, 0.0), 1.1)
+	world.add_child(pivot)
+	return container
 
 
 ## Reads the bounds from each mesh's AABB, not its vertices, because a headless run has no mesh arrays.

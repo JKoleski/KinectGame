@@ -1,4 +1,4 @@
-## The game hub: one large hold tile per minigame on disk, plus Play together and Settings.
+## The game hub: one large hold tile per minigame on disk, plus Play together, Settings and Credits.
 ##
 ## The tiles are laid out at REFERENCE size or larger and the whole layout is
 ## scaled down to fit a smaller window, so every tile keeps the 280 px floor
@@ -8,14 +8,15 @@ extends Control
 const Minigames = preload("res://data/minigames.gd")
 const CURSOR := preload("res://addons/utfpr_kinect/ui/cursor.tscn")
 const ICONS := "res://assets/ui/theme/icons/"
-const HAND_ART := preload("res://addons/utfpr_kinect/assets/kenney/hand_open.svg")
+const UiIcons = preload("res://data/ui_icons.gd")
+const HAND_ART := preload("res://assets/ui/theme/icons/touch_hand_open.svg")
 const REFERENCE := Vector2(1920.0, 1080.0)
 ## No tile in the top 15%: with a mouse, that strip is where the hand counts as raised.
 const TOP_KEEP_OUT := 0.15
 const MARGIN := 60.0
 const GAP := 32.0
 const MAX_COLUMNS := 4
-const MAX_TILE_WIDTH := 520.0
+const MAX_TILE_WIDTH := 720.0
 const MAX_TILE_HEIGHT := 560.0
 const NAV_TILE_WIDTH := 460.0
 const TILE_FLOOR := 280.0
@@ -25,6 +26,7 @@ const BuildInfo = preload("res://data/build_info.gd")
 const GAME_PREFIX := "hub_game_"
 const TOGETHER_ID: StringName = &"hub_together"
 const SETTINGS_ID: StringName = &"hub_settings"
+const CREDITS_ID: StringName = &"hub_credits"
 
 var _entries: Array[Dictionary] = []
 var _content: Control
@@ -43,7 +45,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_entries = Minigames.available()
-	add_child(_backdrop())
+	add_child(make_backdrop(self))
 	_build()
 	add_child(CURSOR.instantiate())
 	resized.connect(_fit)
@@ -72,10 +74,10 @@ func get_tiles() -> Dictionary:
 
 
 ## The same soft glow behind the settings screen, so the two read as one place.
-func _backdrop() -> TextureRect:
+static func make_backdrop(owner: Control) -> TextureRect:
 	var gradient := Gradient.new()
 	gradient.colors = PackedColorArray([
-		get_theme_color(&"background_glow", &"GameColors"), get_theme_color(&"background", &"GameColors")])
+		owner.get_theme_color(&"background_glow", &"GameColors"), owner.get_theme_color(&"background", &"GameColors")])
 	var texture := GradientTexture2D.new()
 	texture.gradient = gradient
 	texture.fill = GradientTexture2D.FILL_RADIAL
@@ -132,9 +134,11 @@ func _build() -> void:
 	column.add_child(nav)
 	var together := _make_tile(TOGETHER_ID, UTFKctDwellTile.Kind.NAV, HAND_ART,
 		"ui.minigame.together", &"NavLabel")
-	var settings := _make_tile(SETTINGS_ID, UTFKctDwellTile.Kind.NAV, load(ICONS + "gi_gear.png"),
+	var settings := _make_tile(SETTINGS_ID, UTFKctDwellTile.Kind.NAV, load(UiIcons.path("gi_gear.png")),
 		"ui.minigame.settings", &"NavLabel")
-	for tile: Control in [together, settings]:
+	var credits := _make_tile(CREDITS_ID, UTFKctDwellTile.Kind.NAV, load(ICONS + "letters.svg"),
+		"ui.minigame.credits", &"NavLabel")
+	for tile: Control in [together, settings, credits]:
 		tile.custom_minimum_size = Vector2(NAV_TILE_WIDTH, TILE_FLOOR)
 		nav.add_child(tile)
 
@@ -153,7 +157,7 @@ func _build_header() -> HBoxContainer:
 	mark.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mark.modulate = get_theme_color(&"accent", &"GameColors")
+	mark.modulate = get_theme_color(&"font_color", &"PageLabel")
 	_header.add_child(mark)
 	var titles := VBoxContainer.new()
 	titles.name = "Titles"
@@ -165,9 +169,7 @@ func _build_header() -> HBoxContainer:
 	var brand := Label.new()
 	brand.name = "Brand"
 	brand.text = BuildInfo.NAME
-	# The sans body face, because the display face is capitals only and would turn "v0.1" into "V0.1".
-	brand.theme_type_variation = &"BodyLabel"
-	brand.add_theme_color_override(&"font_color", get_theme_color(&"accent", &"GameColors"))
+	brand.theme_type_variation = &"PageLabel"
 	brand.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	titles.add_child(brand)
 	var title := _label("Title", "ui.hub.title", &"ScreenTitleLabel")
@@ -187,7 +189,7 @@ func _make_game_tile(entry: Dictionary) -> UTFKctDwellTile:
 	column.alignment = BoxContainer.ALIGNMENT_BEGIN
 	var icon := column.get_node(^"Icon") as TextureRect
 	icon.custom_minimum_size = Vector2(GAME_ICON, GAME_ICON)
-	icon.modulate = accent
+	icon.modulate = get_theme_color(&"text_dark", &"GameColors")
 	# Room for the badge ring above and below the icon.
 	var ring_room := BADGE_RADIUS - GAME_ICON * 0.5
 	column.add_child(_spacer("BadgeTop", ring_room + 12.0))
@@ -213,8 +215,8 @@ func _make_game_tile(entry: Dictionary) -> UTFKctDwellTile:
 
 func _draw_badge(column: Control, icon: Control, accent: Color) -> void:
 	var centre := icon.position + icon.size * 0.5
-	column.draw_circle(centre, BADGE_RADIUS, Color(accent, 0.14))
-	column.draw_arc(centre, BADGE_RADIUS, 0.0, TAU, 72, Color(accent, 0.6), 4.0, true)
+	column.draw_circle(centre, BADGE_RADIUS, accent)
+	column.draw_arc(centre, BADGE_RADIUS, 0.0, TAU, 96, get_theme_color(&"text_dark", &"GameColors"), 5.0, true)
 
 
 func _spacer(node_name: String, height: float) -> Control:
@@ -246,7 +248,7 @@ func _make_tile(id: StringName, kind: UTFKctDwellTile.Kind, icon: Texture2D, key
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	art.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	art.modulate = get_theme_color(&"text_soft", &"GameColors")
+	art.modulate = get_theme_color(&"text_dark", &"GameColors")
 	column.add_child(art)
 	column.add_child(_label("Title", key, variation))
 	_tiles[id] = tile
@@ -297,7 +299,8 @@ func _apply_fit(fit: float) -> void:
 	var area := _content.size
 	_header.custom_minimum_size.y = ceilf(area.y * TOP_KEEP_OUT)
 	var count := maxi(1, _game_tiles.size())
-	var columns := mini(count, MAX_COLUMNS)
+	# Past one row, two even rows read better than a full row over a stub.
+	var columns := mini(count, MAX_COLUMNS) if count <= MAX_COLUMNS else mini(ceili(count / 2.0), MAX_COLUMNS)
 	var rows := ceili(float(count) / columns)
 	_grid.columns = columns
 	var width := minf(MAX_TILE_WIDTH, (area.x - MARGIN * 2.0 - GAP * (columns - 1)) / columns)
@@ -314,6 +317,8 @@ func _open(id: StringName) -> void:
 			SceneManager.open_lobby()
 		SETTINGS_ID:
 			SceneManager.open_settings()
+		CREDITS_ID:
+			SceneManager.open_credits()
 		_:
 			var tile := _tiles.get(id) as Control
 			if tile != null and tile.has_meta(&"minigame"):

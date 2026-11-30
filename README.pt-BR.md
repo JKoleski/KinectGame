@@ -12,7 +12,7 @@
 [![Textos do jogo: en, de, pt-BR](https://img.shields.io/badge/game%20text-en%20%7C%20de%20%7C%20pt--BR-8A4FFF)](locales)
 [![Último commit](https://img.shields.io/github/last-commit/lucthesloth/KinectGame)](https://github.com/lucthesloth/KinectGame/commits/main)
 
-Quatro minijogos para Kinect sobre uma cidade mais limpa, escolhidos numa
+Seis minijogos para Kinect sobre uma cidade mais limpa, escolhidos numa
 mesma tela inicial:
 
 - **Energy Slice**, que em português aparece como "Corte a energia suja".
@@ -23,6 +23,10 @@ mesma tela inicial:
   para que todos os bairros de uma cidade gerada cheguem às metas.
 - **Guarda de Trânsito.** Troque os semáforos de uma cidade que cresce e
   mantenha o congestionamento pequeno pelo maior tempo que puder.
+- **EcoBot.** Pegue cada item reciclável e leve para a lixeira certa em três setores
+  da cidade, sem cronômetro e sem vidas.
+- **Salvar e Descartar.** Leve a energia limpa até a estrutura dela e descarte
+  a energia ruim, em três fases.
 
 Todos os minijogos funcionam com o Kinect v1, o Kinect v2 e o mouse. O Kinect
 v2 e o mouse também informam se a mão está aberta ou fechada. Separe o lixo,
@@ -43,14 +47,16 @@ os ajustes salvos.
 ## Como jogar
 
 A tela "Escolha um jogo" mostra um bloco grande para cada minijogo, mais
-Jogar juntos e Ajustes. Segure a mão parada sobre um bloco, ou clique nele,
-para abrir. Cada minijogo começa num painel com as instruções e o botão
-Começar. Os painéis de início, de pausa e de fim têm o botão Jogos, que volta
-para a tela de jogos.
+Jogar juntos, Ajustes e Créditos. Segure a mão parada sobre um bloco, ou clique nele,
+para abrir. Energy Slice, Separe o lixo, Cidade Verde e Guarda de Trânsito
+começam num painel com as instruções e o botão Começar. EcoBot e Salvar e
+Descartar têm telas de início próprias, com o botão Jogar. Os painéis de
+início, de pausa e de fim de todos os jogos têm o botão Jogos, que volta para
+a tela de jogos.
 
-O ajuste Dificuldade vale para todos os minijogos. A
-[wiki do KinectGame](https://github.com/lucthesloth/KinectGame/wiki) tem uma
-página para cada jogo, com as regras e os níveis de dificuldade.
+O ajuste Dificuldade vale para todos os minijogos, menos EcoBot e Salvar e
+Descartar. A [wiki do KinectGame](https://github.com/lucthesloth/KinectGame/wiki)
+tem as regras e os níveis de dificuldade de cada jogo.
 
 ### Energy Slice
 
@@ -64,8 +70,8 @@ página para cada jogo, com as regras e os níveis de dificuldade.
 - Os alvos chegam cada vez mais rápido nos primeiros 95 segundos. Depois de 11
   segundos, as fontes fósseis podem vir em dupla, e depois de 38 segundos, em
   trio. Assim, um movimento longo corta várias de uma vez.
-- O ajuste Dificuldade muda o jeito como os alvos voam. No Fácil, cada alvo
-  flutua no alto por 1,5 segundo e depois cai devagar no começo. O Normal
+- O ajuste Dificuldade muda o jeito como os alvos voam. No Fácil, os alvos
+  sobem a alturas diferentes e ficam lentos até quase parar, depois voltam a acelerar. O Normal
   lança os alvos para cima e deixa eles caírem de volta. O Difícil mistura
   lançamentos em diagonal, que atravessam a tela a partir de uma lateral, e
   lançamentos altos, que saem por cima e voltam caindo.
@@ -159,6 +165,7 @@ da wiki mostra como rodar ele à mão, escolhendo o alcance ou o movimento.
 | Setas, `Espaço` | Guarda de Trânsito, no cruzamento mais perto da mão ou do mouse: Esquerda ou Direita para a rua da esquerda para a direita, Cima ou Baixo para a rua de cima para baixo, Espaço para trocar. |
 | `Esc`, ou a mão parada no canto Pausar | Pausa e continua. Mão passando a mais de 420 px/s não conta. |
 | `Espaço` ou `Enter` na calibração | Pula a calibração e usa os ajustes padrão. |
+| Tocar a cabeça com a mão direita por 0,3 s | Só no Kinect: você passa a ser o jogador que o jogo acompanha. No Jogar juntos isso só vale fora de uma rodada: quem tem lugar vira o líder, e quem não tem assume o lugar do líder. |
 | `F1` | Abre o painel de depuração da entrada. |
 | `F2` | Refaz a calibração. |
 
@@ -167,19 +174,24 @@ segundo e depois conta a partir de 3.
 
 ## Ajustes de acessibilidade
 
-A tela de jogos e os painéis de início, de pausa e de fim de cada minijogo
-têm o botão Ajustes. Para escolher uma
+A tela de jogos e os painéis de início e de pausa de cada minijogo têm o botão
+Ajustes. Os painéis de fim do Energy Slice, do Separe o lixo, do Cidade Verde e
+do Guarda de Trânsito também têm. Para escolher uma
 opção, segure a mão parada sobre ela. Ajustes com mais de dois valores abrem
 uma lista com todas as opções. Os de dois valores trocam com uma segurada.
 
 | Página | Opções |
 | --- | --- |
 | Movimento e seleção | Tempo para selecionar, Distância do movimento, Posição (Sentado ou Em pé), Estabilizar a mão, Calibrar movimentos, e Ponteiros em grupo enquanto o Jogar juntos estiver ativo |
-| Dificuldade, som e idioma | Idioma, Dificuldade (Fácil, Normal, Difícil), Instruções por voz, Tela mais calma, Restaurar padrões, Visual do jogo |
-| Visual do jogo | Rastro da mão, Fundo, Estilo dos itens (Clássico (A), Estilizado (B)), Gráficos extras |
+| Dificuldade, som e idioma | Idioma, Dificuldade (Fácil, Normal, Difícil), Som (volume, música e instruções por voz), Fonte para dislexia, Tela mais calma, Restaurar padrões, Opções por jogo |
+| Opções por jogo | Rastro da mão, Estilo dos itens (Clássico (A), Estilizado (B)), Gráficos extras, Tamanho da mão, Fundo, Remover itens difíceis, Um semáforo grande |
 
-Rastro da mão, Fundo, Estilo dos itens e Gráficos extras mudam o Energy
-Slice. O Estilo dos itens escolhe os modelos 3D: o conjunto da Kenney ou um
+A primeira página vem do módulo do Kinect. A segunda tem os ajustes do jogo
+inteiro, mas a Dificuldade não muda o EcoBot nem o Salvar e Descartar. Rastro da
+mão, Estilo dos itens, Gráficos extras e Tamanho da mão só mudam o Energy Slice.
+O Fundo muda o Energy Slice, o Separe o lixo e a tela de início do Salvar e
+Descartar. Remover itens difíceis muda o Separe o lixo, e Um semáforo grande muda
+o Guarda de Trânsito. O Estilo dos itens escolhe os modelos 3D: o conjunto da Kenney ou um
 conjunto estilizado feito para este jogo, e a lista mostra uma amostra 3D de cada um.
 Gráficos extras vem desligado. Ligue para ter um brilho nas bordas, um
 contorno mais forte e o fogo do combo, que começa no combo 2 e chega ao máximo
@@ -194,8 +206,9 @@ gravação em `assets/audio/narration/`.
 
 ## Jogar juntos
 
-A tela de jogos e o painel de início de cada minijogo têm o botão Jogar
-juntos. Ele abre uma sala que chama cada
+A tela de jogos e os painéis de início do Energy Slice, do Separe o lixo, do
+Cidade Verde e do Guarda de Trânsito têm o botão Jogar juntos. O EcoBot e o
+Salvar e Descartar não têm. Ele abre uma sala que chama cada
 jogador na sua vez para levantar a mão: primeiro o Jogador 1, depois o Jogador
 2, até 6 jogadores com o Kinect v2, 2 com o Kinect v1 e 1 com o mouse.
 
@@ -208,7 +221,8 @@ jogador na sua vez para levantar a mão: primeiro o Jogador 1, depois o Jogador
 - O modo de ponteiro Duas mãos deixa cada jogador usar as duas mãos.
 - As sombras dos corpos no Kinect mostram quem está jogando. A rodada continua
   se um jogador sair do rastreamento enquanto outro ainda está sendo visto.
-- Durante a partida, quem controla a pausa é o jogador com o menor número.
+- Durante a partida, quem controla a pausa é o líder: o jogador com o menor número,
+  até alguém tocar a cabeça com a mão direita entre as rodadas.
 
 Os detalhes da sala, da lista de jogadores e das pontes estão na
 [wiki do utfpr_kinect](https://github.com/lucthesloth/utfpr_kinect/wiki).
@@ -216,8 +230,8 @@ Os detalhes da sala, da lista de jogadores e das pontes estão na
 ## Rodando os testes
 
 Cada suíte é um script `SceneTree` sem interface que sai com código 0 quando
-passa. Os scripts de execução importam o projeto uma vez, rodam as 14 suítes do
-jogo em `tests/` e as 10 do módulo em `addons/utfpr_kinect/tests/`, e apontam o
+passa. Os scripts de execução importam o projeto uma vez, rodam as 17 suítes do
+jogo em `tests/` e as 12 do módulo em `addons/utfpr_kinect/tests/`, e apontam o
 `user://` para uma pasta temporária. Assim o seu perfil salvo fica intacto.
 
 ```bash
@@ -240,6 +254,26 @@ O `export_presets.cfg` tem um único preset, "Windows Desktop". Ele gera um
 `City Power.exe` x86_64 na raiz do projeto, com os dados do jogo embutidos no
 executável.
 
+Para um único exe que já carrega as pontes, rode o script de release no Windows
+ou no Linux. Ele recompila as pontes e grava `utility-scripts/dist/City Power.exe`.
+
+```
+utility-scripts\build_release.cmd -Godot C:\Godot\Godot_v4.7.2-stable_win64_console.exe
+GODOT=/caminho/para/godot utility-scripts/build_release.sh
+```
+
+Ele precisa dos modelos de exportação do Godot da mesma versão do seu editor e do
+.NET SDK 7.0 ou mais novo. Uma ponte de sensor sem o Kinect SDK mantém a build
+de `prebuilt/`, e o script mostra um aviso. O runtime do Kinect continua sendo
+uma instalação à parte na máquina do jogo.
+
+O jogo extrai as pontes para `bridge/<Nome>/` ao lado do exe antes de iniciar uma
+delas, ou para a pasta de dados do usuário se a pasta do exe for somente leitura.
+Um arquivo que já está lá não é trocado, então apague uma pasta `bridge/` copiada
+à mão antes de rodar uma build nova ao lado dela.
+
+Para exportar sem o script:
+
 1. Instale os modelos de exportação do Godot da mesma versão do seu editor.
 2. No editor, abra **Projeto > Exportar**, escolha "Windows Desktop" e
    exporte.
@@ -255,14 +289,15 @@ de fora.
 
 ```
 addons/utfpr_kinect/   módulo do Kinect, um submódulo git
+utility-scripts/       script de build de release, oculto para o Godot
 autoload/              AudioManager, SaveManager, LocalizationManager, GameManager, SceneManager
-minigames/common/      a base comum dos minijogos e o palco 3D
+minigames/common/      a base comum dos minijogos, o palco 3D e shaders compartilhados
 minigames/<id>/        uma pasta por minijogo: jogo, regras, palco
 ui/                    cena de boot, a tela de jogos e as páginas de ajustes
-scenes/                main.tscn, hub.tscn, settings.tscn, minigames/<id>.tscn
-data/                  a lista de minijogos, textos da narração e ajustes do jogo
+scenes/                main.tscn, hub.tscn, credits.tscn, settings.tscn, minigames/<id>.tscn
+data/                  a lista de minijogos, a busca de ícones, textos da narração e ajustes do jogo
 locales/               en.json, de.json, pt-br.json
-assets/                modelos da Kenney e gerados, tema da interface, fundos, áudio
+assets/                modelos da Kenney e gerados, tema da interface, fundos, áudio, a arte dos jogos do grupo
 tools/                 scripts que geram o tema, os vetores, os sons e os modelos
 tests/                 suítes sem interface e os dois scripts de execução
 docs/                  arquitetura, contratos e registro de assets
@@ -285,8 +320,15 @@ A pasta `docs/` é a referência completa e está em inglês.
 
 ## Créditos
 
-Os objetos 3D, o cursor, os painéis, as fontes, os ícones e dois sons de
-clique vêm da [Kenney](https://kenney.nl) e estão sob CC0 1.0 Universal:
+Lucas Ribeiro de Carvalho, estudante, e
+[UTFPR](https://www.utfpr.edu.br). Os efeitos sonoros são arquivos CC0 do
+[OpenGameArt.org](https://opengameart.org), de qubodup, artisticdude, Robin Lamb, rubberduck, themightyglider, looneybits, PWL e Kenney.
+A música também vem de lá: Eye of the Storm, de Joth, e Summer Park, de Scribe (CC0),
+e Drum Dirty Loop, de Gega, Mysterious Calm, de bart, e Happy Land, de Retimer, da
+[WrathGames Studio](http://wrathgames.com/blog) (CC BY 3.0). A licença MIT não cobre a
+música. O [docs/ASSETS.md](docs/ASSETS.md) diz qual faixa toca onde, com os links.
+
+Os objetos 3D, o cursor, os painéis, as fontes e os ícones vêm da [Kenney](https://kenney.nl) e estão sob CC0 1.0 Universal:
 [City Kit Industrial](https://kenney.nl/assets/city-kit-industrial) 2.0,
 [Nature Kit](https://kenney.nl/assets/nature-kit) 2.1,
 [Car Kit](https://kenney.nl/assets/car-kit) 3.1,
@@ -304,13 +346,18 @@ clique vêm da [Kenney](https://kenney.nl) e estão sob CC0 1.0 Universal:
 [Board Game Icons](https://kenney.nl/assets/board-game-icons).
 
 Os fundos de folhas foram cedidos para este projeto. Scripts em `tools/` geram
-a mira, o anel de seleção, o som de vida extra, os modelos estilizados do
+a mira, o anel de seleção, os arquivos de efeitos sonoros, os modelos estilizados do
 Energy Slice, os itens do Separe o lixo que faltam no Food Kit e as lixeiras dele. A lista completa, com os
 caminhos dos arquivos, está em [docs/ASSETS.md](docs/ASSETS.md).
+
+EcoBot e Salvar e Descartar foram feitos pelos colegas de grupo João K. e Lucas Stadler. A arte deles, em
+`assets/ecobot/` e `assets/salvar_e_descartar/`, veio com os jogos, sem
+informação de origem nem de licença. Veja [docs/ASSETS.md](docs/ASSETS.md).
 
 ## Licença
 
 O código deste repositório está sob a [Licença MIT](LICENSE). Os assets de
 terceiros mantêm as próprias licenças, que ficam ao lado deles em `assets/`.
-O módulo `addons/utfpr_kinect` é um repositório separado, também sob a
+A origem e a licença da arte em `assets/ecobot/` e
+`assets/salvar_e_descartar/` ainda não foram confirmadas. O módulo `addons/utfpr_kinect` é um repositório separado, também sob a
 [Licença MIT](https://github.com/lucthesloth/utfpr_kinect/blob/main/LICENSE).

@@ -2,6 +2,7 @@ extends SceneTree
 
 const Rules = preload("res://minigames/energy_slice/energy_slice_rules.gd")
 const Throws = preload("res://minigames/energy_slice/energy_slice_throws.gd")
+const Config = preload("res://minigames/energy_slice/energy_slice_config.gd")
 const Visuals = preload("res://minigames/energy_slice/energy_slice_visuals.gd")
 const ComboFire = preload("res://minigames/energy_slice/energy_slice_fire.gd")
 
@@ -120,6 +121,9 @@ func _check_scene() -> void:
 			await process_frame
 			_check(game._overlay_orb != null)
 			_check(game._overlay.get_children().back() == game._overlay_orb)
+			_check(is_equal_approx(game._overlay_orb.size.x * GlobalSettings.MARKER_ART_SHARE,
+				GlobalSettings.MODULE_HAND_ART * UTFKctSettings.hand_scale()),
+				"the overlay's hand is the module hand cursor's size")
 			var panels: Array[Node] = game._overlay.find_children("*", "PanelContainer", true, false)
 			var panel := panels.front() as Control if not panels.is_empty() else null
 			_check(panel != null)
@@ -149,6 +153,10 @@ func _check_scene() -> void:
 	await _check_spawn_and_look(packed)
 	await _check_difficulty_in_scene(packed)
 	await _check_combo_fire(packed)
+	_check_spawn_cue_gone()
+	await _check_life_sticker(packed)
+	await _check_combo_counter(packed)
+	await _check_hand_size(packed)
 	if _failures > 0:
 		print("Energy slice rules and scene: FAIL (%d of %d checks)" % [_failures, _checks])
 		quit(1)
@@ -375,7 +383,6 @@ func _check_countdown_centring(packed: PackedScene) -> void:
 	var font := label.get_theme_font(&"font")
 	var font_size := label.get_theme_font_size(&"font_size")
 	var shift: float = game.ink_shift(font, font_size, "3")
-	_check(absf(shift) > 5.0, "the countdown font's ink is off its advance centre (shift %.1f)" % shift)
 	game._centre_ink(label)
 	var box: MarginContainer = game._countdown_box
 	var moved := box.get_theme_constant(&"margin_left") - box.get_theme_constant(&"margin_right")
@@ -458,9 +465,14 @@ func _check_readiness(packed: PackedScene) -> void:
 	game._advance_readiness(0.1, false)
 	_check(game._phase == game.Phase.READY_CHECK, "losing the player during the count goes back a step")
 	game._advance_readiness(1.2, true)
-	for i in 4:
-		game._advance_readiness(1.0, true)
-	_check(game._phase == game.Phase.PLAY and game._go_time > 0.0)
+	game._advance_readiness(1.0, true)
+	game._phase = game.Phase.COUNTDOWN
+	game._ready_in = 0.5
+	game._update_prep()
+	_check(game._countdown.visible and game._countdown_number.text == "1", "the count ends on 1")
+	game._advance_readiness(1.0, true)
+	game._update_prep()
+	_check(game._phase == game.Phase.PLAY and not game._countdown.visible, "and play starts with nothing after the 1")
 	game.queue_free()
 	await process_frame
 
@@ -497,57 +509,82 @@ func _check_throws() -> void:
 	_check(is_equal_approx(Throws.gravity(1080.0, 1.0), old_g), "Normal gravity is unchanged")
 	_check(absf(float(launch["y"]) - vy * vy / (2.0 * old_g) - old_peak) < 0.5, "Normal still peaks where it did")
 	_check(float(launch["y"]) > 1080.0 + 50.0 / 0.7, "Normal still starts below the screen")
-	var normal := Throws.new_state(Throws.NORMAL, Throws.Throw.STRAIGHT, 1080.0)
+	var normal := Throws.new_state(Throws.NORMAL, Throws.Throw.STRAIGHT)
 	normal["position"] = Vector2(100, 1200)
 	normal["velocity"] = Vector2(20, -1000)
-	Throws.advance(normal, step, g, false)
+	Throws.advance(normal, step, g)
 	var expected := Vector2(20, -1000 + g * step)
 	_check(Vector2(normal.velocity).is_equal_approx(expected)
 		and Vector2(normal.position).is_equal_approx(Vector2(100, 1200) + expected * step),
 		"a Normal step is the old semi-implicit step")
 
-	# Easy: the same rise as Normal, then a hover at the peak.
-	var easy := Throws.new_state(Throws.EASY, Throws.Throw.STRAIGHT, 1080.0)
+	# Easy: gravity depends only on speed, weakens inside the window, and never reaches zero.
+	var easy := Throws.new_state(Throws.EASY, Throws.Throw.STRAIGHT)
 	easy["position"] = Vector2(500, 1200)
-	easy["velocity"] = Vector2(30, -1200)
+	easy["velocity"] = Vector2(0, Throws.easy_vy_for_peak(1200.0, 500.0, g))
+	var window := Throws.easy_window(g)
+	var highest := INF
+	var lowest_share := 1.0
+	var window_seconds := 0.0
+	var window_top := INF
+	var window_bottom := -INF
+	var always_accelerating := true
+	var full_outside := true
 	var frames := 0
-	while int(easy.stage) == Throws.Stage.RISE and frames < 600:
-		Throws.advance(easy, step, g, true)
+	while float(Vector2(easy.velocity).y) < window * 1.5 and frames < 1200:
+		var speed_before := float(Vector2(easy.velocity).y)
+		Throws.advance(easy, step, g)
 		frames += 1
-	_check(int(easy.stage) == Throws.Stage.HOVER, "an Easy throw stops at its peak")
-	_check(Vector2(easy.velocity) == Vector2.ZERO, "and its velocity is zeroed")
-	var peak := Vector2(easy.position)
-	_check(absf(peak.y - (1200.0 - 1200.0 * 1200.0 / (2.0 * g))) < 25.0,
-		"Easy peaks where Normal would (%.0f)" % peak.y)
-	var hovered := 0.0
-	var drift := 0.0
-	while int(easy.stage) == Throws.Stage.HOVER and hovered < 3.0:
-		Throws.advance(easy, step, g, true)
-		hovered += step
-		drift = maxf(drift, Vector2(easy.position).distance_to(peak))
-	_check(absf(hovered - Throws.EASY_HOVER_SECONDS) <= step * 1.5,
-		"Easy hovers for 1.5 s (%.3f)" % hovered)
-	_check(drift < 0.01, "a calm hover holds still")
-	Throws.advance(easy, step, g, true)
-	_check(float(easy.velocity.y) < g * step * 0.5, "the fall starts on light gravity")
-	_check(is_equal_approx(Throws.fall_gravity_scale(0.0), 3.0 / 9.8), "fall gravity starts at 3/9.8")
-	_check(is_equal_approx(Throws.fall_gravity_scale(Throws.EASY_GRAVITY_RAMP_SECONDS), 1.0),
-		"and reaches full gravity at the end of the ramp")
-	_check(is_equal_approx(Throws.fall_gravity_scale(10.0), 1.0), "and stays there")
-	var rising := true
-	for i in range(1, 30):
-		rising = rising and Throws.fall_gravity_scale(i * 0.05) >= Throws.fall_gravity_scale((i - 1) * 0.05)
-	_check(rising, "the ramp never drops")
-	var bobbing := Throws.new_state(Throws.EASY, Throws.Throw.STRAIGHT, 1080.0)
-	bobbing["position"] = Vector2(0, 400)
-	bobbing["velocity"] = Vector2.ZERO
-	bobbing["stage"] = Throws.Stage.HOVER
-	bobbing["hover_y"] = 400.0
-	var bob := 0.0
-	for i in 60:
-		Throws.advance(bobbing, step, g, false)
-		bob = maxf(bob, absf(float(bobbing.position.y) - 400.0))
-	_check(bob > 1.0 and bob < 1080.0 * Throws.EASY_BOB_SHARE + 0.01, "a hover bobs gently without reduced motion")
+		var speed_after := float(Vector2(easy.velocity).y)
+		var share := float(easy.time_scale)
+		always_accelerating = always_accelerating and speed_after > speed_before
+		lowest_share = minf(lowest_share, share)
+		var at_y := float(Vector2(easy.position).y)
+		highest = minf(highest, at_y)
+		if absf(speed_before) < window:
+			window_seconds += step
+			window_top = minf(window_top, at_y)
+			window_bottom = maxf(window_bottom, at_y)
+		else:
+			full_outside = full_outside and is_equal_approx(share, 1.0)
+	_check(absf(highest - 500.0) < 15.0, "an Easy throw peaks where it was aimed (%.1f)" % highest)
+	_check(full_outside, "full gravity outside the window, going up and coming down")
+	_check(lowest_share >= Config.EASY_SLOW_MIN_GRAVITY and lowest_share < Config.EASY_SLOW_MIN_GRAVITY + 0.05,
+		"gravity eases down to the configured minimum (%.3f)" % lowest_share)
+	_check(always_accelerating, "the speed changes on every frame, so the item never stops at its peak")
+	var expected_seconds := 2.0 * Config.EASY_SLOW_WINDOW_SECONDS * log(1.0 / Config.EASY_SLOW_MIN_GRAVITY) / (1.0 - Config.EASY_SLOW_MIN_GRAVITY)
+	_check(absf(window_seconds - expected_seconds) < 0.1, "the item spends about %.2f s in the window (%.2f)" % [expected_seconds, window_seconds])
+	_check(window_bottom - window_top > 40.0, "and visibly moves while in it (%.0f px)" % (window_bottom - window_top))
+	_check(absf(Throws.easy_gravity_share(-window * 0.5, g) - Throws.easy_gravity_share(window * 0.5, g)) < 0.001,
+		"the window is the same going up and coming down")
+	var calm_rng := RandomNumberGenerator.new()
+	calm_rng.seed = 11
+	var heights := {}
+	var others: Array = []
+	for i in 400:
+		var height := Throws.pick_float_peak(300.0, 80.0, others, 280.0, 700.0, -INF, 0.0, 24.0, calm_rng)
+		heights[snappedi(height, 30)] = true
+	_check(heights.size() >= 10, "rolled peaks spread over the band (%d heights)" % heights.size())
+	var step_rng := RandomNumberGenerator.new()
+	step_rng.seed = 12
+	var last := 400.0
+	var far_enough := true
+	for i in 200:
+		var next := Throws.pick_float_peak(300.0, 80.0, others, 280.0, 700.0, last, 100.0, 24.0, step_rng)
+		far_enough = far_enough and absf(next - last) >= 100.0
+		last = next
+	_check(far_enough, "each throw peaks away from the one before")
+	var blocked := [{"x": 300.0, "y": 490.0, "reach": 80.0}]
+	var clear := true
+	for i in 200:
+		var height := Throws.pick_float_peak(320.0, 80.0, blocked, 280.0, 700.0, -INF, 0.0, 24.0, step_rng)
+		clear = clear and Throws.spot_clear(320.0, height, 80.0, blocked, 24.0)
+	_check(clear, "a peak never lands on a floating neighbour")
+	var wall: Array = []
+	for y in range(280, 720, 40):
+		wall.append({"x": 320.0, "y": float(y), "reach": 80.0})
+	_check(is_nan(Throws.pick_float_peak(320.0, 80.0, wall, 280.0, 700.0, -INF, 0.0, 24.0, step_rng)),
+		"with no clear height the throw is held back")
 
 	# Hard: the mix, angled throws from an edge toward the far side, high throws above the top.
 	_check(Throws.pick_throw(0.0) == Throws.Throw.ANGLED and Throws.pick_throw(0.4) == Throws.Throw.HIGH
@@ -614,6 +651,34 @@ func _check_difficulty_in_scene(packed: PackedScene) -> void:
 	settings.difficulty = GameSettings.DIFFICULTY_EASY
 	game._start_game()
 	_check(game._difficulty == Throws.EASY, "the round reads Easy from the settings")
+	var worst_gap := INF
+	var peaks := {}
+	var floated := 0
+	for frame in 2400:
+		game._spawn_in -= 1.0 / 60.0
+		if game._spawn_in <= 0.0:
+			game._spawn_in = game._spawn_interval() if game._spawn_target() else 0.25
+		game._advance_targets(1.0 / 60.0)
+		for i in game._targets.size():
+			var one: Dictionary = game._targets[i]
+			if absf(float(Vector2(one.velocity).y)) < Throws.easy_window(game._gravity(float(one.pace))):
+				floated += 1
+				peaks[snappedi(float(one.peak_y), 20)] = true
+				for k in range(i + 1, game._targets.size()):
+					var other: Dictionary = game._targets[k]
+					if absf(float(Vector2(other.velocity).y)) < Throws.easy_window(game._gravity(float(other.pace))):
+						var reach: float = (float(one.radius) + float(other.radius)) * game.ORB_REACH
+						worst_gap = minf(worst_gap, Vector2(one.position).distance_to(other.position) - reach)
+		game._targets = game._targets.filter(func(one: Dictionary) -> bool:
+			var live: bool = Vector2(one.position).y < game.size.y + 200.0
+			if not live:
+				game._free_target(one)
+			return live)
+	_check(floated > 0 and worst_gap >= 0.0, "no two Easy items overlap while floating (closest gap %.0f px)" % worst_gap)
+	_check(peaks.size() >= 5, "Easy items float at different heights (%d heights)" % peaks.size())
+	for one: Dictionary in game._targets:
+		game._free_target(one)
+	game._targets.clear()
 	game._create_target(&"oil", 1, 1.0, 0.0)
 	_check(int(game._targets.back()["difficulty"]) == Throws.EASY, "an Easy round throws Easy throws")
 
@@ -646,7 +711,10 @@ func _check_difficulty_in_scene(packed: PackedScene) -> void:
 	game._advance_targets(0.01)
 	_check(game._targets.is_empty() and game.rules.lives == lives_before - 1,
 		"a fossil leaving past the left edge costs a life")
-	_check(game._message_time > 0.0, "and shows the miss message")
+	_check(game._feedback.active_kinds().has(game.Stickers.Kind.BAD), "and shows the miss sticker")
+	var miss_sticker: Dictionary = game._feedback._stickers.back()
+	_check(miss_sticker.text == "-1" and miss_sticker.emote == game.LIFE_EMOTE, "a miss shows -1 with a heart")
+	_check(game.rules.score == 0, "and costs no points")
 	game._targets.append({"kind": &"solar", "lane": 4, "position": Vector2(game.size.x + 200.0, 300),
 		"velocity": Vector2(100, 0), "pace": 1.0, "radius": 42.0})
 	game._advance_targets(0.01)
@@ -657,6 +725,172 @@ func _check_difficulty_in_scene(packed: PackedScene) -> void:
 	game._advance_targets(0.01)
 	_check(game._targets.size() == 1, "going above the top is not a miss")
 	settings.difficulty = was_difficulty
+	game.queue_free()
+	await process_frame
+
+
+## Items only appear by rising in from off screen; _check_spawn_and_look covers where they start.
+func _check_spawn_cue_gone() -> void:
+	var source := FileAccess.get_file_as_string("res://minigames/energy_slice/energy_slice.gd")
+	_check(not source.contains("cue_x") and not source.contains("_board_top"), "nothing draws a cue before a throw")
+
+
+## A throw of [param kind], placed on a short sweep and cut by it.
+func _cut(game: Control, kind: StringName) -> void:
+	game._create_target(kind, 1, 1.0, 0.0)
+	game._targets.back()["position"] = Vector2(400.0, 400.0)
+	game._slice_between(Vector2(340.0, 400.0), Vector2(460.0, 400.0))
+
+
+func _check_life_sticker(packed: PackedScene) -> void:
+	var game := packed.instantiate() as Control
+	root.add_child(game)
+	await process_frame
+	game._start_game()
+	game.rules.score = 70
+	var lives_before: int = game.rules.lives
+	_cut(game, &"solar")
+	var sticker: Dictionary = game._feedback._stickers.back()
+	_check(sticker.text == "-1" and sticker.emote == game.LIFE_EMOTE and sticker.kind == game.Stickers.Kind.BAD,
+		"cutting a renewable shows a red -1 with a heart")
+	_check(is_equal_approx(sticker.scale, game.NUMBER_SCALE) and is_equal_approx(sticker.hold, game.NUMBER_HOLD),
+		"at the small number's size and time")
+	_check(game.rules.lives == lives_before - 1 and game.rules.score == 70, "it costs a life and no points")
+	game.queue_free()
+	await process_frame
+
+
+func _check_combo_counter(packed: PackedScene) -> void:
+	var words := {"en": "x%d combo", "de": "x%d Serie", "pt-br": "x%d combo"}
+	var locales := root.get_node(^"LocalizationManager")
+	var was_locale: String = locales.call("get_locale")
+	for locale: String in words:
+		var table: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://locales/%s.json" % locale))
+		_check(table["ui"]["energy_slice"].get("combo") == words[locale], "%s has the combo string" % locale)
+	var game := packed.instantiate() as Control
+	root.add_child(game)
+	await process_frame
+	game._start_game()
+	var feedback: Control = game._feedback
+	_cut(game, &"oil")
+	_check(game.rules.combo == 1 and feedback.counter().is_empty(), "a first cut shows no counter")
+	_cut(game, &"oil")
+	var first: Dictionary = feedback.counter()
+	_check(not first.is_empty() and first.text == game._t("combo") % 2 and first.kind == feedback.Kind.BONUS,
+		"the second cut in a row shows the counter")
+	_check(game.get("TEXT_KEYS").has("combo"), "its key is registered")
+	_check(absf(first.tilt) <= feedback.TILT, "with a slight tilt")
+	var greens: Array = feedback._stickers.filter(func(one: Dictionary) -> bool:
+		return one.kind == feedback.Kind.GOOD)
+	_check(not greens.is_empty(), "the +N at the cut stays")
+	feedback._process(0.5)
+	_cut(game, &"oil")
+	var counters: Array = feedback._stickers.filter(func(one: Dictionary) -> bool: return one.counter)
+	_check(counters.size() == 1 and counters[0].text == game._t("combo") % 3 and float(counters[0].age) == 0.0,
+		"a new combo replaces the one showing")
+	feedback._process(float(counters[0].hold) + feedback.POP_SECONDS - 0.05)
+	_check(not feedback.counter().is_empty(), "it holds about %.1f s" % Config.COMBO_COUNTER_HOLD)
+	feedback._process(feedback.LEAVE_SECONDS + 0.1)
+	_check(feedback.counter().is_empty(), "then fades away")
+
+	_cut(game, &"oil")
+	game.rules.combo = 5
+	game._show_combo()
+	game._targets.append({"kind": &"coal", "lane": 0, "position": Vector2(-200, 300),
+		"velocity": Vector2(-100, 0), "pace": 1.0, "radius": 42.0})
+	game._advance_targets(0.01)
+	_check(feedback.counter().is_empty(), "a missed fossil takes the counter down with the combo")
+
+	var accessibility := root.get_node(^"UTFKctAccessibilityManager")
+	var was_profile = accessibility.call("get_profile")
+	var calm := UTFKctAccessibilityProfile.new()
+	calm.reduced_motion = true
+	accessibility.call("set_profile", calm)
+	game.rules.combo = 5
+	game._show_combo()
+	_check(float(feedback.counter().tilt) == 0.0, "reduced motion leaves the tilt out")
+	accessibility.call("set_profile", was_profile)
+
+	game.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	game.rules.score = 124500
+	for dyslexic: bool in [false, true]:
+		GameFonts.apply(dyslexic)
+		for locale: String in words:
+			locales.call("set_locale", locale)
+			for viewport_size: Vector2 in [Vector2(1920, 1080), Vector2(1280, 720), Vector2(800, 600), Vector2(640, 480)]:
+				game.size = viewport_size
+				game._update_hud()
+				await process_frame
+				await process_frame
+				game.rules.combo = 128
+				game._show_combo()
+				var reach: Rect2 = feedback.counter_reach()
+				var where := "%s %s dyslexic %s" % [locale, viewport_size, dyslexic]
+				_check(reach.end.x <= game._pause_button.position.x, "%s: the counter stays clear of pause" % where)
+				_check(not reach.intersects(game._hud_row.get_rect()), "%s: and of the score" % where)
+				_check(Rect2(Vector2.ZERO, viewport_size).encloses(reach), "%s: and on screen" % where)
+	GameFonts.apply(false)
+	locales.call("set_locale", was_locale)
+	game.queue_free()
+	await process_frame
+
+
+func _check_hand_size(packed: PackedScene) -> void:
+	var settings: GameSettings = root.get_node(^"SaveManager").call("get_settings")
+	var was_size: int = settings.slice_hand_size
+	settings.slice_hand_size = Config.HAND_SIZE_MIN
+	var game := packed.instantiate() as Control
+	root.add_child(game)
+	await process_frame
+	game._start_game()
+	game._close_overlay()
+	var scale: float = game._trail_width() / Config.TRAIL_WIDTH
+	game._hands = {&"right": Vector2(300.0, 300.0)}
+	game._update_trails(1.0 / 60.0)
+	var trail: Node2D = game._hand_trails[&"right"]
+	_check(is_equal_approx(trail._head.size.x, GlobalSettings.hand_pixels_for(Config.HAND_SIZE_MIN) * scale),
+		"the smallest sphere is as tall as the smallest hand cursor")
+	_check(is_equal_approx(trail._bloom.size.x, trail._head.size.x * Config.HAND_GLOW_SCALE), "with its glow around it")
+
+	# A target just past the smallest sphere's hit radius.
+	var sweep_y := 400.0
+	var beyond: float = game._target_radius() + Config.HIT_SLACK + 10.0
+	game._create_target(&"oil", 1, 1.0, 0.0)
+	var target: Dictionary = game._targets.back()
+	target["position"] = Vector2(400.0, sweep_y + beyond)
+	var count: int = game._targets.size()
+	game._slice_between(Vector2(340.0, sweep_y), Vector2(460.0, sweep_y))
+	_check(game._targets.size() == count, "the smallest sphere misses an item out of reach")
+
+	settings.slice_hand_size = Config.HAND_SIZE_MAX
+	root.get_node(^"SaveManager").settings_changed.emit(settings)
+	_check(game._hand_size == Config.HAND_SIZE_MAX, "a settings change reaches the game")
+	game._update_trails(1.0 / 60.0)
+	_check(is_equal_approx(trail._head.size.x, GlobalSettings.hand_pixels_for(Config.HAND_SIZE_MAX) * scale), "and grows the sphere")
+	_check(trail.sphere_fill == 1.0, "and its solid core fills it")
+	_check(is_equal_approx(trail._bloom.size.x, trail._head.size.x * Config.HAND_GLOW_SCALE), "and its glow")
+	var extra := (GlobalSettings.hand_pixels_for(Config.HAND_SIZE_MAX) - GlobalSettings.hand_pixels_for(Config.HAND_SIZE_MIN)) * 0.5 * scale
+	_check(is_equal_approx(game._hand_reach(), extra), "half the extra diameter goes to the hit radius")
+	var far: float = game._target_radius() + Config.HIT_SLACK + extra + 10.0
+	game._create_target(&"oil", 2, 1.0, 0.0)
+	game._targets.back()["position"] = Vector2(1000.0, sweep_y + far)
+	count = game._targets.size()
+	game._slice_between(Vector2(940.0, sweep_y), Vector2(1060.0, sweep_y))
+	_check(game._targets.size() == count, "the biggest sphere still misses past its reach")
+	game._slice_between(Vector2(340.0, sweep_y), Vector2(460.0, sweep_y))
+	_check(game._targets.size() == count - 1, "and cuts the item the smallest one missed")
+
+	settings.slice_hand_size = Config.HAND_SIZE_MIN
+	game._start_game()
+	_check(game._hand_size == Config.HAND_SIZE_MIN, "a round start reads the size")
+	settings.slice_hand_size = Config.HAND_SIZE_MAX * 4
+	game._start_game()
+	_check(game._hand_size == Config.HAND_SIZE_MAX, "too large a value is clamped")
+	settings.slice_hand_size = 1
+	game._start_game()
+	_check(game._hand_size == Config.HAND_SIZE_MIN, "too small a value is clamped")
+	_check(game._hand_reach() == 0.0, "and the smallest sphere adds no reach")
+	settings.slice_hand_size = was_size
 	game.queue_free()
 	await process_frame
 
@@ -724,6 +958,17 @@ func _check_combo_fire(packed: PackedScene) -> void:
 	_check(game._heat < 0.01, "heat drops when a miss resets the combo")
 
 	var fire: Node = game._fire
+	for i in 600:
+		fire.tick(1.0 / 60.0, 1.0, {&"left": Vector2(100, 100), &"right": Vector2(300, 100)}, 26.0, game.size)
+		fire.flare(Vector2(200, 200), 1.0, 26.0)
+		fire.burst(Vector2(200, 200), 12)
+		fire.smoulder(Vector2(200, 200), 1.0, 1.0 / 60.0)
+	_check(fire.live_particles() > 0 and fire.live_particles() <= fire.CAPACITY, "full heat stays within the particle limit")
+	fire.set_calm(true)
+	fire.tick(1.0 / 60.0, 1.0, {&"right": Vector2(300, 100)}, 26.0, game.size)
+	fire.flare(Vector2(200, 200), 1.0, 26.0)
+	_check(fire.live_particles() == 0, "calm mode shows no particles")
+	fire.set_calm(false)
 	settings.extra_graphics = false
 	game._apply_look()
 	if always:

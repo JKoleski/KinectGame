@@ -48,14 +48,19 @@ if ($Suite.Count -eq 0) {
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ("kinectgame_tests_" + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 $logs = Join-Path $scratch 'logs'
 New-Item -ItemType Directory -Force $logs, (Join-Path $scratch 'appdata') | Out-Null
-$env:APPDATA = Join-Path $scratch 'appdata'
+$testAppData = Join-Path $scratch 'appdata'
 
 function Invoke-Godot([string] $log, [string[]] $arguments) {
     # cmd does the redirection so the log stays plain bytes (PowerShell 5 would
     # write UTF-16) and Godot's stderr stays out of PowerShell's error stream.
     $quoted = (@($Godot) + $arguments | ForEach-Object { '"' + $_ + '"' }) -join ' '
+    # Only for Godot: left set, a game started later from this window would save to the temp folder.
+    $playerAppData = $env:APPDATA
+    $env:APPDATA = $testAppData
     & cmd /d /c "$quoted > `"$(Join-Path $logs $log)`" 2>&1"
-    return $LASTEXITCODE
+    $code = $LASTEXITCODE
+    $env:APPDATA = $playerAppData
+    return $code
 }
 
 $rc = Invoke-Godot 'import.log' @('--headless', '--path', $project, '--import')

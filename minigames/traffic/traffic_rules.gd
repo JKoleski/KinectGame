@@ -192,8 +192,6 @@ func _init(level: int = NORMAL, rng_seed: int = 1, seats: int = 1) -> void:
 	_schedule_growth()
 
 
-# Layout ----------------------------------------------------------------------
-
 ## World position of a crossroad's centre, as (x, z).
 static func cell_position(cell: Vector2i) -> Vector2:
 	return Vector2(cell) * SPACING
@@ -374,8 +372,6 @@ func lane_at(road: int, index: int, dir: int) -> Lane:
 	return null
 
 
-# Signals ---------------------------------------------------------------------
-
 ## Asks for [param road] to turn green at crossroad [param c]. The change runs
 ## through amber and all-red, and waits for the current green's minimum time.
 ## Returns false when nothing changed.
@@ -422,8 +418,6 @@ func get_light(c: int, road: int) -> int:
 	return LIGHT_RED
 
 
-# Reading state ---------------------------------------------------------------
-
 ## The points multiplier for how long the round has lasted.
 func multiplier() -> float:
 	var steps := floorf(elapsed / Config.MULTIPLIER_STEP_SECONDS)
@@ -442,10 +436,6 @@ func worst_jam() -> int:
 	return worst
 
 
-func get_furious(c: int) -> int:
-	return _crossroads[c].furious
-
-
 func worst_furious() -> int:
 	var worst := 0
 	for x in _crossroads:
@@ -453,14 +443,32 @@ func worst_furious() -> int:
 	return worst
 
 
+## True while too big a jam runs the clock towards the end, false while the clock runs back.
+func jam_warning_active() -> bool:
+	return jam_clock > 0.0 and _jam_too_big()
+
+
+## True while furious pedestrians are running the clock towards the end of the round.
+func people_warning_active() -> bool:
+	return has_pedestrians and people_clock > 0.0 and _people_too_furious()
+
+
 ## Seconds left before the jam ends the round, or -1 when it is not too big.
 func jam_seconds_left() -> float:
-	return jam_grace - jam_clock if jam_clock > 0.0 else -1.0
+	return jam_grace - jam_clock if jam_warning_active() else -1.0
 
 
 ## Seconds left before furious pedestrians end the round, or -1 when they do not.
 func people_seconds_left() -> float:
-	return ped_grace - people_clock if people_clock > 0.0 else -1.0
+	return ped_grace - people_clock if people_warning_active() else -1.0
+
+
+func _jam_too_big() -> bool:
+	return worst_jam() >= jam_limit
+
+
+func _people_too_furious() -> bool:
+	return worst_furious() >= ped_limit
 
 
 ## {id, arm, side, d, state, patience}: d is metres walked, patience runs 1 to 0.
@@ -505,8 +513,6 @@ static func _in_box(v: Dictionary, stop: Dictionary) -> bool:
 	# The margin ignores a nose that stopped a hair past the line as the light changed.
 	return u > float(stop["u"]) + BOX_MARGIN and u - float(v["length"]) < float(stop["clear"])
 
-
-# Stepping --------------------------------------------------------------------
 
 ## Advances the round. Returns events in order:
 ## {type: &"signal", crossroad, phase, road}
@@ -752,6 +758,22 @@ func _rail_closing(r: int) -> bool:
 	return rail.state != RAIL_IDLE or rail.next_train - elapsed <= Config.TRAIN_CLEAR_LEAD
 
 
+## True from a train's warning until it has gone: the crossing lights run.
+func rail_warning_active(r: int) -> bool:
+	return _rails[r].state != RAIL_IDLE
+
+
+## True when the gates on [param row] should be down: a warning or train, and both lanes off the track.
+func rail_gate_closed(r: int, row: int) -> bool:
+	if not rail_warning_active(r):
+		return false
+	for dir: int in [1, -1]:
+		var lane := lane_at(ROAD_H, row, dir)
+		if lane == null or not rail_zone_clear(r, lane):
+			return false
+	return true
+
+
 ## True when no vehicle on [param lane] is on the stretch rail [param r] closes.
 func rail_zone_clear(r: int, lane: Lane) -> bool:
 	for stop in lane.stops:
@@ -776,8 +798,6 @@ func _award(base: int) -> int:
 	score += points
 	return points
 
-
-# Pedestrians -----------------------------------------------------------------
 
 func _step_pedestrians(c: int, dt: float, events: Array[Dictionary]) -> void:
 	if not has_pedestrians:
@@ -826,8 +846,6 @@ func _step_pedestrians(c: int, dt: float, events: Array[Dictionary]) -> void:
 	x.furious = furious
 
 
-# Trains ----------------------------------------------------------------------
-
 func _step_rails(dt: float, events: Array[Dictionary]) -> void:
 	for r in range(_rails.size()):
 		var rail := _rails[r]
@@ -857,8 +875,6 @@ func _step_rails(dt: float, events: Array[Dictionary]) -> void:
 			rail.next_train = elapsed + _rng.randf_range(float(_tuning["train_interval_min"]),
 				float(_tuning["train_interval_max"]))
 
-
-# Losing ----------------------------------------------------------------------
 
 func _count_jams() -> void:
 	for x in _crossroads:
@@ -891,9 +907,9 @@ func _jam_crossroad(lane: Lane, u: float) -> int:
 
 
 func _step_pressure(dt: float, events: Array[Dictionary]) -> void:
-	jam_clock = _advance_clock(jam_clock, worst_jam() >= jam_limit, dt)
+	jam_clock = _advance_clock(jam_clock, _jam_too_big(), dt)
 	if has_pedestrians:
-		people_clock = _advance_clock(people_clock, worst_furious() >= ped_limit, dt)
+		people_clock = _advance_clock(people_clock, _people_too_furious(), dt)
 	if jam_clock >= jam_grace:
 		_lose(REASON_JAM, events)
 	elif has_pedestrians and people_clock >= ped_grace:

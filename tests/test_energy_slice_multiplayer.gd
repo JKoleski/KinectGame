@@ -104,9 +104,12 @@ func _run() -> void:
 	game._update_trails(FRAME)
 	_check(game._hands.size() == 4, "both-hands mode gives two slicing hands to each player")
 	_check(_trail_visible(game, &"p1_left") and _trail_visible(game, &"p2_right"), "both-hands trails reach both seats")
+	_check(_im.is_game_in_progress(), "a running round holds off head touches")
 	game._game_over()
+	_check(not _im.is_game_in_progress(), "the results screen lets head touches through")
 	_check(game._player_cursors != null, "the same player indicators remain on the results screen")
 	game._start_game()
+	_check(_im.is_game_in_progress(), "Retry holds them off again")
 	game._read_hands(FRAME)
 	_check(game._hands.size() == 4 and _im.get_roster().occupied_count() == 2, "Retry keeps both players in the round")
 
@@ -116,7 +119,8 @@ func _run() -> void:
 	elapsed = game._elapsed
 	game._process(0.1)
 	_check(is_equal_approx(game._elapsed, elapsed), "the round holds when every player is lost")
-	game.queue_free()
+	game.free()
+	_check(not _im.is_game_in_progress(), "leaving mid-round lets head touches through")
 	_im.set_test_bodies(null)
 	_im.set_test_clock(-1)
 	_im.set_test_kinect_available(false)

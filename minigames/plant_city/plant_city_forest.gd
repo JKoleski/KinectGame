@@ -62,7 +62,10 @@ var _width := 0
 var _depth := 0
 var _origin := Vector2.ZERO
 var _half := Vector2.ZERO
-var _rules: Rules
+## Read during build: plant_city_rules or traffic_land, which have the same fields.
+var _rules: RefCounted
+## cot of the camera's pitch, for games whose camera differs.
+var view_cot := VIEW_COT
 ## Cells nothing may stand on: the city, the rails and the roads leading out.
 var _blocked: Dictionary = {}
 var _footprints: Dictionary = {}
@@ -70,7 +73,7 @@ var _silhouettes: Dictionary = {}
 
 
 ## Raises the land and plants the forest around [param rules]' city. Same seed, same land.
-func build(rules: Rules) -> void:
+func build(rules: RefCounted) -> void:
 	_rules = rules
 	_half = Vector2(float(rules.cols - 1), float(rules.rows - 1)) * 0.5
 	var rng := RandomNumberGenerator.new()
@@ -107,8 +110,8 @@ func height_at(x: float, z: float) -> float:
 
 ## True when something [param top] tall and [param radius] wide at this point covers a city tile,
 ## because the camera looks north.
-func hides_city(rules: Rules, x: float, z: float, top: float, radius: float) -> bool:
-	var reach := maxf(top, 0.0) * VIEW_COT
+func hides_city(rules: RefCounted, x: float, z: float, top: float, radius: float) -> bool:
+	var reach := maxf(top, 0.0) * view_cot
 	var half := Vector2(float(rules.cols - 1), float(rules.rows - 1)) * 0.5
 	var along := 0.0
 	while along <= reach:

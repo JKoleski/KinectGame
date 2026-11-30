@@ -74,16 +74,20 @@ minigame and shows them in the `F1` overlay. It does not save scores.
 Three pieces hold the set together:
 
 - `data/minigames.gd` is the registry. It lists each game's id, scene,
-  icon and accent colour in hub order. A game shows up in the hub only once its scene file
+  icon and accent colour in hub order, plus a `music` key when the track differs
+  from the id. A game shows up in the hub only once its scene file
   exists.
 - `scenes/hub.tscn` with `ui/hub.gd` is the hub. It draws one large dwell
   tile per available game, then Play together and Settings, and calls
-  `SceneManager.open_minigame(id)`.
+  `SceneManager.open_minigame(id)`. With more than four games it uses two even
+  rows.
 - `minigames/common/minigame_base.gd` is the shell. It owns the title, pause
   and end panels, the pause corner, the readiness check and countdown, the
   players' cursors and the HUD row. A game extends it and fills in hooks
   such as `_build_game()` and `_on_round_process(delta)`, and ends a round
-  with `_finish_round(score)`.
+  with `_finish_round(score)`. EcoBot and Salvar e Descartar do not use the shell.
+  They keep their own start, pause and result screens, and integrate through
+  `SceneManager` and `GameManager.finish_round(score, id)`.
 
 `minigames/common/stage_viewport.gd` builds a game's 3D layer, and its
 `load_model(path)` never returns null, so a game runs before its models are
@@ -95,14 +99,17 @@ imported.
 | Sort it | `minigames/sort_it/` | `sort_it_rules.gd` | `tests/test_sort_it.gd` |
 | Plant the city | `minigames/plant_city/` | `plant_city_rules.gd` | `tests/test_plant_city.gd` |
 | Traffic conductor | `minigames/traffic/` | `traffic_rules.gd` | `tests/test_traffic.gd` |
+| EcoBot | `minigames/ecobot/` | `ecobot_catalog.gd`, `ecobot_session.gd` | `tests/test_ecobot.gd` |
+| Salvar e Descartar | `minigames/salvar_e_descartar/` | in `salvar_e_descartar.gd` | `tests/test_salvar_e_descartar.gd` |
 
-Every rules script is plain math with no scene, so its suite drives it
-directly.
+Every rules script has no scene, so its suite drives it directly. Salvar e
+Descartar keeps its rules in its scene script.
 
 ## Adding a minigame
 
 1. Add an entry with an `id`, a `scene`, an `icon` and an `accent` (the hub
-   badge colour) to `ALL` in `data/minigames.gd`.
+   badge colour) to `ALL` in `data/minigames.gd`. Add `music` if the game reuses
+   another game's track.
 2. Create `scenes/minigames/<id>.tscn` with a full-rect `Control` root.
    Its script extends `res://minigames/common/minigame_base.gd`.
 3. Implement `_minigame_id()` and `_text_keys()`. The keys include
@@ -120,8 +127,8 @@ full hook list and the rules.
 
 ## Inside Energy Slice
 
-Only `energy_slice.gd` touches the scene. It extends the shell like every
-other minigame. The other scripts in
+Only `energy_slice.gd` touches the scene. It extends the shell like Sort it,
+Plant the city and Traffic conductor. The other scripts in
 `minigames/energy_slice/` hold one job each. The rules and throws scripts are
 plain math, so the tests drive them without a scene.
 

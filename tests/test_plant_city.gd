@@ -70,7 +70,9 @@ func _check_scene() -> void:
 	_check(game._is_round_live() and game._overlay == null, "the board is live in play")
 	game._update_hud()
 	_check(game._undo_button.visible and game._undo_button.disabled, "undo shows but has nothing to take back yet")
-	_check(game._cards.size() == game.rules.district_count(), "one card per district")
+	_check(game._happiness_bar != null and game._hud.find_child("HappinessPanel", true, false) != null, "the HUD shows one happiness meter")
+	_check(game._hud.find_child("District0", true, false) == null, "and no card per district")
+	_check(is_equal_approx(game.rules.happiness(), 0.0) or game.rules.happiness() < 1.0, "a new city is not fully happy")
 	_check(game._hud_row.position.x + game._hud_row.get_combined_minimum_size().x <= game._pause_button.position.x,
 		"the HUD row stops short of the pause corner")
 
@@ -894,6 +896,10 @@ func _check_undo() -> void:
 func _check_balance() -> void:
 	var rules = Rules.new(Rules.EASY, 3)
 	_check(rules.balance() == 0.0, "nothing is balanced yet")
+	var progress_sum := 0.0
+	for d in rules.district_count():
+		progress_sum += rules.district_progress(d)
+	_check(is_equal_approx(rules.happiness(), progress_sum / float(rules.district_count())), "happiness averages the districts")
 	# Pour the whole stock into one district: the rest stay at zero, so the city stays unbalanced.
 	var favourite := 0
 	for i in rules.tile_count():

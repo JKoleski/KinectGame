@@ -17,7 +17,7 @@ other road turns green.
   Each light stands beside the road it runs: the left-right light above the left
   arm, the up-down light by the bottom arm. The light already green is not a
   target.
-- With **One big signal** on (Settings, Game look), each crossroad has one signal
+- With **One big signal** on (Settings, Options by game), each crossroad has one signal
   in its middle instead. Its left and right lamps show the left-right road, and
   its top and bottom lamps show the up-down road. Hold it to switch roads. Lift
   your hand before you switch again.
@@ -43,7 +43,7 @@ pedestrian scores on reaching the far side.
 | Pedestrian | 5 |
 
 Points are multiplied by how long you have lasted. The multiplier starts at
-x1.0 and rises by 0.5 every 30 seconds, up to x5.0.
+x1.0 and rises by 0.5 every 30 seconds, up to x5.0. The screen doesn't show it.
 
 ## How a shift ends
 

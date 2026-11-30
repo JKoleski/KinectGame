@@ -16,7 +16,7 @@ A lista de jogadores, as pontes e a API de multijogador estão na
 ## Entrando na sala
 
 1. Na tela de jogos ou no painel de início de um minijogo, segure a mão em
-   Jogar juntos.
+   Jogar juntos. O EcoBot e o Salvar e Descartar não têm esse botão.
 2. A sala chama uma vaga por vez, sempre a menor que estiver livre:
    "Jogador 1, levante a mão!", depois o Jogador 2, e assim por diante.
 3. Segure a mão levantada por 600 ms para ocupar a vaga. O jogo diz "Oi,
@@ -55,7 +55,9 @@ entram enquanto a sala está aberta.
 - As sombras dos corpos no Kinect mostram quem está jogando.
 - A rodada continua se um jogador sair do rastreamento enquanto outro ainda
   está sendo visto. Quem saiu só volta a jogar quando reaparecer.
-- Quem controla a pausa é o jogador com o menor número.
+- Quem controla a pausa é o líder: o jogador com o menor número, até alguém tocar
+  a cabeça com a mão direita entre as rodadas. Quem tem lugar e faz isso vira o
+  líder, e quem não tem assume o lugar do líder.
 
 ## Ponteiros em grupo
 

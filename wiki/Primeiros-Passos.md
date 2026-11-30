@@ -67,8 +67,8 @@ segundos. Depois que você para numa borda, a etapa seguinte espera você mover
 a mão daquela etapa em direção à nova borda. Assim, uma mão esquecida na borda
 anterior não marca o próximo limite.
 
-Aperte `Espaço` ou `Enter` para pular a calibração e usar os ajustes padrão.
-Pular salva um perfil padrão, então quem joga com mouse só vê a calibração uma
+Aperte `Espaço` ou `Enter` para pular a calibração e manter os ajustes atuais.
+Pular salva esses ajustes, então quem joga com mouse só vê a calibração uma
 vez. Aperte `F2` a qualquer momento para calibrar de novo.
 
 ## Jogue com o Kinect

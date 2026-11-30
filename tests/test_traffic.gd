@@ -25,7 +25,9 @@ func _initialize() -> void:
 	_check_jam_loss()
 	_check_pedestrians()
 	_check_pedestrian_loss()
+	_check_warnings_follow_the_danger()
 	_check_trains()
+	_check_gate_rules()
 	_check_growth()
 	_check_endless()
 	_check_replay()
@@ -33,9 +35,65 @@ func _initialize() -> void:
 	call_deferred("_run_scene")
 
 
+## The sound follows the train, pauses when the round stops feeding it, and goes when the train does.
+func _check_train_sound() -> void:
+	var settings: GameSettings = root.get_node(^"SaveManager").call("get_settings")
+	var was_difficulty := settings.difficulty
+	settings.difficulty = Rules.HARD
+	var game := (load(SCENE) as PackedScene).instantiate() as Control
+	root.add_child(game)
+	game.set_process(false)
+	await process_frame
+	game._start_game()
+	game._phase = game.Phase.PLAY
+	game._close_overlay()
+	game._handle_event({"type": &"train", "rail": 0, "seconds": 1.0, "number": 0})
+	await process_frame
+	_check(game._train_sounds.has(0), "a train starts its sound")
+	var sound: Node2D = game._train_sounds[0]
+	var rails: AudioStreamPlayer2D = sound.get_node(^"Rails")
+	var whistle: AudioStreamPlayer2D = sound.get_node(^"Whistle")
+	_check(rails.stream.get_length() >= 7.0 and rails.stream.loop, "the rails loop")
+	_check(whistle.stream != null and whistle.stream.get_length() > 1.0, "and it has a whistle")
+	_check(whistle.max_distance > rails.max_distance, "the whistle carries further than the rails")
+	var start: Vector2 = game._stage.train_screen_point(0)
+	game._stage._step_trains(game.rules, 0.5)
+	game._follow_trains()
+	var middle: Vector2 = game._stage.train_screen_point(0)
+	_check(start.distance_to(middle) > 50.0, "the train moves across the screen")
+	_check(sound.global_position.is_equal_approx(middle), "and the sound moves with it")
+	sound._process(1.0)
+	_check(rails.stream_paused, "a round that stops moving the train pauses its sound")
+	game._follow_trains()
+	sound._process(0.01)
+	_check(not rails.stream_paused, "and picks up when the round does")
+	game._stage._step_trains(game.rules, 0.6)
+	_check(not game._stage.has_train(0), "the train leaves")
+	game._follow_trains()
+	_check(not game._train_sounds.has(0), "its sound stops following")
+	_check(sound._leaving and is_instance_valid(sound), "and fades rather than cutting off")
+	for i in 60:
+		await process_frame
+		if not is_instance_valid(sound):
+			break
+		OS.delay_msec(16)
+	_check(not is_instance_valid(sound), "then is gone")
+	game._handle_event({"type": &"train", "rail": 0, "seconds": 5.0, "number": 1})
+	var second: Node2D = game._train_sounds[0]
+	game._on_game_over(0)
+	await process_frame
+	_check(game._train_sounds.is_empty() and not is_instance_valid(second), "a round's end silences a running train")
+	game.queue_free()
+	await process_frame
+	settings.difficulty = was_difficulty
+
+
 func _run_scene() -> void:
 	await _check_scene()
 	await _check_real_hold()
+	await _check_stage_barriers()
+	await _check_stage_gates()
+	await _check_train_sound()
 	if _failures > 0:
 		print("Traffic rules and scene: FAIL (%d of %d checks)" % [_failures, _checks])
 		quit(1)
@@ -607,6 +665,174 @@ func _check_pedestrian_loss() -> void:
 	_check(not saved.finished and saved.people_clock == 0.0, "letting them cross clears the clock")
 
 
+func _check_warnings_follow_the_danger() -> void:
+	var jam := Rules.new(Rules.EASY, 2)
+	_no_arrivals(jam)
+	_check(not jam.jam_warning_active() and jam.jam_seconds_left() < 0.0, "no jam, no warning")
+	var lane := _lane(jam, Rules.other_road(jam.get_green_road(0)), 0, 1)
+	for i in range(jam.jam_limit * 3):
+		lane.backlog.append(&"car")
+	_step_for(jam, 1.0)
+	_check(jam.jam_warning_active(), "too big a jam warns")
+	var left := jam.jam_seconds_left()
+	for i in range(8):
+		_step_for(jam, 0.5)
+		_check(jam.jam_warning_active() and jam.jam_seconds_left() < left, "the jam warning only counts down")
+		left = jam.jam_seconds_left()
+	lane.backlog.clear()
+	lane.vehicles.clear()
+	var running := jam.jam_clock
+	_step_for(jam, 0.5)
+	_check(jam.jam_clock > 0.0 and jam.jam_clock < running, "the clock is still running back")
+	_check(not jam.jam_warning_active() and jam.jam_seconds_left() < 0.0, "and the warning has gone")
+
+	var crowd := Rules.new(Rules.NORMAL, 41)
+	_no_arrivals(crowd)
+	var green := crowd.get_green_road(0)
+	var arm := Rules.ARM_WEST if green == Rules.ROAD_H else Rules.ARM_NORTH
+	for i in range(crowd.ped_limit):
+		crowd.get_pedestrians(0).append({"id": -1 - i, "arm": arm, "side": 1, "d": Rules.PED_APPROACH_METRES,
+			"state": Rules.PED_WAIT, "patience": 0.0})
+	_check(not crowd.people_warning_active(), "no clock yet, no warning")
+	_step_for(crowd, 2.0)
+	_check(crowd.people_warning_active(), "too many furious pedestrians warn")
+	left = crowd.people_seconds_left()
+	_step_for(crowd, 1.0)
+	_check(crowd.people_seconds_left() < left, "the pedestrian warning counts down")
+	crowd.request_road(0, Rules.other_road(green))
+	while crowd.worst_furious() >= crowd.ped_limit and crowd.elapsed < 40.0:
+		crowd.step(0.05)
+	_check(crowd.people_clock > 0.0, "the pedestrian clock is still running back")
+	_check(not crowd.people_warning_active() and crowd.people_seconds_left() < 0.0, "and their warning has gone")
+	_check(not Rules.new(Rules.EASY, 41).people_warning_active(), "easy has no pedestrian warning")
+
+
+func _check_gate_rules() -> void:
+	var rules := Rules.new(Rules.HARD, 51)
+	_no_arrivals(rules)
+	var rail: Rules.Rail = rules.get_rails()[0]
+	_check(not rules.rail_warning_active(0) and not rules.rail_gate_closed(0, 0), "an idle crossing is open")
+	rail.next_train = rules.elapsed
+	rules.step(0.05)
+	_check(rail.state == Rules.RAIL_WARNING and rules.rail_warning_active(0), "the warning runs the lights")
+	_check(rules.rail_gate_closed(0, 0), "and drops the gates")
+	var west := _lane(rules, Rules.ROAD_H, 0, -1)
+	for stop in west.stops:
+		if int(stop["rail"]) == 0:
+			west.vehicles.append(_vehicle(-1, &"car", float(stop["u"]) + 1.0))
+	_check(not rules.rail_gate_closed(0, 0), "a gate waits for the last vehicle on either lane")
+	west.vehicles.clear()
+	while rail.state == Rules.RAIL_WARNING:
+		rules.step(0.05)
+	_check(rail.state == Rules.RAIL_TRAIN and rules.rail_warning_active(0) and rules.rail_gate_closed(0, 0),
+		"the gates stay down for the train")
+	while rail.state == Rules.RAIL_TRAIN:
+		rules.step(0.05)
+	_check(not rules.rail_warning_active(0) and not rules.rail_gate_closed(0, 0), "and rise after it")
+
+
+func _check_stage_barriers() -> void:
+	var rules := Rules.new(Rules.HARD, 51)
+	_no_arrivals(rules)
+	var stage: Variant = load("res://minigames/traffic/traffic_stage.gd").new()
+	root.add_child(stage)
+	stage.start_round(rules)
+	var road := Rules.ROAD_H
+	_check(stage.stop_barriers_up(0, road) and stage.stop_barriers_rise(0, road) == 1.0, "a red road's barrier stands")
+	stage.set_light(0, road, Rules.LIGHT_GREEN)
+	_check(not stage.stop_barriers_up(0, road), "green clears it at once")
+	stage.sync(rules, 0.05)
+	_check(stage.stop_barriers_rise(0, road) > 0.0 and stage.stop_barriers_rise(0, road) < 1.0, "and it sinks over time")
+	stage.sync(rules, stage.STOP_BARRIER_SINK_SECONDS)
+	_check(stage.stop_barriers_rise(0, road) == 0.0, "before the first car reaches it")
+	stage.set_light(0, road, Rules.LIGHT_AMBER)
+	_check(stage.stop_barriers_up(0, road), "amber brings it back, as red does")
+	stage.sync(rules, stage.STOP_BARRIER_RISE_SECONDS)
+	_check(stage.stop_barriers_rise(0, road) == 1.0, "it stands again")
+	stage.set_light(0, road, Rules.LIGHT_RED)
+	_check(stage.stop_barriers_up(0, road), "and stays up on red")
+
+	stage.set_light(0, road, Rules.LIGHT_GREEN)
+	stage.sync(rules, 1.0)
+	var lane := _lane(rules, road, 0, 1)
+	lane.vehicles.append(_vehicle(9001, &"car", -Rules.BOX_HALF + stage.STOP_BARRIER_AHEAD + 1.0))
+	stage.set_light(0, road, Rules.LIGHT_AMBER)
+	stage.sync(rules, 0.1)
+	_check(stage.stop_barriers_up(0, road) and stage.stop_barriers_rise(0, road) == 0.0,
+		"a barrier does not rise through a car still driving past")
+	lane.vehicles.clear()
+	stage.sync(rules, 0.1)
+	_check(stage.stop_barriers_rise(0, road) > 0.0, "it rises once the car has gone")
+	stage.sync(rules, 1.0)
+
+	stage.reduced_motion = true
+	stage.set_light(0, road, Rules.LIGHT_GREEN)
+	_check(stage.stop_barriers_rise(0, road) == 0.0, "reduced motion clears it at once")
+	stage.set_light(0, road, Rules.LIGHT_RED)
+	_check(stage.stop_barriers_rise(0, road) == 1.0, "and raises it at once")
+	stage.queue_free()
+	await process_frame
+
+
+func _check_stage_gates() -> void:
+	var rules := Rules.new(Rules.HARD, 51)
+	_no_arrivals(rules)
+	var stage: Variant = load("res://minigames/traffic/traffic_stage.gd").new()
+	root.add_child(stage)
+	stage.start_round(rules)
+	var rail: Rules.Rail = rules.get_rails()[0]
+	_check(stage.gate_count(0) == 2 * rules.rows, "a gate each side of the track on every road")
+	var land: Variant = load("res://minigames/traffic/traffic_land.gd").new(7, true)
+	for i in range(stage.gate_count(0)):
+		var at: Vector3 = stage.gate_point(0, i)
+		_check(at.z < -Rules.TILE * 0.5, "a gate stands north of its road, in front of the forest")
+		for x: float in [at.x, at.x + stage.Props.POST_OFFSET * signf(at.x - rail.x)]:
+			var cell := Vector2i(land.PAD + roundi(x / Rules.TILE), land.PAD + roundi(at.z / Rules.TILE))
+			_check(land.types[land.index_of(cell)] != land.CityRules.Tile.FOREST, "no tree stands on a gate")
+	stage.sync(rules, 0.05)
+	_check(stage.gate_down(0, 0) == 0.0 and stage.gate_lamps_lit(0, 0) == [false, false], "an idle gate stands open and dark")
+
+	rail.next_train = rules.elapsed
+	rules.step(0.05)
+	stage.sync(rules, 0.05)
+	_check(stage.gate_down(0, 0) > 0.0 and stage.gate_down(0, 0) < 1.0, "the warning swings the boom down")
+	var seen := [false, false]
+	var one_at_a_time := true
+	for step in range(30):
+		stage.sync(rules, 0.05)
+		var lit: Array[bool] = stage.gate_lamps_lit(0, 0)
+		one_at_a_time = one_at_a_time and lit[0] != lit[1]
+		seen = [seen[0] or lit[0], seen[1] or lit[1]]
+	_check(one_at_a_time and seen == [true, true], "the two lamps flash in turn")
+	stage.sync(rules, stage.GATE_FALL_SECONDS)
+	_check(stage.gate_down(0, 0) == 1.0, "the boom is across the road")
+	while rail.state != Rules.RAIL_TRAIN:
+		rules.step(0.05)
+	stage.sync(rules, 0.05)
+	_check(stage.gate_down(0, 0) == 1.0 and stage.gate_lamps_lit(0, 0).has(true), "it stays down and flashing for the train")
+	while rail.state != Rules.RAIL_IDLE:
+		rules.step(0.05)
+	stage.sync(rules, 0.05)
+	_check(stage.gate_down(0, 0) < 1.0 and stage.gate_lamps_lit(0, 0) == [false, false], "after the train it rises, dark")
+	stage.sync(rules, stage.GATE_RISE_SECONDS)
+	_check(stage.gate_down(0, 0) == 0.0, "all the way")
+
+	stage.reduced_motion = true
+	rail.next_train = rules.elapsed
+	rules.step(0.05)
+	stage.sync(rules, 0.05)
+	_check(stage.gate_down(0, 0) == 1.0, "reduced motion snaps the boom down")
+	for step in range(30):
+		stage.sync(rules, 0.05)
+		_check(stage.gate_lamps_lit(0, 0) == [true, true], "and both lamps hold steady")
+	while rail.state != Rules.RAIL_IDLE:
+		rules.step(0.05)
+	stage.sync(rules, 0.05)
+	_check(stage.gate_down(0, 0) == 0.0, "and snaps it up")
+	stage.queue_free()
+	await process_frame
+
+
 func _check_trains() -> void:
 	var rules := Rules.new(Rules.HARD, 51)
 	_no_arrivals(rules)
@@ -831,6 +1057,8 @@ func _check_scene() -> void:
 	_check(game._stage.get_light(0, green) == Rules.LIGHT_RED, "the other post shows red")
 	_check(game._stage.arrows_showing(0, red), "arrows run on the road that has green")
 	_check(not game._stage.arrows_showing(0, green), "and not on the road that has red")
+	_check(not game._stage.stop_barriers_up(0, red), "the road with green has no stop barrier")
+	_check(game._stage.stop_barriers_up(0, green), "the road with red has one")
 	var rect: Rect2 = game._signal_rect(0, Rules.ROAD_H)
 	_check(rect.size.x >= game.SIGNAL_TARGET_MIN, "the target is hand sized")
 	var h_point: Vector3 = game._stage.post_point(0, Rules.ROAD_H)

@@ -17,7 +17,7 @@ outra rua fica verde.
   dele. Cada semáforo fica ao lado da rua que comanda: o da rua da esquerda para
   a direita acima do braço esquerdo, o da rua de cima para baixo junto ao braço
   de baixo. O semáforo que já está verde não é um alvo.
-- Com **Um semáforo grande** ligado (Ajustes, Visual do jogo), cada cruzamento
+- Com **Um semáforo grande** ligado (Ajustes, Opções por jogo), cada cruzamento
   tem um semáforo no meio. As luzes da esquerda e da direita mostram a rua da
   esquerda para a direita, e as de cima e de baixo mostram a rua de cima para
   baixo. Segure para trocar de rua. Tire a mão antes de trocar de novo.
@@ -44,7 +44,7 @@ pontua ao chegar do outro lado.
 | Pedestre | 5 |
 
 Os pontos são multiplicados pelo tempo que você aguentou. O multiplicador começa
-em x1,0 e sobe 0,5 a cada 30 segundos, até x5,0.
+em x1,0 e sobe 0,5 a cada 30 segundos, até x5,0. A tela não mostra esse valor.
 
 ## Como o turno acaba
 

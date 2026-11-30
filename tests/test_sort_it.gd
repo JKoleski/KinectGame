@@ -25,7 +25,22 @@ func _initialize() -> void:
 	_check_shared_play()
 	_check_hold_and_grab()
 	_check_bin_hit_tests()
+	_check_names_do_not_give_the_bin_away()
 	call_deferred("_check_scene")
+
+
+## A name like "Plastic bag" would answer the question for the player. "Newspaper" is just what it is called.
+func _check_names_do_not_give_the_bin_away() -> void:
+	for code: String in ["en", "pt-br", "de"]:
+		var table: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://locales/%s.json" % code))["ui"]["sort_it"]
+		for item: String in table["items"]:
+			var item_name: String = str(table["items"][item]).to_lower()
+			if item_name == "newspaper":
+				continue
+			for bin_name: String in table["bins"].values():
+				for word: String in bin_name.to_lower().split(" "):
+					_check(word.length() < 3 or not item_name.contains(word),
+						"%s: \"%s\" does not say \"%s\"" % [code, item_name, word])
 
 
 func _finish() -> void:
@@ -73,7 +88,6 @@ func _check_scene() -> void:
 	_check(game.rules.difficulty == Rules.EASY and game._bin_nodes.size() == 2 and game._bin_rects.size() == 2,
 		"one bin model and one drop zone per bin")
 	game._phase = game.Phase.PLAY
-	game._go_time = 0.0
 	_tick(game, Vector2(-500.0, -500.0), 20)
 	_check(game.rules.active.size() == 1 and game._visuals.size() == 1, "the first item arrives")
 
@@ -117,6 +131,10 @@ func _check_scene() -> void:
 	_tick_until(game, game._bin_rects[wrong_bin].get_center(), func() -> bool: return not game._hints.is_empty())
 	_check(game.rules.active.has(uid) and game.rules.holder_of(uid) == &"", "a wrong bin bounces the item back")
 	_check(game._hints.size() == 1 and int(game._hints[0].bin) == right_bin, "the right bin lights up")
+	_check(game._feedback.active_kinds().has(game.Stickers.Kind.INFO), "a sticker names the right bin")
+	for kind: int in game.Stickers.KIND_EMOTES:
+		var emote: String = game.Stickers.KIND_EMOTES[kind]
+		_check(emote.is_empty() or game.Stickers.emote_picture(emote) != null, "the sticker's emote %s exists" % emote)
 	_check(game.rules.score == 0, "a wrong bin costs twice the item's points, and the score stops at zero")
 
 	# Grab path, gated on hand states.
@@ -173,6 +191,30 @@ func _check_scene() -> void:
 	_tick_until(game, game._bin_rects[right_bin].get_center(), func() -> bool: return game._round_over)
 	_check(game.rules.score == score_at_end and game.rules.active.has(uid), "no score after the round ends")
 	_check(game._round_over and not game._running and game._overlay != null, "the round ends with the round-over card")
+	_check(game._overlay.find_child("Correction", true, false) == null, "a full belt has no single item to correct")
+	_check(game._overlay.find_child("Stars", true, false) != null, "the card shows the stars as stars")
+
+	game.rules.end_reason = Rules.END_WRONG
+	game.rules.ending_item = &"old_pot"
+	game.rules.ending_bin = &"metal"
+	game._show_game_over()
+	var correction: Node = game._overlay.find_child("Correction", true, false)
+	_check(correction != null and not correction.find_children("*", "SubViewportContainer", true, false).is_empty(),
+		"a wrong bin shows the item and the bin it belongs in")
+	var card_words := ""
+	for label: Node in game._overlay.find_children("*", "Label", true, false):
+		card_words += (label as Label).text + "\n"
+	_check(card_words.contains(game._t(String(Rules.item_key(&"old_pot")))) and card_words.contains(game._t(String(Rules.bin_key(&"metal")))),
+		"the correction names both")
+	_check(not card_words.contains("%"), "the reason has no unfilled placeholder")
+	var panel := game._overlay.find_children("*", "PanelContainer", true, false)[0] as Control
+	for side: Vector2 in [Vector2(1920, 1080), Vector2(1280, 720), Vector2(800, 480)]:
+		game.size = side
+		game._show_game_over()
+		for frame in 8:
+			await process_frame
+		panel = game._overlay.find_children("*", "PanelContainer", true, false)[0] as Control
+		_check(panel.size.y <= side.y and panel.size.x <= side.x, "the card fits a %dx%d window (%s)" % [side.x, side.y, panel.size])
 
 	game.queue_free()
 	await process_frame
@@ -494,6 +536,7 @@ func _check_hard_belt() -> void:
 	var events: Array[Dictionary] = rules.advance(0.1)
 	_check(events.size() == 1 and events[0].type == &"missed", "the item leaves the belt")
 	_check(rules.is_over() and rules.end_reason == Rules.END_MISSED, "a missed item ends a Hard round")
+	_check(rules.ending_item != &"" and rules.ending_bin != &"", "the rules remember which item got away")
 	_check(rules.score == 0, "and costs its points")
 
 	var wrong_rules = Rules.new(Rules.HARD, 1, 2)
@@ -503,6 +546,7 @@ func _check_hard_belt() -> void:
 	var outcome: Dictionary = wrong_rules.drop(item, wrong, &"p1")
 	_check(outcome.result == &"lost" and outcome.correct_bin == right, "a wrong bin loses a Hard round")
 	_check(wrong_rules.is_over() and wrong_rules.end_reason == Rules.END_WRONG)
+	_check(wrong_rules.ending_item != &"" and wrong_rules.ending_bin == right, "the rules remember what ended the round")
 	_check(wrong_rules.drop(item, right, &"p1").result == &"none", "nothing scores after that")
 
 
@@ -633,6 +677,16 @@ func _check_bin_hit_tests() -> void:
 	_check(Rules.bin_at(middle, two, reach_two) == 0, "the gap splits between neighbours")
 	_check(Rules.bin_at(Vector2(5, two[0].get_center().y), two, reach_two) == -1)
 	_check(Rules.bin_rects(0, Vector2(1920, 1080)).is_empty())
+	var easy_gap := float(Rules.tuning(Rules.EASY).bin_gap_share)
+	_check(Rules.new(Rules.EASY, 1, 1).bin_gap_share == easy_gap and Rules.new(Rules.NORMAL, 1, 1).bin_gap_share == Rules.BIN_GAP_SHARE,
+		"only Easy sets its own bin gap")
+	for view in [Vector2(1920, 1080), Vector2(1440, 1080), Vector2(1024, 768)]:
+		var apart := Rules.bin_rects(2, view, easy_gap)
+		_check(is_equal_approx(apart[1].position.x - apart[0].end.x, view.x * easy_gap), "Easy bins stand a fifth of the view apart")
+		_check(apart[0].position.x >= view.x * Rules.BIN_SIDE_MARGIN_SHARE - 0.5 and apart[1].end.x <= view.x * (1.0 - Rules.BIN_SIDE_MARGIN_SHARE) + 0.5,
+			"spread bins keep the side margin")
+		_check(Rules.bin_at(Vector2(view.x / 2.0 - 1.0, apart[0].get_center().y), apart, view.y * Rules.BIN_REACH_UP_SHARE) == 0,
+			"the wide gap still splits between the two bins")
 
 
 ## Counts instead of asserting. A bare assert() in a headless SceneTree can

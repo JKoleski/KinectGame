@@ -11,6 +11,8 @@ func _ready() -> void:
 	if panel != null:
 		panel.closed.connect(_on_panel_closed)
 		panel.calibration_requested.connect(SceneManager.open_calibration)
+		panel.no_touch_requested.connect(SceneManager.open_no_touch)
+		panel.allow_no_touch = true
 		GameSettingsPages.install(panel)
 
 

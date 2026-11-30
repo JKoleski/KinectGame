@@ -12,7 +12,10 @@ extends SceneTree
 ## The game's SFX vocabulary. The drift test below proves every id here is
 ## referenced by code and every id referenced by code is resolvable.
 const SFX_IDS: PackedStringArray = [
-	"confirm", "minigame_success", "lights_off",
+	"confirm", "countdown_tick", "round_start", "round_win", "round_over",
+	"slice_cut", "mistake", "item_lost", "life_gained", "on_fire", "good_drop", "item_pick",
+	"plant_tree", "plant_panel", "undo", "warning",
+	"signal_switch", "signal_amber", "crossroad_new", "train_bell", "jam_warning",
 ]
 
 const SFX_DIRECTORY: String = "res://assets/audio/sfx/"
@@ -36,10 +39,13 @@ var _referenced: Dictionary         # narration id -> where it was found
 
 
 func _process(_delta: float) -> bool:
-	if _ran:
-		return true
-	_ran = true
+	if not _ran:
+		_ran = true
+		_run()
+	return false
 
+
+func _run() -> void:
 	_am = root.get_node(^"AudioManager")
 	_fresh = load("res://autoload/audio_manager.gd").new()
 	root.add_child(_fresh)
@@ -57,11 +63,12 @@ func _process(_delta: float) -> bool:
 	_test_keys_follow_the_screen_conventions()
 	_test_headless_queue_drains_without_tts()
 	_test_narration_enabled_gate()
+	_test_music_tracks()
+	await _test_speech_process_never_blocks()
 
 	print("")
 	print("=== %d passed, %d failed ===" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
-	return true
 
 
 func _test_audio_scripts_compile() -> void:
@@ -115,7 +122,7 @@ func _test_sfx_references_match_the_vocabulary() -> void:
 				continue
 			while not file.eof_reached():
 				var line := file.get_line()
-				for match in RegEx.create_from_string("play_sfx\\(&\"([a-z0-9_]+)\"\\)").search_all(line):
+				for match in RegEx.create_from_string("play_sfx\\(&\"([a-z0-9_]+)\"(?:, true)?\\)").search_all(line):
 					used[match.get_string(1)] = true
 	for id in SFX_IDS:
 		_expect(used.has(id), "\"%s\" is still referenced by code" % id)
@@ -176,6 +183,51 @@ func _test_headless_queue_drains_without_tts() -> void:
 			not missing.has(StringName(handled)),
 			"\"%s\" (text-backed) is not logged as missing" % handled
 		)
+
+
+func _test_music_tracks() -> void:
+	_begin("every track loops and the player keeps one going")
+	for id: String in ["menu", "energy_slice", "sort_it", "plant_city", "traffic"]:
+		_fresh.call("play_music", StringName(id))
+		_expect(_fresh.call("music_id") == StringName(id), "%s starts" % id)
+		var stream := load("res://assets/audio/music/%s.ogg" % id) as AudioStreamOggVorbis
+		_expect(stream != null and stream.loop and stream.get_length() > 10.0, "%s is long and loops" % id)
+	_fresh.call("play_music", &"no_such_track")
+	_expect(_fresh.call("music_id") == &"traffic", "a missing track leaves the current one playing")
+
+
+## The helper takes a second per line, so a play or stop that waited for it would show here.
+func _test_speech_process_never_blocks() -> void:
+	if OS.get_name() != "Linux":
+		return
+	_begin("speech in its own process never holds up the caller")
+	var script: GDScript = load("res://autoload/audio_manager.gd")
+	var audio: Node = script.new()
+	root.add_child(audio)
+	audio.call("use_tts_process", "sh", PackedStringArray([ProjectSettings.globalize_path("res://tests/tts_fake_helper.sh")]))
+	audio.call("play_instruction", &"calibrate_left")
+	_expect(audio.call("queued_narration_count") == 1, "a line waits while the process starts")
+	var waited := 0
+	while bool(audio.get("_tts_starting")) and waited < 300:
+		waited += 1
+		await process_frame
+	_expect(not bool(audio.get("_tts_starting")), "the process reports ready")
+	_expect(bool(audio.call("is_speaking")), "and the waiting line starts")
+	var before := Time.get_ticks_msec()
+	audio.call("play_instruction", &"calibrate_right")
+	audio.call("stop_instruction")
+	audio.call("play_instruction", &"calibrate_right")
+	_expect(Time.get_ticks_msec() - before < 200, "stop and speak return without waiting for the speech")
+	waited = 0
+	while bool(audio.call("is_speaking")) and waited < 600:
+		waited += 1
+		await process_frame
+		OS.delay_msec(5)
+	_expect(not bool(audio.call("is_speaking")), "the process reports the line done")
+	before = Time.get_ticks_msec()
+	audio.queue_free()
+	await process_frame
+	_expect(Time.get_ticks_msec() - before < 1000, "and closes without hanging")
 
 
 func _test_narration_enabled_gate() -> void:

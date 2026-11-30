@@ -39,6 +39,7 @@ enabled=PackedStringArray("res://addons/utfpr_kinect/plugin.cfg")
 [gui]
 
 theme/custom="res://assets/ui/theme/game_theme.tres"
+theme/custom_font="res://assets/ui/theme/fonts/fredoka_body.tres"
 
 [input]
 

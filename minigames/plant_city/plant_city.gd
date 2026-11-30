@@ -19,9 +19,8 @@ const TEXT_KEYS := {
 	"no_trees": "ui.plant_city.no_trees",
 	"no_panels": "ui.plant_city.no_panels",
 	"out_of_stock": "ui.plant_city.out_of_stock",
-	"suburbs": "ui.plant_city.suburbs",
-	"downtown": "ui.plant_city.downtown",
-	"industry": "ui.plant_city.industry",
+	"happiness": "ui.plant_city.happiness",
+	"district_happy": "ui.plant_city.district_happy",
 	"time": "ui.plant_city.time",
 	"heat_wave": "ui.plant_city.heat_wave",
 	"done": "ui.plant_city.done",
@@ -36,10 +35,23 @@ const HOLD_PREFIX := "plant_city_play_"
 const TILE_TARGET := HOLD_PREFIX + "tile_"
 const UNDO_TARGET := &"plant_city_play_undo"
 const FINISH_TARGET := &"plant_city_play_finish"
-const ZONE_WORDS: Array[String] = ["suburbs", "downtown", "industry"]
-const DISTRICT_LETTERS := "ABCD"
-const POP_SECONDS := 0.7
-const POP_STAGGER := 0.06
+## At or above this heat a tile's people are angry, not just sweating.
+const ANGRY_AT := 0.7
+const EMOTE_DROPS := preload("res://assets/ui/emotes/drops.png")
+const EMOTE_ANGER := preload("res://assets/ui/emotes/anger.png")
+const EMOTE_HAPPY := preload("res://assets/ui/emotes/face_happy.png")
+const EMOTE_IDEA := preload("res://assets/ui/emotes/idea.png")
+## The meter's face, from unhappy to full: [happiness below this, emote].
+const METER_FACES: Array = [[0.34, "face_angry"], [0.67, "face_sad"], [1.0, "face_happy"], [INF, "hearts"]]
+const METER_LOW := Color("d9401f")
+const METER_MID := Color("f7a600")
+const METER_HIGH := Color("5fb43a")
+const METER_EASE := 4.0
+const METER_WIDTH := 360.0
+const METER_WIDTH_TIGHT := 200.0
+## How far a tile's emote bobs, in pixels at 1080 p, and how fast.
+const EMOTE_BOB := 5.0
+const EMOTE_BOB_HZ := 0.5
 ## The heat-wave outline pulses at 1 Hz, well under the 3 Hz flash limit.
 const WAVE_PULSE_HZ := 1.0
 const HUD_DENSITIES := 3
@@ -58,9 +70,12 @@ var _trees_caption: Label
 var _panels_caption: Label
 var _time_panel: PanelContainer
 var _time_label: Label
-var _cards_row: HBoxContainer
-## Per district: {"panel", "name", "cool", "power", "check", "icons"}.
-var _cards: Array[Dictionary] = []
+var _happiness_bar: ProgressBar
+var _happiness_face: TextureRect
+var _happiness_caption: Label
+var _happiness_number: Label
+var _happiness_fill: StyleBoxFlat
+var _happiness_shown := 0.0
 var _undo_button: Button
 var _finish_button: Button
 ## Action holds that fired and wait for every hand to leave the button, so one hold acts once.
@@ -69,8 +84,6 @@ var _spent_actions: Array[StringName] = []
 var _hover: Dictionary = {}
 ## Pointer id -> open tile under it whose item has run out.
 var _hover_empty: Dictionary = {}
-## Leaf pops: {"at": Vector2, "age": float}. Age starts negative for a stagger.
-var _pops: Array = []
 var _clock := 0.0
 var _balance_shown := 0.0
 var _hud_density := 0
@@ -96,8 +109,6 @@ func _build_game() -> void:
 	_fx.draw.connect(_draw_fx)
 	add_child(_fx)
 	_new_city()
-	_apply_look()
-	UTFKctAccessibilityManager.profile_changed.connect(_apply_look.unbind(1))
 	UTFKctInputManager.hand_dwell_completed.connect(_on_game_dwell_completed)
 	UTFKctInputManager.hand_state_changed.connect(_on_hand_state_changed)
 
@@ -124,13 +135,9 @@ func _build_hud_items(row: HBoxContainer) -> void:
 	_time_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_time_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_time_panel.add_child(_time_label)
-	_cards_row = HBoxContainer.new()
-	_cards_row.name = "Districts"
-	_cards_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(_cards_row)
+	row.add_child(_build_happiness_meter())
 	_undo_button = _action_button("UndoButton", "gi_return.png", _undo)
 	_finish_button = _action_button("FinishButton", "gi_checkmark.png", _finish_early)
-	_sync_cards()
 
 
 ## One stock count: an icon and a big number over its word. Returns [number label, word label].
@@ -165,6 +172,7 @@ func _small_icon(texture: Texture2D, side: float) -> TextureRect:
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	icon.modulate = get_theme_color(&"text_dark", &"GameColors")
 	return icon
 
 
@@ -172,7 +180,7 @@ func _action_button(button_name: String, icon_file: String, action: Callable) ->
 	var button := Button.new()
 	button.name = button_name
 	button.theme_type_variation = &"NavButton"
-	button.icon = load(ICONS + icon_file)
+	button.icon = load(UiIcons.path(icon_file))
 	button.expand_icon = true
 	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
@@ -186,51 +194,76 @@ func _action_button(button_name: String, icon_file: String, action: Callable) ->
 	return button
 
 
-## One card per district, rebuilt when a new city has a different number of them.
-func _sync_cards() -> void:
-	if _cards_row == null or rules == null or _cards.size() == rules.district_count():
+## The whole city's mood: a face, a bar and the percentage.
+func _build_happiness_meter() -> PanelContainer:
+	var panel := _hud_panel("HappinessPanel")
+	var box := HBoxContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override("separation", 12)
+	panel.add_child(box)
+	_happiness_face = TextureRect.new()
+	_happiness_face.name = "Face"
+	_happiness_face.custom_minimum_size = Vector2(56.0, 60.0)
+	_happiness_face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_happiness_face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_happiness_face.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_happiness_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(_happiness_face)
+	var column := VBoxContainer.new()
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_theme_constant_override("separation", 2)
+	box.add_child(column)
+	_happiness_caption = Label.new()
+	_happiness_caption.name = "Caption"
+	_happiness_caption.theme_type_variation = &"CaptionLabel"
+	_happiness_caption.add_theme_font_size_override("font_size", 24)
+	_happiness_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(_happiness_caption)
+	_happiness_bar = ProgressBar.new()
+	_happiness_bar.name = "Happiness"
+	_happiness_bar.show_percentage = false
+	_happiness_bar.max_value = 1.0
+	_happiness_bar.step = 0.0
+	_happiness_bar.custom_minimum_size = Vector2(METER_WIDTH, 28.0)
+	_happiness_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color("f1dfba")
+	track.border_color = get_theme_color(&"text_dark", &"GameColors")
+	track.set_border_width_all(3)
+	track.set_corner_radius_all(14)
+	_happiness_fill = StyleBoxFlat.new()
+	_happiness_fill.bg_color = METER_LOW
+	_happiness_fill.border_color = get_theme_color(&"text_dark", &"GameColors")
+	_happiness_fill.set_border_width_all(3)
+	_happiness_fill.set_corner_radius_all(14)
+	_happiness_bar.add_theme_stylebox_override("background", track)
+	_happiness_bar.add_theme_stylebox_override("fill", _happiness_fill)
+	column.add_child(_happiness_bar)
+	_happiness_number = Label.new()
+	_happiness_number.name = "Percent"
+	_happiness_number.theme_type_variation = &"ScoreLabel"
+	_happiness_number.add_theme_font_size_override("font_size", 40)
+	_happiness_number.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_happiness_number.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(_happiness_number)
+	return panel
+
+
+func _show_happiness() -> void:
+	if _happiness_bar == null:
 		return
-	for card: Dictionary in _cards:
-		(card.panel as Control).free()
-	_cards.clear()
-	for d in rules.district_count():
-		var panel := _hud_panel("District%d" % d)
-		_cards_row.add_child(panel)
-		var column := VBoxContainer.new()
-		column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		column.add_theme_constant_override("separation", 2)
-		panel.add_child(column)
-		var head := HBoxContainer.new()
-		head.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		column.add_child(head)
-		var word := Label.new()
-		word.theme_type_variation = &"CaptionLabel"
-		word.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		word.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		head.add_child(word)
-		var check := _small_icon(ICON_SEEN, 26.0)
-		check.modulate = TEAL
-		head.add_child(check)
-		var counts := HBoxContainer.new()
-		counts.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		counts.add_theme_constant_override("separation", 6)
-		column.add_child(counts)
-		var leaf := _small_icon(LEAF_ICON, 28.0)
-		counts.add_child(leaf)
-		var cool := Label.new()
-		cool.theme_type_variation = &"BodyLabel"
-		cool.add_theme_font_size_override("font_size", 28)
-		cool.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		counts.add_child(cool)
-		var bolt := _small_icon(BOLT_ICON, 28.0)
-		counts.add_child(bolt)
-		var power := Label.new()
-		power.theme_type_variation = &"BodyLabel"
-		power.add_theme_font_size_override("font_size", 28)
-		power.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		counts.add_child(power)
-		_cards.append({"panel": panel, "name": word, "cool": cool, "power": power, "check": check, "icons": [leaf, bolt]})
-	_fit_hud(true)
+	var real := rules.happiness() if rules != null else 0.0
+	_happiness_bar.value = _happiness_shown
+	_happiness_number.text = "%d%%" % roundi(real * 100.0)
+	_happiness_caption.text = _t("happiness")
+	var low := _happiness_shown < 0.5
+	_happiness_fill.bg_color = METER_LOW.lerp(METER_MID, _happiness_shown * 2.0) if low \
+		else METER_MID.lerp(METER_HIGH, (_happiness_shown - 0.5) * 2.0)
+	for face: Array in METER_FACES:
+		if real < float(face[0]):
+			_happiness_face.texture = Stickers.emote_picture(String(face[1]))
+			break
 
 
 func _on_layout_changed() -> void:
@@ -240,8 +273,8 @@ func _on_layout_changed() -> void:
 		_place_action_buttons()
 
 
-## Picks the fullest HUD that fits beside the pause corner. Measured, because the width depends on
-## the window, the language and how many districts this city has.
+## Picks how tight the HUD row sets, for the window and the language. Measured, because the width
+## depends on the language.
 func _fit_hud(from_full: bool) -> void:
 	if from_full:
 		_hud_density = 0
@@ -255,33 +288,19 @@ func _fit_hud(from_full: bool) -> void:
 	_hud_row.reset_size()
 
 
-## 0 has every word. 1 drops the words that the icons and map letters already say. 2 also shrinks
-## the numbers and takes the icons out of the district cards.
+## 0 has every word. 1 drops the captions. 2 also shrinks the numbers and the meter.
 func _apply_hud_density() -> void:
 	var tight := _hud_density == 2
 	_hud_row.add_theme_constant_override("separation", 16 - _hud_density * 5)
-	_cards_row.add_theme_constant_override("separation", 12 - _hud_density * 3)
 	for label: Label in [_trees_label, _panels_label]:
 		label.add_theme_font_size_override("font_size", 26 if tight else 40)
 	_trees_caption.visible = _hud_density == 0
 	_panels_caption.visible = _hud_density == 0
 	_time_label.add_theme_font_size_override("font_size", 20 if tight else 32)
-	for card: Dictionary in _cards:
-		var font := 18 if tight else (24 if _hud_density == 1 else 28)
-		(card.cool as Label).add_theme_font_size_override("font_size", font)
-		(card.power as Label).add_theme_font_size_override("font_size", font)
-		(card.name as Label).add_theme_font_size_override("font_size", 16 if tight else 22)
-		for icon: Control in card.icons:
-			icon.visible = not tight
-		var panel := card.panel as PanelContainer
-		panel.remove_theme_stylebox_override("panel")
-		if tight:
-			var box := panel.get_theme_stylebox(&"panel").duplicate() as StyleBox
-			box.content_margin_left = 8.0
-			box.content_margin_right = 8.0
-			box.content_margin_top = 4.0
-			box.content_margin_bottom = 8.0
-			panel.add_theme_stylebox_override("panel", box)
+	_happiness_caption.visible = _hud_density == 0
+	_happiness_number.add_theme_font_size_override("font_size", 26 if tight else 40)
+	_happiness_bar.custom_minimum_size.x = METER_WIDTH_TIGHT if tight else METER_WIDTH
+	_happiness_face.custom_minimum_size = Vector2(36.0, 40.0) if tight else Vector2(56.0, 60.0)
 
 
 ## The HUD words that change with the density.
@@ -290,10 +309,6 @@ func _write_density_text() -> void:
 		var seconds := ceili(rules.time_left())
 		var clock := "%d:%02d" % [seconds / 60, seconds % 60]
 		_time_label.text = _t("time") % clock if _hud_density == 0 else clock
-	for d in _cards.size():
-		var letter := DISTRICT_LETTERS[d]
-		var word := _t(ZONE_WORDS[rules.zones[d]])
-		(_cards[d].name as Label).text = "%s  %s" % [letter, word] if _hud_density == 0 else letter
 
 
 ## Stacked under the shell's pause corner, at its width.
@@ -320,13 +335,11 @@ func _on_hud_refresh() -> void:
 	for label: Label in [_trees_label, _panels_label]:
 		var empty := label.text == "0"
 		if empty:
-			label.add_theme_color_override("font_color", AMBER)
+			label.add_theme_color_override("font_color", HUD_WARNING)
 		else:
 			label.remove_theme_color_override("font_color")
 	_time_panel.visible = rules.has_timer()
-	_sync_cards()
-	for d in _cards.size():
-		_refresh_card(d)
+	_show_happiness()
 	_fit_hud(false)
 	var small := _is_small()
 	_undo_button.text = str(rules.undos_left) if small else _t("undo") % rules.undos_left
@@ -338,23 +351,6 @@ func _on_hud_refresh() -> void:
 	_balance_shown = rules.balance()
 
 
-func _refresh_card(district: int) -> void:
-	var card: Dictionary = _cards[district]
-	var cool := rules.district_cool(district)
-	var power := rules.district_power(district)
-	_show_count(card.cool, cool, rules.cool_goals[district])
-	_show_count(card.power, power, rules.power_goals[district])
-	(card.check as Control).visible = rules.district_done(district)
-
-
-func _show_count(label: Label, value: int, goal: int) -> void:
-	label.text = "%d/%d" % [value, goal]
-	if value >= goal:
-		label.add_theme_color_override("font_color", TEAL)
-	else:
-		label.remove_theme_color_override("font_color")
-
-
 func _on_frame(delta: float) -> void:
 	_clock += delta
 	if _is_round_live() and _overlay == null:
@@ -363,9 +359,10 @@ func _on_frame(delta: float) -> void:
 		_release_tile_holds()
 	_stage.update_heat(delta)
 	_stage.life.advance(delta, _reduced_motion() or _paused)
-	for pop in _pops:
-		pop.age = float(pop.age) + delta
-	_pops = _pops.filter(func(pop: Dictionary) -> bool: return float(pop.age) < POP_SECONDS)
+	if not is_equal_approx(_happiness_shown, rules.happiness() if rules != null else 0.0):
+		var real := rules.happiness()
+		_happiness_shown = real if _reduced_motion() else lerpf(_happiness_shown, real, 1.0 - exp(-METER_EASE * delta))
+		_show_happiness()
 	_show_action_holds()
 	_fx.queue_redraw()
 
@@ -379,7 +376,7 @@ func _on_round_process(delta: float) -> void:
 	var last_second := ceili(rules.time_left()) if rules.has_timer() else 0
 	for event: Dictionary in rules.advance(delta):
 		if event.type == &"wave_warning":
-			AudioManager.play_sfx(&"lights_off")
+			AudioManager.play_sfx(&"warning")
 	if rules.finished:
 		_end_round()
 		return
@@ -412,26 +409,30 @@ func _show_game_over() -> void:
 	var title := _t("done")
 	if not rules.reached:
 		title = _t("time_up") if rules.has_timer() and rules.time_left() <= 0.0 else _t("unbalanced")
-	var body := (_t("result") % _last_score) + "\n" + (_t("stars") % rules.stars())
-	_show_overlay(title, body, _t("retry"), _start_game)
+	_show_result(title, "", rules.stars())
 
 
 #region Placing
 
 ## Places the item a tile takes, for the whole group. Returns false when the tile can't take it.
 func _place(index: int) -> bool:
+	var before := rules.happiness()
 	var outcome := rules.place(index)
 	if not outcome.placed:
 		return false
 	_stage.place(index, _reduced_motion())
-	AudioManager.play_sfx(&"confirm")
-	if not _reduced_motion():
-		var order := 0
-		for cooled: int in outcome.cooled:
-			_pops.append({"at": _stage.tile_screen_point(cooled), "age": -POP_STAGGER * order})
-			order += 1
+	if rules.placed[index] == Rules.Item.TREE:
+		AudioManager.play_sfx(&"plant_tree")
+	else:
+		AudioManager.play_sfx(&"plant_panel")
+	for cooled: int in outcome.cooled:
+		_cheer("", _stage.tile_screen_point(cooled), Stickers.Kind.GOOD, 0.8, -1.0, "heart")
+	var gained := roundi((rules.happiness() - before) * 100.0)
+	if gained > 0:
+		_cheer("+%d%%" % gained, _stage.tile_screen_point(index), Stickers.Kind.GOOD)
 	for district: int in outcome.done:
 		_stage.life.celebrate(district)
+		_banner(_t("district_happy"), Stickers.Kind.BONUS, "hearts")
 	_update_hud()
 	if rules.finished:
 		_end_round()
@@ -439,20 +440,31 @@ func _place(index: int) -> bool:
 
 
 ## Takes the last placement back, for one undo.
+## A click reaches the action without a hold, so the action is marked spent here for both paths.
+func _spend_action(action: StringName) -> void:
+	if not action in _spent_actions:
+		_spent_actions.append(action)
+	var holder := UTFKctInputManager.get_target_hand(action)
+	if not String(holder).is_empty():
+		UTFKctInputManager.set_hand_owner(holder, &"")
+
+
 func _undo() -> void:
 	if not _is_round_live() or _overlay != null:
 		return
+	_spend_action(UNDO_TARGET)
 	var outcome := rules.undo()
 	if not outcome.undone:
 		return
 	_stage.remove(outcome.index, _reduced_motion())
-	AudioManager.play_sfx(&"lights_off")
+	AudioManager.play_sfx(&"undo")
 	_update_hud()
 
 
 func _finish_early() -> void:
 	if not _is_round_live() or _overlay != null:
 		return
+	_spend_action(FINISH_TARGET)
 	rules.finish()
 	_end_round()
 
@@ -460,8 +472,10 @@ func _finish_early() -> void:
 func _end_round() -> void:
 	_release_tile_holds()
 	if rules.reached:
-		AudioManager.play_sfx(&"minigame_success")
-	_finish_round(roundi(rules.balance() * 100.0))
+		AudioManager.play_sfx(&"round_win")
+	else:
+		AudioManager.play_sfx(&"round_over")
+	_finish_round(roundi(rules.happiness() * 100.0))
 
 
 ## Points each playing hand's hold at the button or tile under it. Only a
@@ -522,10 +536,8 @@ func _on_game_dwell_completed(hand: StringName, target_id: StringName) -> void:
 		return
 	match target_id:
 		UNDO_TARGET:
-			_spent_actions.append(UNDO_TARGET)
 			_undo()
 		FINISH_TARGET:
-			_spent_actions.append(FINISH_TARGET)
 			_finish_early()
 		_:
 			_place(int(String(target_id).trim_prefix(TILE_TARGET)))
@@ -583,16 +595,11 @@ func _new_city() -> void:
 	var level := clampi(SaveManager.get_settings().difficulty, Rules.EASY, Rules.HARD)
 	rules = Rules.new(level, round_seed if round_seed >= 0 else randi())
 	_stage.load_city(rules)
-	_pops.clear()
 	_hover.clear()
 	_hover_empty.clear()
 	_spent_actions.clear()
-	_sync_cards()
-
-
-func _apply_look() -> void:
-	if _reduced_motion():
-		_pops.clear()
+	_happiness_shown = rules.happiness()
+	_show_happiness()
 
 
 ## Pixels at the top the city keeps clear for the HUD.
@@ -613,7 +620,7 @@ func _draw_fx() -> void:
 	var line := clampf(size.y / 360.0, 2.0, 5.0)
 	for i in rules.tile_count():
 		if rules.districts[i] >= 0 and not rules.is_cool(i):
-			_draw_heat_lines(_stage.tile_screen_point(i), line)
+			_draw_tile_emote(i)
 	if rules.wave_state != Rules.Wave.IDLE:
 		var alpha := 0.85
 		if rules.wave_state == Rules.Wave.WARNING and not _reduced_motion():
@@ -622,33 +629,21 @@ func _draw_fx() -> void:
 			if rules.is_in_wave(i):
 				_outline(_stage.tile_outline(i, 0.02), Color(AMBER, alpha), line * 1.6)
 		if rules.wave_state == Rules.Wave.WARNING:
-			_draw_centered(_t("heat_wave"), Vector2(size.x * 0.5, _top_band() + 30.0),
-				34 if not _is_small() else 24, AMBER, -1.0, _fx)
+			_draw_notice(_t("heat_wave"), Vector2(size.x * 0.5, _top_band() + 30.0), Stickers.Kind.BAD, _fx)
 	if not _reduced_motion() and _balance_shown >= 0.5:
 		_draw_birds(line)
 	_draw_district_marks()
 	if not _is_round_live() or _overlay != null:
 		return
 	if _finish_button.visible:
-		_draw_centered(_t("out_of_stock"), Vector2(size.x * 0.5, _top_band() + 30.0),
-			30 if not _is_small() else 22, ACCENT, -1.0, _fx)
+		var below_wave := _feedback.font_px() * 1.8 if rules.wave_state == Rules.Wave.WARNING else 0.0
+		_draw_notice(_t("out_of_stock"), Vector2(size.x * 0.5, _top_band() + 30.0 + below_wave), Stickers.Kind.INFO, _fx)
 	_draw_hover(line)
-	for pop in _pops:
-		var age := float(pop.age)
-		if age < 0.0:
-			continue
-		var t := age / POP_SECONDS
-		var at: Vector2 = pop.at
-		_fx.draw_circle(at + Vector2(0.0, -40.0 * t), lerpf(6.0, 14.0, t), Color(Stage.COOL, 1.0 - t))
 	var radius := clampf(size.y / 30.0, 16.0, 38.0)
 	for hand: StringName in _hover:
 		if not _pointers.has(hand) or not UTFKctInputManager.is_hand_present(hand):
 			continue
 		var at: Vector2 = _pointers[hand]
-		if not UTFKctInputManager.is_together_active():
-			# Together play draws the seated players' own cursors.
-			_fx.draw_circle(at, radius * 0.45, Color(TEAL, 0.9))
-			_fx.draw_arc(at, radius * 0.45, 0.0, TAU, 24, TEXT_OUTLINE, 3.0)
 		if _is_tile_target(UTFKctInputManager.get_hand_owner(hand)):
 			var progress := UTFKctInputManager.get_hand_dwell_progress(hand)
 			_fx.draw_arc(at, radius, 0.0, TAU, 40, Color(1, 1, 1, 0.35), line * 2.0)
@@ -656,20 +651,27 @@ func _draw_fx() -> void:
 				_fx.draw_arc(at, radius, -PI * 0.5, -PI * 0.5 + TAU * progress, 40, ACCENT, line * 2.0)
 
 
-## Each district's letter stands on the map, matching its card, with a check once it is done.
+func _shows_hand_cursors() -> bool:
+	return true
+
+
+## A bigger emote stands on each district: happy once it is done, a light bulb while it still needs power.
 func _draw_district_marks() -> void:
-	var radius := clampf(size.y / 46.0, 13.0, 24.0)
-	var font := get_theme_default_font()
+	var tall := clampf(size.y / 15.0, 36.0, 72.0)
 	for d in rules.district_count():
-		var at := _stage.district_screen_point(d)
-		var done := rules.district_done(d)
-		_fx.draw_circle(at, radius, TEAL if done else TEXT_OUTLINE)
-		_fx.draw_arc(at, radius, 0.0, TAU, 28, Color.WHITE, 2.0, true)
-		var letter := DISTRICT_LETTERS[d]
-		var font_size := roundi(radius * 1.3)
-		var width := font.get_string_size(letter, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-		_fx.draw_string(font, at + Vector2(-width * 0.5, radius * 0.45), letter, HORIZONTAL_ALIGNMENT_LEFT, -1,
-			font_size, TEXT_OUTLINE if done else Color.WHITE)
+		var picture: Texture2D = null
+		if rules.district_done(d):
+			picture = EMOTE_HAPPY
+		elif rules.district_power(d) < rules.power_goals[d]:
+			picture = EMOTE_IDEA
+		if picture != null:
+			_draw_emote(picture, _stage.district_screen_point(d), tall)
+
+
+## An emote standing on [param foot], the point of its balloon.
+func _draw_emote(picture: Texture2D, foot: Vector2, tall: float) -> void:
+	var wide := tall * float(picture.get_width()) / float(picture.get_height())
+	_fx.draw_texture_rect(picture, Rect2(foot - Vector2(wide * 0.5, tall), Vector2(wide, tall)), false)
 
 
 ## What a hand is about to do: the tile, the district it counts for, and what it would change.
@@ -692,7 +694,7 @@ func _draw_hover(line: float) -> void:
 		var tile: int = _hover_empty[hand]
 		_outline(_stage.tile_outline(tile, 0.02), Color(Stage.HOT, 0.95), line * 1.4)
 		var word := "no_trees" if rules.item_at(tile) == Rules.Item.TREE else "no_panels"
-		_draw_centered(_t(word), _stage.tile_screen_point(tile) + Vector2(0.0, -18.0), 26, AMBER, -1.0, _fx)
+		_draw_notice(_t(word), _stage.tile_screen_point(tile) + Vector2(0.0, -_feedback.font_px()), Stickers.Kind.BAD, _fx)
 
 
 ## Birds come back once the weakest district is half way to its goals. Reduced motion leaves them out.
@@ -707,16 +709,13 @@ func _draw_birds(width: float) -> void:
 			Color(TEXT_OUTLINE, 0.8), width)
 
 
-## Three short wavy lines over a hot tile, so heat reads without colour.
-func _draw_heat_lines(at: Vector2, width: float) -> void:
-	var span := clampf(size.y / 60.0, 8.0, 18.0)
-	for k in 3:
-		var x := at.x + (float(k) - 1.0) * span * 0.9
-		var points := PackedVector2Array()
-		for step in 5:
-			var y := at.y - span * 0.4 - float(step) * span * 0.3
-			points.append(Vector2(x + sin(float(step) * 1.6) * span * 0.18, y))
-		_fx.draw_polyline(points, Color(Stage.HOT, 0.9), width)
+## How a hot tile feels, so heat reads without colour: sweat, or anger when it is very hot.
+func _draw_tile_emote(tile: int) -> void:
+	var tall := clampf(size.y / 24.0, 22.0, 46.0)
+	var foot := _stage.tile_screen_point(tile)
+	if not _reduced_motion():
+		foot.y += sin(TAU * EMOTE_BOB_HZ * _clock + float(tile) * 1.7) * EMOTE_BOB * size.y / 1080.0
+	_draw_emote(EMOTE_ANGER if rules.heat[tile] >= ANGRY_AT else EMOTE_DROPS, foot, tall)
 
 
 func _outline(points: PackedVector2Array, ink: Color, width: float) -> void:

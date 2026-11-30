@@ -21,6 +21,16 @@ var width := Config.TRAIL_WIDTH:
 	set(value):
 		width = value
 		_apply_sizes()
+## Diameter of the bright sphere at the hand, in screen pixels. The host scales it.
+var sphere_diameter := float(Config.HAND_SIZE_MIN):
+	set(value):
+		sphere_diameter = value
+		_apply_sizes()
+## How much of the sphere the solid core takes, from 0 to 1.
+var sphere_fill := 0.0:
+	set(value):
+		sphere_fill = value
+		(_head.material as ShaderMaterial).set_shader_parameter(&"fill", value)
 
 var _style := 0
 var _reduced := false
@@ -155,8 +165,8 @@ func _apply_sizes() -> void:
 		return
 	_ribbon.width = width
 	_glow_line.width = width * Config.TRAIL_GLOW_SCALE
-	_head.size = Vector2.ONE * width * Config.HAND_SPHERE_SCALE
-	_bloom.size = Vector2.ONE * width * Config.HAND_GLOW_SCALE
+	_head.size = Vector2.ONE * sphere_diameter
+	_bloom.size = Vector2.ONE * sphere_diameter * Config.HAND_GLOW_SCALE
 	_sparkles.scale_amount_min = width * 0.012
 	_sparkles.scale_amount_max = width * 0.028
 	_rebuild()

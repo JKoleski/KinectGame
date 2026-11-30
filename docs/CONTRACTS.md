@@ -1,8 +1,7 @@
 # Code contracts
 
-Every signature here is binding. Agents working in parallel code against this
-file, not against each other's source. Change a signature only by changing this
-file first and saying so in your report.
+Every signature here is binding. Code against this file, not against another
+module's source. Change a signature only by changing this file first.
 
 Engine: Godot 4.7, GDScript. Typed signals and `class_name` throughout.
 
@@ -14,8 +13,8 @@ bridge process -> addons/utfpr_kinect/core/adapters -> UTFKctInputManager -> UTF
     -> ui + AudioManager
 ```
 
-`<id>` is any registered minigame: `energy_slice`, `sort_it`, `plant_city` or
-`traffic`. A minigame never names another minigame.
+`<id>` is any registered minigame: `energy_slice`, `sort_it`, `plant_city`,
+`traffic`, `ecobot` or `salvar_e_descartar`. A minigame never names another minigame.
 
 An arrow is the only permitted direction of dependency. Concretely:
 
@@ -209,7 +208,9 @@ func get_pointer_ids() -> Array[StringName]       # [left, right], or seated poi
 func get_cursor_mode() -> StringName
 func set_cursor_mode(mode: StringName, persist := false) -> bool
 func is_together_active() -> bool                 # multiplayer on, a seat taken, no mouse override
-func get_lead_slot() -> int                       # lowest occupied seat, -1 when none
+func get_lead_slot() -> int                       # seat a head touch chose, else lowest occupied, -1 when none
+func set_game_in_progress(in_progress: bool) -> void   # true for a round: head touches leave the seats alone
+func is_game_in_progress() -> bool
 func get_pointer_slot(pointer) -> int             # -1 for left/right
 func get_pointer_hand(pointer) -> StringName      # the hand a pointer reads now
 func get_pointer_color(pointer) -> Color          # slot colour, white for left/right
@@ -509,7 +510,7 @@ The registry. Preload it by path; it has no `class_name`.
 
 ```gdscript
 extends RefCounted
-const ALL: Array[Dictionary]                       # {"id", "scene", "icon", "accent"} in hub order
+const ALL: Array[Dictionary]                       # {"id", "scene", "icon", "accent"} and optional "music", in hub order
 static func available() -> Array[Dictionary]       # entries whose scene exists, plus title_key and tagline_key
 static func filter_available(entries: Array[Dictionary]) -> Array[Dictionary]
 static func find(id: StringName) -> Dictionary     # whether or not the scene exists; {} when unknown
@@ -519,12 +520,29 @@ static func scene_path(id: StringName) -> String   # "" when unknown
 
 `title_key` is `ui.<id>.title` and `tagline_key` is `ui.<id>.tagline`. The
 registry holds no words, so a game that has not landed leaves no dangling key.
+`music` names the track when it differs from the id. EcoBot uses `plant_city`
+and Salvar e Descartar uses `sort_it`.
+
+## data/ui_icons.gd
+
+Finds an icon by file name. Preload it by path; it has no `class_name`.
+
+```gdscript
+extends RefCounted
+const MODULE := "res://addons/utfpr_kinect/ui/theme/icons/"
+const GAME := "res://assets/ui/theme/icons/"
+static func path(file: String) -> String           # MODULE + file when the module ships it, GAME + file otherwise
+```
+
+An icon the module ships lives only in the module. The rest stay in
+`assets/ui/theme/icons/`.
 
 ## minigames/common/minigame_base.gd
 
-The minigame shell. A minigame's root script extends it by path with
+The minigame shell. A new minigame's root script extends it by path with
 `extends "res://minigames/common/minigame_base.gd"` and is the root of
-`scenes/minigames/<id>.tscn`, a full-rect `Control`.
+`scenes/minigames/<id>.tscn`, a full-rect `Control`. Energy Slice, Sort it, Plant
+the city and Traffic conductor do. EcoBot and Salvar e Descartar do not.
 
 ```gdscript
 extends Control
@@ -652,6 +670,23 @@ script only for its `HAND_STATE_*` constants. The scene scripts read
 loads the Kenney kit folders its stage names, keeps its tuning in
 `traffic_config.gd`, and reads Left, Right, Up, Down and Space.
 
+## minigames/ecobot, minigames/salvar_e_descartar
+
+Neither root script extends the shell. Each keeps its own start, pause and result
+screens on purpose. They integrate through `SceneManager.open_settings()`,
+`SceneManager.open_hub()` and `GameManager.finish_round(score, id)`, and the hub
+opens them with `SceneManager.open_minigame(id)` like any other game. Neither reads
+`GameSettings.difficulty`.
+
+| Game | Scene script | Rules | Score sent to `finish_round` | Suite |
+| --- | --- | --- | --- | --- |
+| EcoBot | `ecobot.gd`, with `ecobot_assets.gd`, `ecobot_scanner.gd` and `smart_bin_tile.gd` | `EcoTrashCatalog` in `ecobot_catalog.gd`, `EcoSessionState` in `ecobot_session.gd` | items sorted in the last phase, 12 | `tests/test_ecobot.gd` |
+| Salvar e Descartar | `salvar_e_descartar.gd` | in the scene script | right placements across the 3 phases, at most 18 | `tests/test_salvar_e_descartar.gd` |
+
+Their spoken lines are `ecobot_*` and `salvar_descartar_*` in
+`data/narration_texts.gd`. Salvar e Descartar reads `GameSettings.background_style`
+for its start screen only, because each phase has its own background.
+
 ## minigames/energy_slice
 
 The scene script owns spawning, hand sampling, drawing and the overlay. The
@@ -756,9 +791,8 @@ static func advance(target: Dictionary, delta: float, g: float, calm: bool) -> v
 ```
 
 `advance` moves a target dictionary's `position` and `velocity` by `delta`.
-Normal and Hard apply `g` every step. Easy stops at the peak, hovers for
-`EASY_HOVER_SECONDS` with a bob that `calm` stills, then falls under
-`g * fall_gravity_scale(fall_time)`. The scene merges `new_state()` into each
+Normal and Hard apply `g` every step. Easy scales `g` by `easy_gravity_share(vy, g)`, kept in
+`time_scale`, which eases to `EASY_SLOW_MIN_GRAVITY` at speed 0 and back. The scene merges `new_state()` into each
 target and chooses the throw type, start x and velocity.
 
 ```gdscript
@@ -803,7 +837,7 @@ calls out to:
   background, difficulty, model style and extra graphics.
   `difficulty` is read when a round starts, `model_style` applies to the next
   throw, and `extra_graphics` switches every prop on screen at once.
-- `AudioManager.play_sfx` with `confirm`, `lights_off` and `minigame_success`.
+- `AudioManager.play_sfx` with the ids listed in `docs/ASSETS.md`.
 - `LocalizationManager.text`, through `_t()`, with keys under
   `ui.energy_slice.*` and the shared `ui.minigame.*`.
 
@@ -837,8 +871,13 @@ GameManager holds no Kinect code, no tween, no UI node, and no game mechanic.
 
 ```gdscript
 func play_instruction(id: StringName) -> void    # queues, never overlaps narration
-func play_sfx(id: StringName) -> void
+func play_sfx(id: StringName, vary: bool = false) -> void
 func stop_instruction() -> void
+func set_volume(percent: int) -> void
+func play_music(id: StringName) -> void
+func music_id() -> StringName
+func set_music_volume(percent: int) -> void
+func use_tts_process(path: String, arguments: PackedStringArray) -> void
 func set_narration_enabled(v: bool) -> void
 func is_narration_enabled() -> bool
 func is_speaking() -> bool
@@ -846,20 +885,28 @@ func queued_narration_count() -> int
 static func select_voice(voices: Array, language: String) -> String
 ```
 
+`SceneManager` calls `stop_instruction` on every scene change and picks the music:
+`menu` for the hub and credits, for a minigame the registry entry's `music` or else a
+track named after the id, and no change for settings, the lobby and calibration.
+
+On Windows, speech runs in a separate PowerShell process (`autoload/tts_process.gd`),
+because the engine synthesizes speech inside `DisplayServer.process_events`, which
+only runs on the main thread, and that stalls the game. If the process fails,
+`AudioManager` falls back to the engine's TTS.
+
 Callers pass semantic ids only. A missing id logs once and is otherwise silent,
-so absent audio never blocks play. The shipped sound effect ids are `confirm`,
-`lights_off` and `minigame_success`.
+so absent audio never blocks play. `docs/ASSETS.md` lists the shipped sound effect ids.
 
 ## data/narration_texts.gd  (`NarrationTexts`)
 
-The map from narration id to localization key. Every narrated line today comes
-from a module screen: the four calibration prompts (`calibrate_*`) and the
-lobby (`lobby_*`). Those ids and keys live in `UTFKctHost.NARRATION_KEYS`;
-`KEYS` here is empty and holds only ids the game adds or overrides.
+The map from narration id to localization key. The module screens narrate the
+four calibration prompts (`calibrate_*`) and the lobby (`lobby_*`). Those ids and
+keys live in `UTFKctHost.NARRATION_KEYS`. `KEYS` here holds only ids the game adds
+or overrides: EcoBot's `ecobot_*` and Salvar e Descartar's `salvar_descartar_*`.
 
 ```gdscript
 class_name NarrationTexts extends RefCounted
-const KEYS: Dictionary                              # game ids and overrides; empty today
+const KEYS: Dictionary                              # game ids and overrides
 static func key_for(id: StringName) -> String       # KEYS, then UTFKctHost.narration_key; "" when unknown
 static func all_keys() -> Dictionary                # the module's ids with KEYS on top
 static func line_for(id: StringName) -> Dictionary  # {"text", "locale"}, {} when unwritten
@@ -968,6 +1015,7 @@ const HUB_ID := &"hub"
 func register_scene(id: StringName, path: String) -> void
 func open_calibration() -> void
 func open_settings() -> void
+func open_credits() -> void
 func open_hub() -> void
 func open_minigame(id: StringName) -> void       # a data/minigames.gd id; an unknown id reports like a missing scene
 func open_lobby() -> void                         # id &"lobby"
@@ -985,6 +1033,9 @@ sets the return target.
 
 A missing scene file shows a developer notice with the path and emits
 `scene_unavailable`, never a crash.
+
+A scene change to a minigame plays the track its registry entry names in `music`,
+or the track named after its id when the entry has no `music` key.
 
 Module screens never change scenes. After each scene change SceneManager calls
 `connect_screen` on the new scene. It connects `UTFKctCalibrationUI.finished`
@@ -1070,6 +1121,7 @@ const TOGETHER_ID := &"hub_together"
 const SETTINGS_ID := &"hub_settings"
 const REFERENCE := Vector2(1920.0, 1080.0)       # layout size before scaling down
 const TOP_KEEP_OUT := 0.15                       # no tile in the top 15 percent
+const MAX_COLUMNS := 4                           # past this many games, two even rows
 func get_tiles() -> Dictionary                   # target id -> UTFKctDwellTile, games first in hub order
 # One UTFKctDwellTile per entry in Minigames.available(), showing its icon,
 # title and tagline, then Play together
@@ -1123,10 +1175,12 @@ class_name SettingsHost extends Control   # root of scenes/settings.tscn
 class_name GameSettingsPages extends RefCounted   # ui/game_settings_pages.gd
 static func install(panel: UTFKctAccessibilityUI) -> void
 static func short_code(code: String) -> String     # "pt-br" -> "PT"
-# Adds acc_lang, acc_difficulty and acc_narration to the front of PAGE_ACTIONS,
-# an acc_look tile that opens a look page with acc_trail, acc_background,
-# acc_models, acc_extra_graphics and acc_dyslexic_font, and resets those
-# settings, but not the language or the font, on defaults_restored. The acc_models picker shows oil, wind and
+# Adds acc_lang, acc_difficulty, acc_sound and acc_dyslexic_font, the settings
+# for the whole game, to the front of PAGE_ACTIONS. Adds an acc_look tile that
+# opens the "Options by game" page with acc_trail, acc_models, acc_extra_graphics,
+# acc_background, acc_sort_hard_items, acc_traffic_one_signal and acc_slice_hand.
+# Resets those settings, but not the language or the font, on defaults_restored.
+# The acc_models picker shows oil, wind and
 # solar from each set in a SubViewport. Reads and writes GameSettings through
 # SaveManager.
 ```
@@ -1214,7 +1268,7 @@ action lookup, so a missing action costs that shortcut and nothing else.
 Kenney GLBs live under `assets/models/<pack>/` with the pack's
 `Textures/colormap.png` kept at that relative path, because the GLBs reference
 the atlas externally and import untextured without it. `assets/kenney/` holds
-the pack licences and the source UI sounds, and carries a `.gdignore` so Godot
+the pack licences and carries a `.gdignore` so Godot
 never walks it. Kenney
 models in one pack share a single colormap material, so tint a duplicate or a
 `material_override`, never the shared material.
@@ -1257,4 +1311,6 @@ else.
 - Play again is always one button away. The end panel shows the score, never
   a failure message. Energy Slice says "Run over", Sort it "Well done!" or the plain reason the round ended,
   Plant the city "The whole city is balanced!", "Some districts still need help" or "Time is up", and Traffic conductor
-  "Shift over" with the plain reason the shift ended.
+  "Shift over" with the plain reason the shift ended. EcoBot ends on
+  "Congratulations! You beat all phases!" with Play Again, and Salvar e Descartar
+  on its correct and error counts with Restart.

@@ -49,14 +49,17 @@ godot --headless --path . --script res://addons/utfpr_kinect/tests/test_four_cor
 
 ## The suites
 
-The game has 14 suites in `tests/`:
+The game has 17 suites in `tests/`:
 
 - `test_energy_slice.gd`
 - `test_energy_slice_multiplayer.gd`
 - `test_sort_it.gd`
 - `test_plant_city.gd`
 - `test_traffic.gd`
+- `test_ecobot.gd`
+- `test_salvar_e_descartar.gd`
 - `test_hub.gd`
+- `test_navigation.gd`
 - `test_calibration_flow.gd`
 - `test_ui.gd`
 - `test_audio.gd`
@@ -66,7 +69,7 @@ The game has 14 suites in `tests/`:
 - `test_shadow_gameplay.gd`
 - `test_module_boundary.gd`
 
-The module has 10 more in `addons/utfpr_kinect/tests/`, and they run from this
+The module has 12 more in `addons/utfpr_kinect/tests/`, and they run from this
 project too:
 
 - `test_module_screens.gd`
@@ -79,6 +82,11 @@ project too:
 - `test_shadow_receiver.gd`
 - `test_player_cursors.gd`
 - `test_hand_states.gd`
+- `test_bridge_unpacker.gd`
+- `test_input_regressions.gd`
+
+`test_navigation.gd` walks every registered game through its hub tile, its
+Settings button and back, and its Games button to the hub.
 
 `test_module_boundary.gd` is worth knowing about. It fails when a module
 source names a game autoload or a path outside the addon, which keeps the

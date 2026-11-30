@@ -1,6 +1,6 @@
 [English](Home)
 
-Energy Slice é um conjunto de quatro minijogos para Kinect sobre uma cidade
+Energy Slice é um conjunto de seis minijogos para Kinect sobre uma cidade
 mais limpa. Você escolhe um na tela de jogos:
 
 - [Corte a energia suja](Como-Jogar#energy-slice), o Energy Slice: passe as
@@ -11,6 +11,10 @@ mais limpa. Você escolhe um na tela de jogos:
   cidade gerada.
 - [Guarda de Trânsito](Guarda-de-Transito): troque os semáforos de um
   cruzamento para levar as pessoas e deixar o ar limpo.
+- [EcoBot](Como-Jogar#ecobot): leve itens recicláveis para a lixeira certa em
+  três setores da cidade.
+- [Salvar e Descartar](Como-Jogar#salvar-e-descartar): leve a energia limpa até a
+  estrutura dela e descarte a energia ruim.
 
 Todos os minijogos funcionam com o Kinect v1, o Kinect v2 e o mouse. A mão
 fechada, que o Kinect v2 e o mouse conseguem informar, é um atalho e nunca uma
@@ -29,8 +33,8 @@ repositório.
 
 - [Primeiros Passos](Primeiros-Passos): clonar com o submódulo, abrir o
   projeto e jogar com Kinect, mouse ou SimBridge.
-- [Como Jogar](Como-Jogar): a tela de jogos, os painéis que todo minijogo
-  tem e as regras do Energy Slice.
+- [Como Jogar](Como-Jogar): a tela de jogos, os painéis comuns e as regras do
+  Energy Slice, do EcoBot e do Salvar e Descartar.
 - [Separe o lixo](Separe-o-Lixo), [Cidade Verde](Cidade-Verde) e
   [Guarda de Trânsito](Guarda-de-Transito): as regras e os níveis de
   dificuldade de cada jogo.

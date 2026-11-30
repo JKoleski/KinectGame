@@ -43,9 +43,9 @@ A setting with more than two values opens a picker with every choice on
 screen. A two-value setting flips with one hold.
 
 Open settings from the Settings tile in the hub, or from the Settings button
-on any minigame's start, pause or end panel. Difficulty applies to every
-minigame. Hand trail color, Background, Item style and Extra graphics change
-Energy Slice only. One big signal changes Traffic conductor only.
+on any minigame's start or pause panel. Energy Slice, Sort it, Plant the city
+and Traffic conductor also have it on the end panel. Difficulty applies to every
+minigame except EcoBot and Salvar e Descartar.
 
 ## Movement and selection
 
@@ -63,22 +63,24 @@ Energy Slice only. One big signal changes Traffic conductor only.
 | Tile | What it changes |
 | --- | --- |
 | Language | The language of the text and the spoken instructions. The picker names each language in its own words. |
-| Difficulty | How the targets fly: Easy, Normal or Hard. [How to Play](How-to-Play) has the details. |
-| Voice instructions | Reads the setup steps aloud |
-| Calmer screen | No slash trails or sparks. Easy targets hover without bobbing, the turbine rotor turns slower, and combo fire is a still glow. |
+| Difficulty | Easy, Normal or Hard. Not in EcoBot or Salvar e Descartar. [How to Play](How-to-Play) has Energy Slice's details, and each game page has its own. |
+| Sound | Volume and music from 0 to 100%, each with a slider and -10% and +10% buttons. Music starts at 40%. Voice instructions read the setup steps aloud |
+| Dyslexia font | Off or On. Details are under [Options by game](#options-by-game). |
+| Calmer screen | No slash trails or sparks. The turbine rotor turns slower, and combo fire is a still glow. |
 | Restore defaults | Puts the settings back to their defaults, including Difficulty, Item style and Extra graphics. Language, Dyslexia font and Pointers in a group keep their values. |
-| Game look | Opens the page below |
+| Options by game | Opens the page below |
 
-## Game look
+## Options by game
 
-| Tile | Choices |
-| --- | --- |
-| Hand trail | Blue, Orange, Green, Purple |
-| Background | Dark green, Green, Light green |
-| Item style | Classic (A), Stylized (B) |
-| Extra graphics | Off, On |
-| One big signal | Off, On |
-| Dyslexia font | Off, On |
+| Tile | Choices | Games |
+| --- | --- | --- |
+| Hand trail | Blue, Orange, Green, Purple | Energy Slice |
+| Item style | Classic (A), Stylized (B) | Energy Slice |
+| Extra graphics | Off, On | Energy Slice |
+| Hand size | -20, -5, +5, +20 | Energy Slice |
+| Background | Dark green, Green, Light green | Energy Slice, Sort it, the start screen of Salvar e Descartar |
+| Remove hard items | Off, On | Sort it |
+| One big signal | Off, On | Traffic conductor |
 
 Classic (A) is the Kenney model set. Stylized (B) is a set made for this game,
 and its wind turbine has a spinning rotor. The picker shows oil, wind and
