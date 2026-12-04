@@ -18,7 +18,7 @@ const ALL: Array[Dictionary] = [
 	{"id": &"traffic", "scene": "res://scenes/minigames/traffic.tscn", "icon": ICONS + "traffic_light.svg",
 		"accent": Color("ff8f6b")},
 	{"id": &"ecobot", "scene": "res://scenes/minigames/ecobot.tscn", "icon": ICONS + "robot.svg",
-		"accent": Color("7fc8f8"), "music": &"plant_city"},
+		"accent": Color("7fc8f8"), "music": &""},
 	{"id": &"salvar_e_descartar", "scene": "res://scenes/minigames/salvar_e_descartar.tscn",
 		"icon": ICONS + "wind_turbine.svg", "accent": Color("c9a7ff"), "music": &"sort_it"},
 ]

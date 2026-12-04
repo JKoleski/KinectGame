@@ -14,6 +14,7 @@ const KEYS: Dictionary = {
 	&"salvar_descartar_phase_3_hint": "ui.salvar_e_descartar.phase_3_hint",
 	&"ecobot_phase_complete": "ui.ecobot.phase_complete_speech",
 	&"ecobot_game_victory": "ui.ecobot.victory_title",
+	&"ecobot_feedback_mistake_1": "ui.ecobot.feedback_mistake_1",
 	&"ecobot_hint_plastic": "ui.ecobot.hint_plastic",
 	&"ecobot_hint_paper": "ui.ecobot.hint_paper",
 	&"ecobot_hint_metal": "ui.ecobot.hint_metal",

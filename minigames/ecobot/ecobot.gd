@@ -49,14 +49,20 @@ func _ready() -> void:
 		LocalizationManager.locale_changed.connect(_on_locale_changed)
 
 	EcoUiAssets.preload_all()
+	UTFKctHost.set_hook(UTFKctHost.HOOK_PLAY_SFX, _silence_sfx)
 	show_main_menu()
 
 
 func _exit_tree() -> void:
+	UTFKctHost.set_hook(UTFKctHost.HOOK_PLAY_SFX, AudioManager.play_sfx)
 	UTFKctInputManager.set_game_in_progress(false)
 	if LocalizationManager.locale_changed.is_connected(_on_locale_changed):
 		LocalizationManager.locale_changed.disconnect(_on_locale_changed)
 	AudioManager.stop_instruction()
+
+
+func _silence_sfx(_id: StringName) -> void:
+	pass
 
 
 func _input(event: InputEvent) -> void:
@@ -617,6 +623,69 @@ class EcoPhaseTransitionModal extends Control:
 
 
 # ==============================================================================
+# EcoPauseTile: Botão compacto de Pausa alinhado exatamente à barra horizontal
+# ==============================================================================
+class EcoPauseTile extends UTFKctDwellTile:
+	const TILE_SIZE: Vector2 = Vector2(228, 124)
+	const FONT_SIZE: int = 38
+	const COLOR_BG: Color = Color("#102A43")
+	const COLOR_BORDER: Color = Color("#4FC3F7")
+	const COLOR_TEXT: Color = Color("#FFFFFF")
+
+	func _init() -> void:
+		name = "Tile_gameplay_pause"
+		target_id = &"gameplay_pause"
+		kind = Kind.NAV
+		custom_minimum_size = TILE_SIZE
+		size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+
+	func _ready() -> void:
+		super._ready()
+		# Mantém exatamente a altura da barra horizontal (124 px) em vez de MINIMUM_SIDE.
+		custom_minimum_size = TILE_SIZE
+		ExtendedTime.tag(self, target_id)
+
+		var box: StyleBoxFlat = StyleBoxFlat.new()
+		box.bg_color = COLOR_BG
+		box.border_color = COLOR_BORDER
+		box.set_border_width_all(5)
+		box.set_corner_radius_all(22)
+		box.set_content_margin_all(12.0)
+		add_theme_stylebox_override(&"panel", box)
+
+		var label: Label = Label.new()
+		label.name = "Label"
+		label.text = EcoTrashCatalog.tr_key("ui.ecobot.pause_button")
+		label.theme_type_variation = &"NavLabel"
+		label.add_theme_font_size_override(&"font_size", FONT_SIZE)
+		label.add_theme_color_override(&"font_color", COLOR_TEXT)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(label)
+
+	func _draw() -> void:
+		var rect: Rect2 = Rect2(Vector2.ZERO, size)
+		if _focused:
+			var ring: StyleBox = get_theme_stylebox(&"focus" if _armed else &"waiting")
+			if ring != null:
+				draw_style_box(ring, rect)
+		if _charge > 0.0:
+			var inset: float = 20.0
+			var track: Rect2 = Rect2(inset, size.y - 22.0, maxf(0.0, size.x - inset * 2.0), 10.0)
+			draw_rect(track, get_theme_color(&"charge_track"))
+			var fill: Rect2 = track
+			fill.size.x = track.size.x * clampf(_charge, 0.0, 1.0)
+			draw_rect(fill, get_theme_color(&"charge"))
+		if _flash > 0.0:
+			var glow: Color = Color(1, 1, 1, 0.35 * _flash / FLASH_TIME)
+			draw_rect(rect.grow(-6.0), glow)
+
+
+# ==============================================================================
 # EcoGameplayScreen: Tela da partida de reciclagem (arrastar resíduo até a lixeira)
 # ==============================================================================
 class EcoGameplayScreen extends Control:
@@ -624,19 +693,18 @@ class EcoGameplayScreen extends Control:
 	signal games_requested()
 
 	const NEXT_ITEM_DELAY: float = 0.9
-	const PICKUP_HOLD_SECONDS: float = 0.28
+	const PICKUP_HOLD_SECONDS: float = 0.0
 	const DROP_HOLD_MIN_SECONDS: float = 0.35
 	const DROP_HOLD_MAX_SECONDS: float = 0.65
 	const DROP_DWELL_SCALE: float = 0.45
-	const CARRY_LOST_GRACE_SECONDS: float = 0.50
 	const EMPTY_BIN_REMINDER_SECONDS: float = 0.45
 	const RETURN_ANIM_SECONDS: float = 0.28
 
-	const PAUSE_TILE_SIZE: Vector2 = Vector2(280, 280)
-	const DRAGGED_CARD_SIZE: Vector2 = Vector2(168, 168)
-	const DRAGGED_ICON_SIZE: Vector2 = Vector2(132, 132)
-	const TILE_FONT_SIZE: int = 44
-	const DRAGGED_SHAPE_FONT_SIZE: int = 28
+	const PAUSE_TILE_SIZE: Vector2 = Vector2(228, 124)
+	const DRAGGED_CARD_SIZE: Vector2 = Vector2(148, 148)
+	const DRAGGED_ICON_SIZE: Vector2 = Vector2(116, 116)
+	const TILE_FONT_SIZE: int = 38
+	const DRAGGED_SHAPE_FONT_SIZE: int = 26
 
 	const COLOR_BACKGROUND: Color = Color("#0E1726")
 	const COLOR_VEIL: Color = Color(0.055, 0.09, 0.149, 0.6)
@@ -655,7 +723,6 @@ class EcoGameplayScreen extends Control:
 	var _carried_pointer: StringName = &""
 	var _pickup_pointer: StringName = &""
 	var _pickup_hold: float = 0.0
-	var _carry_lost_elapsed: float = 0.0
 	var _empty_bin_hover_elapsed: float = 0.0
 	var _return_tween: Tween = null
 	## The item arrived while the game was paused, so its name is still to be read aloud.
@@ -758,11 +825,18 @@ class EcoGameplayScreen extends Control:
 			return false
 
 		_empty_bin_hover_elapsed = 0.0
+		if not pointing:
+			_scanner.set_pickup_progress(0.0, true)
+			return false
+
+		if PICKUP_HOLD_SECONDS <= 0.0:
+			_begin_carry(pointer, screen_pos)
+			return true
+
 		if pointer != _pickup_pointer:
 			_pickup_pointer = pointer
 			_pickup_hold = 0.0
-		if pointing:
-			_pickup_hold += delta
+		_pickup_hold += delta
 		_scanner.set_pickup_progress(_pickup_hold / PICKUP_HOLD_SECONDS, true)
 		if _pickup_hold >= PICKUP_HOLD_SECONDS:
 			_begin_carry(pointer, screen_pos)
@@ -775,6 +849,7 @@ class EcoGameplayScreen extends Control:
 			return false
 		_position_dragged_card(screen_pos)
 		if not pointing:
+			_reset_all_bin_drops()
 			return false
 
 		var target_tile: EcoSmartBinTile = _find_closest_bin_containing(screen_pos)
@@ -837,17 +912,24 @@ class EcoGameplayScreen extends Control:
 			if _empty_bin_hover_elapsed >= EMPTY_BIN_REMINDER_SECONDS:
 				_empty_bin_hover_elapsed = 0.0
 				_scanner.flash_pickup_attention()
-				if _session.mistakes_on_current_item == 0:
-					_scanner.show_message(
-						EcoTrashCatalog.tr_key("ui.ecobot.initial_prompt"),
-						&"neutral"
-					)
 		else:
 			_empty_bin_hover_elapsed = 0.0
 
 	func _process_active_carry(delta: float) -> void:
 		if UTFKctInputManager.is_hand_present(_carried_pointer):
-			_carry_lost_elapsed = 0.0
+			step_carry_at_point(
+				_pointer_screen_pos(_carried_pointer),
+				delta,
+				UTFKctInputManager.is_hand_pointing(_carried_pointer)
+			)
+			return
+
+		# Quando a mão que segurava sai da tela, o lixo NUNCA é solto: se outra mão
+		# estiver presente, assume o transporte; senão o lixo permanece aguardando
+		# na tela até a mão voltar.
+		var alternate: StringName = _find_any_present_pointer()
+		if not String(alternate).is_empty():
+			_carried_pointer = alternate
 			step_carry_at_point(
 				_pointer_screen_pos(_carried_pointer),
 				delta,
@@ -859,9 +941,6 @@ class EcoGameplayScreen extends Control:
 				and not UTFKctInputManager.is_hand_resting(_carried_pointer):
 			_position_dragged_card(_pointer_screen_pos(_carried_pointer))
 		_reset_all_bin_drops()
-		_carry_lost_elapsed += delta
-		if _carry_lost_elapsed >= CARRY_LOST_GRACE_SECONDS:
-			_return_item_to_scanner(true)
 
 	func _begin_carry(pointer: StringName, screen_pos: Vector2) -> void:
 		_stop_return_tween()
@@ -869,19 +948,12 @@ class EcoGameplayScreen extends Control:
 		_carried_pointer = pointer
 		_pickup_pointer = &""
 		_pickup_hold = 0.0
-		_carry_lost_elapsed = 0.0
 		_empty_bin_hover_elapsed = 0.0
 		_scanner.set_pickup_progress(0.0, false)
 		_scanner.set_item_carried(true)
 		_refresh_dragged_card_visuals()
 		_position_dragged_card(screen_pos)
 		_dragged_card.visible = true
-		AudioManager.play_sfx(&"confirm")
-		if _session != null and _session.mistakes_on_current_item < 2:
-			_scanner.show_message(
-				EcoTrashCatalog.tr_key("ui.ecobot.carrying_prompt"),
-				&"neutral"
-			)
 
 	func _return_item_to_scanner(animate: bool, from_center: Vector2 = Vector2.ZERO) -> void:
 		_stop_return_tween()
@@ -889,7 +961,6 @@ class EcoGameplayScreen extends Control:
 		_carried_pointer = &""
 		_pickup_pointer = &""
 		_pickup_hold = 0.0
-		_carry_lost_elapsed = 0.0
 		_empty_bin_hover_elapsed = 0.0
 		_reset_all_bin_drops()
 		if _scanner != null:
@@ -945,7 +1016,7 @@ class EcoGameplayScreen extends Control:
 
 		_scanner.set_phase_info(_phase_title(), _session.recycled_count, _session.target_count)
 		_scanner.show_item(_session.current_item)
-		_scanner.show_message(EcoTrashCatalog.tr_key("ui.ecobot.initial_prompt"), &"neutral")
+		_scanner.show_message("", &"neutral")
 		_apply_phase_background()
 		_speak_current_item()
 		set_gameplay_tiles_enabled(_state == State.PLAYING)
@@ -957,7 +1028,6 @@ class EcoGameplayScreen extends Control:
 		var drop_center: Vector2 = _dragged_card.global_position + _dragged_card.size * 0.5
 		_carrying = false
 		_carried_pointer = &""
-		_carry_lost_elapsed = 0.0
 		_reset_all_bin_drops()
 
 		var result: Dictionary = _session.register_attempt(chosen_bin_type)
@@ -976,11 +1046,10 @@ class EcoGameplayScreen extends Control:
 		if chosen_tile != null:
 			chosen_tile.play_success_pulse()
 		_scanner.set_phase_info(_phase_title(), int(result["recycled_count"]), int(result["target_count"]))
-		_scanner.show_message(str(result["feedback_message"]), &"happy")
+		_scanner.show_message("", &"happy")
 
 		if bool(result["phase_completed"]):
 			var is_final: bool = bool(result["is_last_phase"])
-			AudioManager.play_sfx(&"round_win")
 			AudioManager.stop_instruction()
 			if is_final:
 				GameManager.finish_round(int(result["recycled_count"]), &"ecobot")
@@ -993,24 +1062,22 @@ class EcoGameplayScreen extends Control:
 			_phase_modal.open_for_phase(_session.current_phase_index, is_final)
 			return
 
-		AudioManager.play_sfx(&"good_drop")
 		_bins_locked = true
 		_next_item_timer.start()
 
 	func _handle_mistake(result: Dictionary, chosen_tile: EcoSmartBinTile) -> void:
-		AudioManager.play_sfx(&"mistake")
 		if chosen_tile != null:
 			chosen_tile.play_error_shake()
 
-		var feedback: String = str(result["feedback_message"])
-		if int(result["mistake_count"]) == 1:
-			_scanner.show_message(feedback, &"neutral")
-			return
+		if int(result["mistake_count"]) >= 2:
+			_scanner.show_message("", &"hint")
+			var correct_tile: EcoSmartBinTile = _bin_tiles.get(int(result["correct_bin_type"])) as EcoSmartBinTile
+			if correct_tile != null:
+				correct_tile.set_highlighted_hint(true)
+		else:
+			_scanner.show_message("", &"neutral")
 
-		_scanner.show_message(feedback, &"hint")
-		var correct_tile: EcoSmartBinTile = _bin_tiles.get(int(result["correct_bin_type"])) as EcoSmartBinTile
-		if correct_tile != null:
-			correct_tile.set_highlighted_hint(true)
+		# Feedback de erro apenas por voz (sem texto na tela e sem efeito sonoro de erro).
 		var hint_id: StringName = result.get("hint_audio", &"") as StringName
 		if not String(hint_id).is_empty():
 			AudioManager.stop_instruction()
@@ -1020,7 +1087,7 @@ class EcoGameplayScreen extends Control:
 		_return_item_to_scanner(false)
 		_session.advance_to_next_item()
 		_scanner.show_item(_session.current_item)
-		_scanner.show_message(EcoTrashCatalog.tr_key("ui.ecobot.next_item_prompt"), &"neutral")
+		_scanner.show_message("", &"neutral")
 		_bins_locked = false
 		_unspoken_item = _state != State.PLAYING
 		if not _unspoken_item:
@@ -1086,21 +1153,24 @@ class EcoGameplayScreen extends Control:
 		var margin: MarginContainer = MarginContainer.new()
 		margin.name = "Margin"
 		margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		for side: String in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
-			margin.add_theme_constant_override(StringName(side), 32)
+		margin.add_theme_constant_override(&"margin_left", 32)
+		margin.add_theme_constant_override(&"margin_right", 32)
+		margin.add_theme_constant_override(&"margin_top", 24)
+		margin.add_theme_constant_override(&"margin_bottom", 12)
 		add_child(margin)
 		margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 		var root: VBoxContainer = VBoxContainer.new()
 		root.name = "Root"
 		root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		root.add_theme_constant_override(&"separation", 16)
+		root.add_theme_constant_override(&"separation", 14)
 		margin.add_child(root)
 
 		var top_bar: HBoxContainer = HBoxContainer.new()
 		top_bar.name = "TopBar"
+		top_bar.alignment = BoxContainer.ALIGNMENT_CENTER
 		top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		top_bar.add_theme_constant_override(&"separation", 24)
+		top_bar.add_theme_constant_override(&"separation", 20)
 		root.add_child(top_bar)
 
 		_scanner = EcoBotScanner.new()
@@ -1112,19 +1182,24 @@ class EcoGameplayScreen extends Control:
 		_pause_tile = _make_pause_tile()
 		top_bar.add_child(_pause_tile)
 
+		root.add_child(_scanner.build_pickup_section())
+
 		_tracking_notice = Label.new()
 		_tracking_notice.name = "TrackingNotice"
 		_tracking_notice.text = EcoTrashCatalog.tr_key("ui.ecobot.tracking_notice")
 		_tracking_notice.theme_type_variation = &"CaptionLabel"
 		_tracking_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_tracking_notice.custom_minimum_size = Vector2(0, 44)
+		_tracking_notice.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_tracking_notice.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_tracking_notice.custom_minimum_size = Vector2(0, 28)
 		_tracking_notice.add_theme_color_override(&"font_color", COLOR_SCREEN_TEXT)
 		_tracking_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		root.add_child(_tracking_notice)
 
 		var center: CenterContainer = CenterContainer.new()
 		center.name = "BinsArea"
-		center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		center.size_flags_vertical = Control.SIZE_SHRINK_END
 		center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		root.add_child(center)
 
@@ -1132,7 +1207,7 @@ class EcoGameplayScreen extends Control:
 		_bins_container.name = "BinsContainer"
 		_bins_container.alignment = BoxContainer.ALIGNMENT_CENTER
 		_bins_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_bins_container.add_theme_constant_override(&"separation", 40)
+		_bins_container.add_theme_constant_override(&"separation", 36)
 		center.add_child(_bins_container)
 
 		_dragged_card = _build_dragged_card()
@@ -1215,7 +1290,24 @@ class EcoGameplayScreen extends Control:
 		var card_size: Vector2 = _dragged_card.size
 		if card_size == Vector2.ZERO:
 			card_size = DRAGGED_CARD_SIZE
-		_dragged_card.global_position = screen_pos - card_size * 0.5
+		var viewport: Viewport = get_viewport()
+		var vp_size: Vector2 = viewport.get_visible_rect().size if viewport != null else Vector2(1920, 1080)
+		var raw_pos: Vector2 = screen_pos - card_size * 0.5
+		var min_pos: Vector2 = Vector2(16.0, 16.0)
+		var max_pos: Vector2 = Vector2(
+			maxf(min_pos.x, vp_size.x - card_size.x - 16.0),
+			maxf(min_pos.y, vp_size.y - card_size.y - 16.0)
+		)
+		_dragged_card.global_position = raw_pos.clamp(min_pos, max_pos)
+
+	func _find_any_present_pointer() -> StringName:
+		var ids: Array[StringName] = UTFKctInputManager.get_pointer_ids()
+		if ids.has(&"right") and UTFKctInputManager.is_hand_present(&"right"):
+			return &"right"
+		for p: StringName in ids:
+			if UTFKctInputManager.is_hand_present(p):
+				return p
+		return &""
 
 	func _pointer_screen_pos(pointer: StringName) -> Vector2:
 		var viewport: Viewport = get_viewport()
@@ -1268,25 +1360,8 @@ class EcoGameplayScreen extends Control:
 			(tile_value as EcoSmartBinTile).reset_drop_hold()
 
 	func _make_pause_tile() -> UTFKctDwellTile:
-		var tile: UTFKctDwellTile = UTFKctDwellTile.new()
-		tile.name = "Tile_gameplay_pause"
-		tile.target_id = &"gameplay_pause"
-		ExtendedTime.tag(tile, tile.target_id)
-		tile.kind = UTFKctDwellTile.Kind.NAV
-		tile.custom_minimum_size = PAUSE_TILE_SIZE
-		tile.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		var tile: EcoPauseTile = EcoPauseTile.new()
 		tile.activated.connect(_open_pause)
-
-		var label: Label = Label.new()
-		label.name = "Label"
-		label.text = EcoTrashCatalog.tr_key("ui.ecobot.pause_button")
-		label.theme_type_variation = &"NavLabel"
-		label.add_theme_font_size_override(&"font_size", TILE_FONT_SIZE)
-		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tile.add_child(label)
 		return tile
 
 	func _clear_bins() -> void:

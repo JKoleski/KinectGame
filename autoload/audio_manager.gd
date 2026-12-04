@@ -279,6 +279,13 @@ func stop_instruction() -> void:
 func play_music(id: StringName) -> void:
 	if id == _music_id:
 		return
+	if id.is_empty():
+		_music_id = &""
+		if _music_fade != null:
+			_music_fade.kill()
+			_music_fade = null
+		_music.stop()
+		return
 	var path := "%s%s.ogg" % [MUSIC_DIRECTORY, String(id)]
 	if not ResourceLoader.exists(path):
 		_report_missing(id)

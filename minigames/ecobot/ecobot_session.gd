@@ -74,8 +74,8 @@ func register_attempt(chosen_bin_type: int) -> Dictionary:
 
 	mistakes_on_current_item += 1
 	var feedback_message: String = EcoTrashCatalog.tr_key("ui.ecobot.feedback_mistake_1")
-	var spoken_hint: String = ""
-	var hint_audio: StringName = &""
+	var spoken_hint: String = feedback_message
+	var hint_audio: StringName = &"ecobot_feedback_mistake_1"
 	if mistakes_on_current_item >= 2:
 		var correct_bin: Dictionary = EcoTrashCatalog.get_bin_info(correct_bin_type)
 		feedback_message = EcoTrashCatalog.tr_key(str(correct_bin["hint_key"]))

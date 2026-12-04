@@ -103,7 +103,8 @@ func _test_session_progression_and_hints() -> void:
 	var one: Dictionary = session.call("register_attempt", wrong_bin)
 	_expect(not bool(one["correct"]) and int(one["mistake_count"]) == 1, "a wrong bin counts one mistake")
 	_expect(str(one["feedback_message"]) == _lm.call("text", "ui.ecobot.feedback_mistake_1"), "the first mistake gives the gentle line")
-	_expect(str(one["spoken_hint"]).is_empty(), "the first mistake is silent")
+	_expect(not str(one["spoken_hint"]).is_empty() and StringName(one["hint_audio"]) == &"ecobot_feedback_mistake_1",
+		"the first mistake plays voice-only feedback")
 	var two: Dictionary = session.call("register_attempt", wrong_bin)
 	_expect(int(two["mistake_count"]) == 2, "the second wrong bin counts two")
 	_expect(not str(two["spoken_hint"]).is_empty() and not String(two["hint_audio"]).is_empty(), "the second mistake gives a spoken hint")
@@ -116,15 +117,14 @@ func _test_session_progression_and_hints() -> void:
 
 
 func _test_registry_words_and_sounds() -> void:
-	_begin("the hub entry has words, and every sound the game plays has a file")
+	_begin("the hub entry has words, no ambient music, and no click/hit/error SFX")
 	var minigames: GDScript = load("res://data/minigames.gd")
 	_expect(minigames.call("scene_path", &"ecobot") == SCENE, "the registry points at the scene")
+	_expect((minigames.call("find", &"ecobot") as Dictionary).get("music") == &"", "ecobot disables ambient music")
 	_expect(bool(_lm.call("has", "ui.ecobot.title")) and bool(_lm.call("has", "ui.ecobot.tagline")), "title and tagline exist")
 	var source := FileAccess.get_file_as_string("res://minigames/ecobot/ecobot.gd")
 	var calls := RegEx.create_from_string("play_sfx\\(&\"([a-z0-9_]+)\"").search_all(source)
-	_expect(not calls.is_empty(), "the game plays sounds")
-	for found in calls:
-		_expect(FileAccess.file_exists(SFX_DIRECTORY + found.get_string(1) + ".ogg"), "%s has a file" % found.get_string(1))
+	_expect(calls.is_empty(), "ecobot plays no click/hit/error SFX")
 	for gone in ["show_calibration", "show_accessibility", "UTFKctDebugOverlay", "load_profile", "get_tree().quit", "play_music"]:
 		_expect(not source.contains(gone), "%s is gone" % gone)
 
@@ -159,9 +159,20 @@ func _test_play_starts_a_round() -> void:
 	_expect(bool(root.get_node(^"UTFKctInputManager").call("is_game_in_progress")), "a running game holds off head touches")
 	_expect(shell.get("_menu") == null, "the menu is gone")
 	var top_bar := gameplay.find_child("TopBar", true, false) as HBoxContainer
-	_expect(top_bar != null and top_bar.get_child_count() == 2, "the top bar holds the scanner and the pause tile")
+	_expect(top_bar != null and top_bar.get_child_count() == 2, "the top bar holds the header bar and the pause tile")
+	await process_frame
+	var header_bar := gameplay.find_child("HeaderBar", true, false) as Control
+	var pause_tile := _tile(gameplay, "gameplay_pause")
+	_expect(header_bar != null and pause_tile != null and is_equal_approx(header_bar.size.y, 124.0) and pause_tile.size == Vector2(228, 124),
+		"HeaderBar (124 px) aligns with the compact Pause tile (228x124)")
+	_expect(gameplay.find_child("SpeechBubble", true, false) == null and gameplay.find_child("PickupCenter", true, false) != null,
+		"SpeechBubble text clutter is gone and PickupCenter is present")
 	var bins := gameplay.find_child("BinsContainer", true, false) as HBoxContainer
 	_expect(bins != null and bins.get_child_count() == 2, "phase 1 has two bins")
+	var first_bin := bins.get_child(0) as Control if bins != null and bins.get_child_count() > 0 else null
+	var bins_area := gameplay.find_child("BinsArea", true, false) as Control
+	_expect(first_bin != null and first_bin.size == Vector2(296, 384), "bins use the compact 296x384 size")
+	_expect(bins_area != null and bins_area.get_global_rect().end.y >= 1040.0, "bins sit anchored near the bottom edge")
 	var session: RefCounted = gameplay.get("_session")
 	_expect(session != null and not (session.get("current_item") as Dictionary).is_empty(), "an item is on the scanner")
 
@@ -221,11 +232,13 @@ func _test_carry_to_bin() -> void:
 	var pickup_rect: Rect2 = scanner.call("get_pickup_global_rect")
 	_expect(pickup_rect.size.x >= 280.0 and pickup_rect.size.y >= 280.0, "the pickup area is at least 280 px each way")
 	var pickup: Vector2 = pickup_rect.get_center()
-	gameplay.call("step_pickup_at_point", pickup, 0.15)
-	_expect(not bool(gameplay.call("is_carrying_item")), "a brush over the scanner picks nothing up")
-	gameplay.call("step_pickup_at_point", pickup, 0.20)
-	_expect(bool(gameplay.call("is_carrying_item")), "a short hold on the scanner picks the item up")
+	gameplay.call("step_pickup_at_point", pickup, 0.016, &"right", false)
+	_expect(not bool(gameplay.call("is_carrying_item")), "an untracked/resting hand picks nothing up")
+	gameplay.call("step_pickup_at_point", pickup, 0.016)
+	_expect(bool(gameplay.call("is_carrying_item")), "touching the scanner picks the item up immediately")
 	_expect(bool(scanner.call("is_item_carried")) and card.visible, "the scanner dims the item and the card shows")
+	gameplay.call("_process_active_carry", 1.5)
+	_expect(bool(gameplay.call("is_carrying_item")), "leaving the screen keeps carrying the item")
 
 	_tile(gameplay, "gameplay_pause").emit_signal(&"activated")
 	_expect(not bool(gameplay.call("is_carrying_item")) and not card.visible and not bool(scanner.call("is_item_carried")),

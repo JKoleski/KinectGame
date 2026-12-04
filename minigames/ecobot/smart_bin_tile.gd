@@ -13,10 +13,10 @@ extends UTFKctDwellTile
 
 signal bin_selected(bin_type: int)
 
-## Altura maior que a mínima de 380: o ícone da lixeira (130 px) mais a placa de
-## texto e a faixa de dica precisam caber sem apertar a barra de carga do Dwell.
-const TILE_SIZE: Vector2 = Vector2(340, 470)
-const ICON_SIZE: Vector2 = Vector2(130, 130)
+## Altura maior que a mínima de 280 para caber ícone, placa de texto, faixa de
+## dica e barra de carga, mantendo um tamanho compacto na tela.
+const TILE_SIZE: Vector2 = Vector2(296, 384)
+const ICON_SIZE: Vector2 = Vector2(116, 116)
 const COLOR_ICON_BACKING: Color = Color(1.0, 1.0, 1.0, 0.92)
 
 const COLOR_PLATE: Color = Color("#14213A")
@@ -25,14 +25,14 @@ const COLOR_TAG_TEXT: Color = Color("#CFD8DC")
 const COLOR_TEXT: Color = Color("#FFFFFF")
 const COLOR_HINT_TEXT: Color = Color("#FFEB3B")
 
-const FONT_SIZE_TAG: int = 30
-const FONT_SIZE_NAME: int = 44
-const FONT_SIZE_COLOR_HINT: int = 28
-const FONT_SIZE_HINT_BANNER: int = 36
+const FONT_SIZE_TAG: int = 26
+const FONT_SIZE_NAME: int = 36
+const FONT_SIZE_COLOR_HINT: int = 24
+const FONT_SIZE_HINT_BANNER: int = 30
 
-const FRAME_WIDTH: int = 8
-const HINT_BORDER_WIDTH: int = 20
-const CORNER_RADIUS: int = 24
+const FRAME_WIDTH: int = 6
+const HINT_BORDER_WIDTH: int = 16
+const CORNER_RADIUS: int = 20
 
 var bin_type: int = 0
 ## No modo de arrastar, a lixeira só carrega e confirma quando o jogador traz
@@ -126,7 +126,6 @@ func step_drop_hold(is_over: bool, delta: float, hold_duration: float) -> bool:
 		if not UTFKctAccessibilityManager.is_reduced_motion():
 			_flash = FLASH_TIME
 			queue_redraw()
-		UTFKctHost.play_sfx(&"confirm")
 		bin_selected.emit(bin_type)
 		return true
 	return false
@@ -212,7 +211,7 @@ func _build_visuals() -> void:
 	_panel_style.border_color = COLOR_FRAME
 	_panel_style.set_border_width_all(FRAME_WIDTH)
 	_panel_style.set_corner_radius_all(CORNER_RADIUS)
-	_panel_style.set_content_margin_all(18.0)
+	_panel_style.set_content_margin_all(14.0)
 
 	_visual_panel = PanelContainer.new()
 	_visual_panel.name = "BinPanel"
@@ -222,14 +221,14 @@ func _build_visuals() -> void:
 
 	var content: VBoxContainer = VBoxContainer.new()
 	content.name = "Content"
-	content.add_theme_constant_override(&"separation", 8)
+	content.add_theme_constant_override(&"separation", 6)
 	_visual_panel.add_child(content)
 
 	# Etiqueta "--> AQUI! <--": ocupa sempre o mesmo espaço, só muda a opacidade.
-	var banner_style: StyleBoxFlat = _make_box(COLOR_PLATE, COLOR_HINT_TEXT, 4, 14, 6.0)
+	var banner_style: StyleBoxFlat = _make_box(COLOR_PLATE, COLOR_HINT_TEXT, 3, 12, 4.0)
 	_hint_banner = PanelContainer.new()
 	_hint_banner.name = "HintBanner"
-	_hint_banner.custom_minimum_size = Vector2(0, 56)
+	_hint_banner.custom_minimum_size = Vector2(0, 44)
 	_hint_banner.add_theme_stylebox_override(&"panel", banner_style)
 	content.add_child(_hint_banner)
 	var banner_text: String = EcoTrashCatalog.tr_key("ui.ecobot.here_banner")
@@ -241,7 +240,7 @@ func _build_visuals() -> void:
 	_icon_backing = PanelContainer.new()
 	_icon_backing.name = "IconBacking"
 	_icon_backing.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_icon_backing.add_theme_stylebox_override(&"panel", _make_box(COLOR_ICON_BACKING, COLOR_PLATE, 3, 20, 6.0))
+	_icon_backing.add_theme_stylebox_override(&"panel", _make_box(COLOR_ICON_BACKING, COLOR_PLATE, 3, 18, 6.0))
 	content.add_child(_icon_backing)
 
 	_icon_rect = TextureRect.new()
@@ -253,8 +252,8 @@ func _build_visuals() -> void:
 
 	# Placa escura com o texto. A margem inferior reserva o espaço onde o
 	# UTFKctDwellTile desenha a barra de carga do Dwell.
-	var plate_style: StyleBoxFlat = _make_box(COLOR_PLATE, COLOR_PLATE, 0, 16, 12.0)
-	plate_style.set_content_margin(SIDE_BOTTOM, 52.0)
+	var plate_style: StyleBoxFlat = _make_box(COLOR_PLATE, COLOR_PLATE, 0, 14, 10.0)
+	plate_style.set_content_margin(SIDE_BOTTOM, 42.0)
 	var plate: PanelContainer = PanelContainer.new()
 	plate.name = "TextPlate"
 	plate.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -269,6 +268,7 @@ func _build_visuals() -> void:
 
 	_tag_label = _make_label("", FONT_SIZE_TAG, COLOR_TAG_TEXT)
 	_tag_label.name = "TagLabel"
+	_tag_label.visible = false
 	texts.add_child(_tag_label)
 
 	_name_label = _make_label("", FONT_SIZE_NAME, COLOR_TEXT)
